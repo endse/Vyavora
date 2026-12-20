@@ -7,6 +7,7 @@ import {
   date,
   foreignKey,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -89,6 +90,7 @@ export const journalEntries = pgTable(
     sourceType: text('source_type').notNull().default('MANUAL'),
     sourceId: text('source_id'),
     reversalOfEntryId: uuid('reversal_of_entry_id'),
+    reversedByEntryId: uuid('reversed_by_entry_id'),
     createdByActorId: uuid('created_by_actor_id').notNull(),
     postedAt: timestamp('posted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -148,5 +150,164 @@ export const journalLines = pgTable(
       'chk_journal_lines_one_sided_positive',
       sql`(${t.debitPaise} > 0 AND ${t.creditPaise} = 0) OR (${t.creditPaise} > 0 AND ${t.debitPaise} = 0)`,
     ),
+  ],
+);
+
+export const documentSequences = pgTable(
+  'document_sequences',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    docType: text('doc_type').notNull(),
+    fiscalYear: text('fiscal_year').notNull(),
+    prefix: text('prefix').notNull(),
+    nextValue: bigint('next_value', { mode: 'bigint' }).notNull().default(1n),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_document_sequences_biz_type_fy').on(t.businessId, t.docType, t.fiscalYear),
+    check('chk_document_sequences_next_value_pos', sql`${t.nextValue} >= 1`),
+  ],
+);
+
+export const periodCloseRuns = pgTable(
+  'period_close_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    periodId: uuid('period_id').notNull(),
+    closedByActorId: uuid('closed_by_actor_id').notNull(),
+    checklistJson: jsonb('checklist_json').notNull().default({}),
+    closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.businessId, t.periodId],
+      foreignColumns: [accountingPeriods.businessId, accountingPeriods.id],
+      name: 'fk_period_close_runs_biz_period',
+    }),
+  ],
+);
+
+export const periodReopenRequests = pgTable(
+  'period_reopen_requests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    periodId: uuid('period_id').notNull(),
+    requestedByActorId: uuid('requested_by_actor_id').notNull(),
+    reason: text('reason').notNull(),
+    stepUpVerified: boolean('step_up_verified').notNull().default(false),
+    reopenedAt: timestamp('reopened_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.businessId, t.periodId],
+      foreignColumns: [accountingPeriods.businessId, accountingPeriods.id],
+      name: 'fk_period_reopen_requests_biz_period',
+    }),
+  ],
+);
+
+export const cashBankAccounts = pgTable(
+  'cash_bank_accounts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    accountId: uuid('account_id').notNull(),
+    accountKind: text('account_kind').notNull(),
+    name: text('name').notNull(),
+    bankName: text('bank_name'),
+    accountMask: text('account_mask'),
+    ifsc: text('ifsc'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_cash_bank_accounts_biz_id').on(t.businessId, t.id),
+    unique('uq_cash_bank_accounts_biz_account').on(t.businessId, t.accountId),
+    foreignKey({
+      columns: [t.businessId, t.accountId],
+      foreignColumns: [chartOfAccounts.businessId, chartOfAccounts.id],
+      name: 'fk_cash_bank_accounts_biz_coa',
+    }),
+    check('chk_cash_bank_accounts_kind', sql`${t.accountKind} IN ('CASH', 'BANK', 'CLEARING')`),
+  ],
+);
+
+export const subledgerDocuments = pgTable(
+  'subledger_documents',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    ledgerType: text('ledger_type').notNull(),
+    docType: text('doc_type').notNull(),
+    docNumber: text('doc_number').notNull(),
+    partyType: text('party_type').notNull(),
+    partyId: uuid('party_id').notNull(),
+    journalEntryId: uuid('journal_entry_id').notNull(),
+    docDate: date('doc_date').notNull(),
+    dueDate: date('due_date'),
+    totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_subledger_documents_biz_id').on(t.businessId, t.id),
+    unique('uq_subledger_documents_biz_number').on(t.businessId, t.docType, t.docNumber),
+    foreignKey({
+      columns: [t.businessId, t.journalEntryId],
+      foreignColumns: [journalEntries.businessId, journalEntries.id],
+      name: 'fk_subledger_documents_biz_journal',
+    }),
+    check('chk_subledger_documents_ledger_type', sql`${t.ledgerType} IN ('AR', 'AP')`),
+    check(
+      'chk_subledger_documents_doc_type',
+      sql`${t.docType} IN ('INVOICE', 'BILL', 'RECEIPT', 'PAYMENT', 'ADVANCE', 'CREDIT_NOTE', 'DEBIT_NOTE')`,
+    ),
+    check('chk_subledger_documents_party_type', sql`${t.partyType} IN ('CUSTOMER', 'SUPPLIER')`),
+    check('chk_subledger_documents_total_pos', sql`${t.totalPaise} > 0`),
+  ],
+);
+
+export const subledgerAllocations = pgTable(
+  'subledger_allocations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    sourceDocId: uuid('source_doc_id').notNull(),
+    targetDocId: uuid('target_doc_id').notNull(),
+    amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
+    journalEntryId: uuid('journal_entry_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.businessId, t.sourceDocId],
+      foreignColumns: [subledgerDocuments.businessId, subledgerDocuments.id],
+      name: 'fk_subledger_allocations_biz_source',
+    }),
+    foreignKey({
+      columns: [t.businessId, t.targetDocId],
+      foreignColumns: [subledgerDocuments.businessId, subledgerDocuments.id],
+      name: 'fk_subledger_allocations_biz_target',
+    }),
+    foreignKey({
+      columns: [t.businessId, t.journalEntryId],
+      foreignColumns: [journalEntries.businessId, journalEntries.id],
+      name: 'fk_subledger_allocations_biz_journal',
+    }),
+    check('chk_subledger_allocations_amount_pos', sql`${t.amountPaise} > 0`),
   ],
 );

@@ -162,9 +162,12 @@ export const sessions = pgTable('sessions', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'set null' }),
+  refreshTokenFamilyId: uuid('refresh_token_family_id').defaultRandom().notNull(),
   refreshTokenHash: text('refresh_token_hash').notNull(),
+  previousTokenHash: text('previous_token_hash'),
   deviceInfo: jsonb('device_info').notNull().default({}),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  rotatedAt: timestamp('rotated_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
