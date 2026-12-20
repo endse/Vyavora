@@ -19,9 +19,7 @@ coverage/
 # Expo & React Native / Android
 .expo/
 .expo-shared/
-apps/mobile/android/.gradle/
-apps/mobile/android/build/
-apps/mobile/android/app/build/
+apps/mobile/android/
 apps/mobile/ios/
 *.jks
 *.keystore

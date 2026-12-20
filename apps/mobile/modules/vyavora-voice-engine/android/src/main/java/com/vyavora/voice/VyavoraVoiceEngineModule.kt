@@ -15,6 +15,10 @@ class VyavoraVoiceEngineModule : Module() {
 
         Events("onStateChanged", "onBargeIn", "onError")
 
+        Function("isNativeBacked") {
+            true
+        }
+
         Function("getState") {
             stateMachine.state.name
         }

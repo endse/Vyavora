@@ -26,6 +26,10 @@ class VyavoraOfflineStoreModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("VyavoraOfflineStore")
 
+        Function("isNativeBacked") {
+            true
+        }
+
         Function("enqueue") { recordMap: Map<String, Any?> ->
             val commandId = recordMap["commandId"] as? String
                 ?: throw IllegalArgumentException("commandId is required")

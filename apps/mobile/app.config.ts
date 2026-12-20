@@ -5,6 +5,7 @@ export interface VyavoraExpoConfig {
   orientation: 'portrait' | 'landscape' | 'default';
   scheme: string;
   userInterfaceStyle: 'dark' | 'light' | 'automatic';
+  newArchEnabled: boolean;
   android: {
     package: string;
     versionCode: number;
@@ -27,6 +28,7 @@ const config: VyavoraExpoConfig = {
   orientation: 'portrait',
   scheme: 'vyavora',
   userInterfaceStyle: 'dark',
+  newArchEnabled: true,
   android: {
     package: 'com.vyavora.app',
     versionCode: 1,
@@ -43,11 +45,8 @@ const config: VyavoraExpoConfig = {
       backgroundColor: '#15191D',
     },
   },
-  plugins: [
-    './modules/vyavora-voice-engine',
-    './modules/vyavora-offline-store',
-    './modules/vyavora-biometrics',
-  ],
+  // Local Expo Kotlin modules under ./modules/* are auto-linked via expo-module.config.json
+  plugins: [],
   extra: {
     currency: 'INR',
     apiBaseUrlEnv: 'EXPO_PUBLIC_API_BASE_URL',

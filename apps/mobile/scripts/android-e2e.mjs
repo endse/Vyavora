@@ -1,0 +1,163 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(__dirname, '..');
+const apkPath = path.join(
+  mobileRoot,
+  'android',
+  'app',
+  'build',
+  'outputs',
+  'apk',
+  'debug',
+  'app-debug.apk',
+);
+
+const ARTIFACT_DIR =
+  process.env.VYAVORA_E2E_ARTIFACT_DIR ||
+  'C:\\Users\\Chirag Yadav\\.gemini\\antigravity\\brain\\b6e86125-e909-4b02-aeba-055c74191ff5';
+const DEVICE_ID = process.env.ANDROID_SERIAL || '8dfe4899';
+const PKG = 'com.vyavora.app';
+const ACTIVITY = `${PKG}/.MainActivity`;
+
+function adb(...args) {
+  return execFileSync('adb', ['-s', DEVICE_ID, ...args], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function dumpUiXml() {
+  adb('shell', 'uiautomator', 'dump', '/sdcard/vyavora-ui.xml');
+  return adb('shell', 'cat', '/sdcard/vyavora-ui.xml');
+}
+
+function saveScreenshot(filename) {
+  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+  const localPath = path.join(ARTIFACT_DIR, filename);
+  const remotePath = `/sdcard/${filename}`;
+  adb('shell', 'screencap', '-p', remotePath);
+  adb('pull', remotePath, localPath);
+  console.log(`[android-e2e] saved screenshot: ${localPath}`);
+  return localPath;
+}
+
+function findNodeCenter(xml, matcher) {
+  const nodeRegex = /<node\b[^>]*>/g;
+  let match;
+  while ((match = nodeRegex.exec(xml)) !== null) {
+    const tag = match[0];
+    if (matcher(tag)) {
+      const boundsMatch = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(tag);
+      if (boundsMatch) {
+        const x1 = Number(boundsMatch[1]);
+        const y1 = Number(boundsMatch[2]);
+        const x2 = Number(boundsMatch[3]);
+        const y2 = Number(boundsMatch[4]);
+        return { x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2), tag };
+      }
+    }
+  }
+  return null;
+}
+
+async function waitForText(pattern, timeoutMs = 15_000, label = String(pattern)) {
+  const deadline = Date.now() + timeoutMs;
+  let lastXml = '';
+  while (Date.now() < deadline) {
+    try {
+      lastXml = dumpUiXml();
+      if (pattern.test(lastXml)) {
+        return lastXml;
+      }
+    } catch (err) {
+      // uiautomator occasionally collides during animations
+    }
+    await sleep(1000);
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}.\nSnippet: ${lastXml.slice(0, 1200)}`);
+}
+
+async function tapButton(contentDesc, textFallback) {
+  const xml = dumpUiXml();
+  const target =
+    findNodeCenter(xml, (tag) => tag.includes(`content-desc="${contentDesc}"`)) ||
+    findNodeCenter(xml, (tag) => tag.includes(`text="${textFallback}"`));
+  if (!target) {
+    throw new Error(`Could not locate button content-desc="${contentDesc}" or text="${textFallback}"`);
+  }
+  console.log(`[android-e2e] tapping ${contentDesc} at (${target.x}, ${target.y})`);
+  adb('shell', 'input', 'tap', String(target.x), String(target.y));
+}
+
+async function main() {
+  if (!fs.existsSync(apkPath)) {
+    throw new Error(`Debug APK not found at ${apkPath}`);
+  }
+
+  console.log(`[android-e2e] checking device ${DEVICE_ID}`);
+  const devices = execFileSync('adb', ['devices', '-l'], { encoding: 'utf8' });
+  if (!devices.includes(`${DEVICE_ID}`)) {
+    throw new Error(`Device ${DEVICE_ID} not connected:\n${devices}`);
+  }
+
+  console.log('[android-e2e] setting reverse port forward tcp:3000 -> tcp:3000');
+  adb('reverse', 'tcp:3000', 'tcp:3000');
+
+  console.log('[android-e2e] installing APK...');
+  const installOut = adb('install', '-r', apkPath);
+  console.log(`[android-e2e] install: ${installOut.trim()}`);
+
+  adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP');
+  adb('logcat', '-c');
+
+  console.log('[android-e2e] launching app...');
+  const launchOut = adb('shell', 'am', 'start', '-W', '-S', '-n', ACTIVITY);
+  console.log(`[android-e2e] launch: ${launchOut.trim().replace(/\r?\n/g, ' | ')}`);
+
+  console.log('[android-e2e] waiting for Vyavora Mobile + API OK + KOTLIN NATIVE...');
+  let xml = await waitForText(/Vyavora Mobile/, 20_000, 'Vyavora Mobile title');
+  xml = await waitForText(/API:\s*OK\s*\|\s*DB:\s*UP\s*\|\s*REDIS:\s*UP/i, 15_000, 'API: OK | DB: UP | REDIS: UP');
+  xml = await waitForText(/KOTLIN NATIVE/i, 10_000, 'KOTLIN NATIVE bridge');
+  if (!/CPH2467/i.test(xml)) {
+    console.warn('[android-e2e] WARN: CPH2467 device model text not visible in initial dump');
+  }
+  saveScreenshot('android-e2e-launch.png');
+
+  console.log('[android-e2e] 1/3 testing native Kotlin VoiceStateMachine...');
+  await tapButton('btn-test-voice', 'Test Voice Kotlin');
+  await waitForText(/LISTENING \(Kotlin OK\)/i, 10_000, 'LISTENING (Kotlin OK)');
+
+  console.log('[android-e2e] 2/3 testing native Kotlin OfflineStore...');
+  await tapButton('btn-queue-offline', 'Queue Offline Kotlin');
+  await waitForText(/Pending Offline:\s*1/i, 10_000, 'Pending Offline: 1');
+
+  console.log('[android-e2e] 3/3 running live Phase 1 API + PostgreSQL E2E flow from phone...');
+  await tapButton('btn-run-e2e', 'Run Live Phase 1 E2E');
+  xml = await waitForText(/E2E PASS:/i, 20_000, 'E2E PASS');
+  if (!/CoA=21/i.test(xml) || !/TB Balanced/i.test(xml)) {
+    throw new Error(`E2E PASS did not include CoA=21 and TB Balanced`);
+  }
+  saveScreenshot('android-e2e-verified.png');
+
+  console.log('[android-e2e] checking logcat for fatal errors...');
+  const logErrors = adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ReactNativeJS:E');
+  if (/FATAL EXCEPTION|TypeError:|ReferenceError:|Unhandled JS Exception/i.test(logErrors)) {
+    throw new Error(`Fatal runtime/JS error detected in logcat:\n${logErrors}`);
+  }
+
+  console.log('[android-e2e] ALL ON-DEVICE E2E CHECKS PASSED on', DEVICE_ID);
+}
+
+main().catch((err) => {
+  console.error('[android-e2e] FAILED:', err?.message || err);
+  process.exit(1);
+});
