@@ -2,3 +2,10 @@ packages:
   - "apps/*"
   - "packages/*"
   - "apps/mobile/modules/*"
+
+allowBuilds:
+  '@nestjs/core': true
+  '@scarf/scarf': false
+  argon2: true
+  esbuild: true
+  msgpackr-extract: true

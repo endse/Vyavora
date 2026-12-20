@@ -1,0 +1,22 @@
+{
+  "name": "@vyavora/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vyavora Android client (Expo Prebuild + native Kotlin Expo Modules)",
+  "scripts": {
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@vyavora/contracts": "workspace:*",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

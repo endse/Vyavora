@@ -1,0 +1,7 @@
+{
+  "name": "@vyavora/biometrics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Expo Kotlin module for Vyavora BiometricPrompt step-up authentication",
+  "main": "index.ts"
+}

@@ -4,9 +4,9 @@ Status values: **Accepted** = baseline decision; **Proposed** = recommendation f
 
 ## ADR-001 — Modular monolith for business domain
 
-**Status:** Proposed for MVP  
+**Status:** Accepted  
 **Context:** Multiple business modules must share reliable accounting and inventory transaction boundaries. A microservice architecture would create early distributed-transaction and operational complexity.  
-**Decision:** Use a NestJS modular monolith with explicit module/service boundaries and PostgreSQL transactions. Extract services only when measured scaling/team boundaries justify it.  
+**Decision:** Use a NestJS modular monolith with Drizzle ORM and PostgreSQL 17, enforcing explicit module/service boundaries and PostgreSQL transactions. Extract services only when measured scaling/team boundaries justify it.  
 **Consequences:** Easier atomic posting and initial deployment; modules must avoid direct table access across boundaries and use service contracts.
 
 ## ADR-002 — Separate Python agent runtime from NestJS domain API
@@ -64,11 +64,11 @@ Status values: **Accepted** = baseline decision; **Proposed** = recommendation f
 **Decision:** Local/self-hosted inference is the target; no hosted AI inference API is assumed. Wrap LLM/ASR/TTS in adapters.  
 **Consequences:** Need benchmark and model licence review. If KVM4 cannot satisfy latency, evaluate a larger self-hosted GPU deployment rather than silently switching to third-party inference.
 
-## ADR-011 — Native Android with phased background invocation
+## ADR-011 — React Native Expo Prebuild with native Kotlin Expo Modules and phased background invocation
 
-**Status:** Accepted product direction; exact release gate open  
-**Decision:** Kotlin/Jetpack Compose native app. Prioritize explicit user-started voice session and compliant background continuation; optional default-assistant/hotword mode is user-enabled and capability/policy gated.  
-**Consequences:** Need Android 17/API-level, OEM and Google Play validation. No unconditional always-on microphone guarantee.
+**Status:** Accepted  
+**Decision:** Build the Android client with React Native using Expo Prebuild (development builds, not Expo Go) paired with native Kotlin Expo Modules for performance- and OS-critical capabilities (voice engine/audio pipeline, encrypted offline store, biometrics/step-up auth, foreground service, and optional default-assistant/hotword hooks). Prioritize explicit user-started voice session and compliant background continuation; optional default-assistant/hotword mode is user-enabled and capability/policy gated.  
+**Consequences:** Shares TypeScript domain contracts (`@vyavora/contracts`) and product velocity across clients while retaining full native Android audio, security, and background-service control. Need Android 17/API-level, OEM and Google Play validation. No unconditional always-on microphone guarantee.
 
 ## ADR-012 — One model runtime, logical specialist agents initially
 
@@ -102,9 +102,9 @@ Status values: **Accepted** = baseline decision; **Proposed** = recommendation f
 
 ## ADR-017 — Currency and money precision
 
-**Status:** Accepted product direction; representation open  
-**Decision:** INR-only. Money must use integer paise or exact decimal; no float.  
-**Consequences:** Select one canonical storage/API convention before migrations.
+**Status:** Accepted  
+**Decision:** INR-only. Store all monetary amounts as PostgreSQL `BIGINT` paise (serialized in JSON APIs/events as safe integer paise; never JSON float). Store quantities and unit costs as `NUMERIC(20,6)` and tax/percentage rates as `NUMERIC(7,4)`.  
+**Consequences:** Exact integer arithmetic for all ledger postings and subledger balances with zero binary floating-point rounding drift; shared Zod schemas in `@vyavora/contracts` enforce integer paise and decimal-string precision at every API and event boundary.
 
 ## ADR-018 — Customer portal has no AI
 

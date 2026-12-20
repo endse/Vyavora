@@ -1,0 +1,127 @@
+:root,
+[data-theme='dark-graphite'] {
+  --color-bg-canvas: #15191d;
+  --color-bg-surface: #252b31;
+  --color-bg-elevated: #2e353d;
+  --color-accent-primary: #a3e635;
+  --color-accent-ink: #111608;
+  --color-text-primary: #f4f6f8;
+  --color-text-secondary: #a1abb6;
+  --color-border-subtle: #363f48;
+  --color-status-success: #22c55e;
+  --color-status-warning: #f59e0b;
+  --color-status-danger: #ef4444;
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --color-bg-canvas: #f6f7f9;
+  --color-bg-surface: #ffffff;
+  --color-bg-elevated: #eef1f5;
+  --color-accent-primary: #65a30d;
+  --color-accent-ink: #ffffff;
+  --color-text-primary: #15191d;
+  --color-text-secondary: #4b5563;
+  --color-border-subtle: #d1d5db;
+  --color-status-success: #15803d;
+  --color-status-warning: #b45309;
+  --color-status-danger: #b91c1c;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.vyavora-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.vyavora-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  background-color: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.vyavora-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.vyavora-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.vyavora-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.vyavora-badge-currency {
+  background-color: var(--color-accent-primary);
+  color: var(--color-accent-ink);
+}
+
+.vyavora-badge-status {
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+}
+
+.vyavora-badge-status[data-status='ok'] {
+  color: var(--color-status-success);
+}
+
+.vyavora-badge-status[data-status='degraded'] {
+  color: var(--color-status-danger);
+}
+
+.vyavora-badge-status[data-status='checking'] {
+  color: var(--color-status-warning);
+}
+
+.vyavora-main {
+  flex: 1;
+  padding: 1.5rem;
+  display: grid;
+  gap: 1rem;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.vyavora-card {
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+.vyavora-muted {
+  color: var(--color-text-secondary);
+  margin: 0.5rem 0 0;
+}

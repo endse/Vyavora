@@ -6,14 +6,14 @@ Native Android is a first-class Vyavora client. It must support normal business 
 
 ## 2. Android technology
 
-- Kotlin and Jetpack Compose.
-- Navigation Compose and lifecycle-aware state holders.
-- Android audio APIs for capture/playback, with device capability checks.
-- AndroidX/DataStore for preferences; Room/SQLite for encrypted/offline local records as selected.
-- WorkManager for deferrable sync; foreground service only for user-visible ongoing microphone session where permitted.
-- BiometricPrompt/device credential for step-up authentication.
-- Native notification, widget, quick-settings tile and shortcuts.
-- A separate VoiceInteractionService integration only if approved/implemented as default system assistant.
+- React Native with Expo Prebuild (custom development builds) sharing TypeScript schemas and domain contracts from `@vyavora/contracts`.
+- Native Kotlin Expo Modules for OS- and latency-critical surfaces:
+  - `vyavora-voice-engine`: Android audio APIs for capture/playback, AEC/NS/VAD, state machine, and device capability checks.
+  - `vyavora-offline-store`: encrypted local SQLite/Room queue for offline records and WorkManager-backed deferrable sync.
+  - `vyavora-biometrics`: `BiometricPrompt`/device credential integration for step-up authentication.
+- Navigation and lifecycle-aware state holders wired through Expo/React Native shell with native foreground service support only for user-visible ongoing microphone sessions where permitted.
+- Native notification, widget, quick-settings tile and shortcuts exposed through Android native integration.
+- A separate `VoiceInteractionService` integration only if approved/implemented as default system assistant.
 
 ## 3. Android modules (proposed)
 
