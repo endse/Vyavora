@@ -18,7 +18,8 @@ async function exportOpenApi(): Promise<void> {
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
-  const outPath = path.resolve(__dirname, '../openapi.json');
+  const outPath = path.resolve(__dirname, '../../../packages/contracts/openapi/vyavora-v1.json');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, JSON.stringify(document, null, 2), 'utf8');
   console.log(`[openapi:export] wrote ${outPath}`);
 

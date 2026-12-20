@@ -1,7 +1,27 @@
 import { Module } from '@nestjs/common';
+import { AccountingBootstrapService } from './accounting-bootstrap.service';
+import { AccountingController } from './accounting.controller';
+import { AccountsService } from './accounts.service';
+import { CashBankService } from './cash-bank.service';
+import { JournalService } from './journal.service';
+import { PeriodsService } from './periods.service';
+import { ReportsController } from './reports.controller';
+import { ReportsService } from './reports.service';
+import { SequenceService } from './sequence.service';
+import { SubledgerService } from './subledger.service';
 
-/**
- * Empty module shell for Stage 2A. Stage 2B populates Accounting & Ledger endpoints & services.
- */
-@Module({})
+@Module({
+  controllers: [AccountingController, ReportsController],
+  providers: [
+    SequenceService,
+    AccountingBootstrapService,
+    AccountsService,
+    PeriodsService,
+    JournalService,
+    CashBankService,
+    SubledgerService,
+    ReportsService,
+  ],
+  exports: [AccountingBootstrapService, ReportsService, JournalService],
+})
 export class AccountingModule {}

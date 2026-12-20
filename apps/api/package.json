@@ -12,7 +12,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "db:migrate": "ts-node src/database/migrate.ts",
     "db:reset": "ts-node src/database/reset.ts",
-    "openapi:export": "ts-node src/openapi-export.ts"
+    "openapi:export": "ts-node --files src/openapi-export.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^10.2.3",

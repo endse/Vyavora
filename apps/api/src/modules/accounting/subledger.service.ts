@@ -1,0 +1,993 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import {
+  ApplyAdvanceSchema,
+  RecordReceiptSchema,
+  RecordSupplierPaymentSchema,
+} from '@vyavora/contracts';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { ApiException } from '../../common/api.exception';
+import { ErrorCodes } from '../../common/error-codes';
+import { IdempotencyService } from '../../common/idempotency.service';
+import { bigintToPaise, paiseToBigint } from '../../common/money';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
+import { subledgerAllocations, subledgerDocuments } from '../../database/schema';
+import { AccountsService } from './accounts.service';
+import { isPgUniqueViolation, isUuid, parseWithZod } from './accounting.types';
+import { CashBankService } from './cash-bank.service';
+import { STARTER_COA_CODES } from './coa-template';
+import { JournalService, type JournalLineInput, type SerializedJournalEntry } from './journal.service';
+import { SequenceService } from './sequence.service';
+
+const ExtendedCreateSubledgerInvoiceSchema = z
+  .object({
+    subledgerType: z.enum(['AR', 'AP']),
+    counterpartyId: z.string().uuid(),
+    invoiceNumber: z.string().trim().min(1).max(64),
+    invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional(),
+    totalPaise: z.number().refine((v) => Number.isSafeInteger(v) && v > 0, 'totalPaise must be a positive safe integer'),
+    taxPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0, 'taxPaise must be a non-negative safe integer').default(0),
+    cgstPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional(),
+    sgstPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional(),
+    igstPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional(),
+    offsetAccountId: z.string().uuid().optional(),
+    useGrni: z.boolean().optional(),
+    currency: z.literal('INR').default('INR'),
+    memo: z.string().trim().max(500).optional(),
+  })
+  .refine((inv) => inv.taxPaise <= inv.totalPaise, {
+    message: 'taxPaise cannot exceed totalPaise',
+  });
+
+export interface SerializedSubledgerAllocation {
+  id: string;
+  businessId: string;
+  sourceDocId: string;
+  targetDocId: string;
+  amountPaise: number;
+  journalEntryId: string | null;
+  createdAt: string;
+}
+
+function serializeAllocation(
+  row: typeof subledgerAllocations.$inferSelect,
+): SerializedSubledgerAllocation {
+  return {
+    id: row.id,
+    businessId: row.businessId,
+    sourceDocId: row.sourceDocId,
+    targetDocId: row.targetDocId,
+    amountPaise: bigintToPaise(row.amountPaise),
+    journalEntryId: row.journalEntryId,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export interface DerivedSubledgerDocument {
+  id: string;
+  businessId: string;
+  ledgerType: string;
+  docType: string;
+  docNumber: string;
+  partyType: string;
+  partyId: string;
+  journalEntryId: string;
+  docDate: string;
+  dueDate: string | null;
+  totalPaise: number;
+  allocatedPaise: number;
+  remainingPaise: number;
+  createdAt: string;
+}
+
+@Injectable()
+export class SubledgerService {
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(CashBankService) private readonly cashBank: CashBankService,
+    @Inject(JournalService) private readonly journals: JournalService,
+    @Inject(SequenceService) private readonly sequences: SequenceService,
+    @Inject(IdempotencyService) private readonly idempotency: IdempotencyService,
+  ) {}
+
+  private async getAllocatedTotalAsTargetInTx(
+    tx: DbTransaction,
+    businessId: string,
+    targetDocId: string,
+  ): Promise<bigint> {
+    const res = await tx.execute(sql`
+      SELECT COALESCE(SUM(amount_paise), 0) AS total
+      FROM subledger_allocations
+      WHERE business_id = ${businessId}
+        AND target_doc_id = ${targetDocId}
+    `);
+    return BigInt((res.rows[0] as { total?: string | bigint } | undefined)?.total ?? 0);
+  }
+
+  private async getAllocatedTotalAsSourceInTx(
+    tx: DbTransaction,
+    businessId: string,
+    sourceDocId: string,
+  ): Promise<bigint> {
+    const res = await tx.execute(sql`
+      SELECT COALESCE(SUM(amount_paise), 0) AS total
+      FROM subledger_allocations
+      WHERE business_id = ${businessId}
+        AND source_doc_id = ${sourceDocId}
+    `);
+    return BigInt((res.rows[0] as { total?: string | bigint } | undefined)?.total ?? 0);
+  }
+
+  private serializeDoc(
+    doc: typeof subledgerDocuments.$inferSelect,
+    allocatedPaise: bigint,
+  ): DerivedSubledgerDocument {
+    const remaining = doc.totalPaise - allocatedPaise;
+    return {
+      id: doc.id,
+      businessId: doc.businessId,
+      ledgerType: doc.ledgerType,
+      docType: doc.docType,
+      docNumber: doc.docNumber,
+      partyType: doc.partyType,
+      partyId: doc.partyId,
+      journalEntryId: doc.journalEntryId,
+      docDate: doc.docDate,
+      dueDate: doc.dueDate,
+      totalPaise: bigintToPaise(doc.totalPaise),
+      allocatedPaise: bigintToPaise(allocatedPaise),
+      remainingPaise: bigintToPaise(remaining > 0n ? remaining : 0n),
+      createdAt: doc.createdAt.toISOString(),
+    };
+  }
+
+  async createInvoiceOrBill(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ): Promise<{ document: DerivedSubledgerDocument; journal: SerializedJournalEntry }> {
+    const dto = parseWithZod(ExtendedCreateSubledgerInvoiceSchema, rawBody);
+    const taxPaise = dto.taxPaise ?? 0;
+
+    const hasExplicitTax =
+      dto.cgstPaise !== undefined || dto.sgstPaise !== undefined || dto.igstPaise !== undefined;
+    const cgst = dto.cgstPaise ?? (hasExplicitTax ? 0 : Math.ceil(taxPaise / 2));
+    const sgst = dto.sgstPaise ?? (hasExplicitTax ? 0 : Math.floor(taxPaise / 2));
+    const igst = dto.igstPaise ?? 0;
+    const taxTotal = cgst + sgst + igst;
+
+    if (taxTotal > dto.totalPaise) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        'Sum of GST components cannot exceed totalPaise',
+      );
+    }
+    const netAmountPaise = dto.totalPaise - taxTotal;
+    if (netAmountPaise <= 0) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        'Net taxable amount (totalPaise - taxPaise) must be > 0',
+      );
+    }
+
+    const execute = async (tx: DbTransaction) => {
+      try {
+        const lines: JournalLineInput[] = [];
+        let docType: 'INVOICE' | 'BILL';
+        let partyType: 'CUSTOMER' | 'SUPPLIER';
+        let sourceType: string;
+        let eventType: string;
+
+        if (dto.subledgerType === 'AR') {
+          docType = 'INVOICE';
+          partyType = 'CUSTOMER';
+          sourceType = 'AR_INVOICE';
+          eventType = 'accounting.subledger.invoice_posted.v1';
+
+          const arAccount = await this.accounts.getByCodeInTx(
+            tx,
+            businessId,
+            STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
+          );
+          const revenueAccountId =
+            dto.offsetAccountId ??
+            (await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.SALES_REVENUE)).id;
+
+          lines.push({
+            accountId: arAccount.id,
+            debitPaise: dto.totalPaise,
+            creditPaise: 0,
+            memo: dto.memo ?? `AR Invoice ${dto.invoiceNumber}`,
+            partyType: 'CUSTOMER',
+            partyId: dto.counterpartyId,
+          });
+          lines.push({
+            accountId: revenueAccountId,
+            debitPaise: 0,
+            creditPaise: netAmountPaise,
+            memo: dto.memo ?? `Sales revenue ${dto.invoiceNumber}`,
+          });
+
+          if (cgst > 0) {
+            const outCgst = await this.accounts.getByCodeInTx(
+              tx,
+              businessId,
+              STARTER_COA_CODES.OUTPUT_CGST,
+            );
+            lines.push({
+              accountId: outCgst.id,
+              debitPaise: 0,
+              creditPaise: cgst,
+              memo: `Output CGST ${dto.invoiceNumber}`,
+            });
+          }
+          if (sgst > 0) {
+            const outSgst = await this.accounts.getByCodeInTx(
+              tx,
+              businessId,
+              STARTER_COA_CODES.OUTPUT_SGST,
+            );
+            lines.push({
+              accountId: outSgst.id,
+              debitPaise: 0,
+              creditPaise: sgst,
+              memo: `Output SGST ${dto.invoiceNumber}`,
+            });
+          }
+          if (igst > 0) {
+            const outIgst = await this.accounts.getByCodeInTx(
+              tx,
+              businessId,
+              STARTER_COA_CODES.OUTPUT_IGST,
+            );
+            lines.push({
+              accountId: outIgst.id,
+              debitPaise: 0,
+              creditPaise: igst,
+              memo: `Output IGST ${dto.invoiceNumber}`,
+            });
+          }
+        } else {
+          docType = 'BILL';
+          partyType = 'SUPPLIER';
+          sourceType = 'AP_BILL';
+          eventType = 'accounting.subledger.bill_posted.v1';
+
+          const apAccount = await this.accounts.getByCodeInTx(
+            tx,
+            businessId,
+            STARTER_COA_CODES.ACCOUNTS_PAYABLE,
+          );
+          const debitAccountId =
+            dto.offsetAccountId ??
+            (
+              await this.accounts.getByCodeInTx(
+                tx,
+                businessId,
+                dto.useGrni ? STARTER_COA_CODES.GRNI : STARTER_COA_CODES.OPERATING_EXPENSES,
+              )
+            ).id;
+
+          lines.push({
+            accountId: debitAccountId,
+            debitPaise: netAmountPaise,
+            creditPaise: 0,
+            memo: dto.memo ?? `AP Bill ${dto.invoiceNumber}`,
+          });
+
+          if (cgst > 0) {
+            const inCgst = await this.accounts.getByCodeInTx(
+              tx,
+              businessId,
+              STARTER_COA_CODES.INPUT_CGST,
+            );
+            lines.push({
+              accountId: inCgst.id,
+              debitPaise: cgst,
+              creditPaise: 0,
+              memo: `Input CGST ${dto.invoiceNumber}`,
+            });
+          }
+          if (sgst > 0) {
+            const inSgst = await this.accounts.getByCodeInTx(
+              tx,
+              businessId,
+              STARTER_COA_CODES.INPUT_SGST,
+            );
+            lines.push({
+              accountId: inSgst.id,
+              debitPaise: sgst,
+              creditPaise: 0,
+              memo: `Input SGST ${dto.invoiceNumber}`,
+            });
+          }
+          if (igst > 0) {
+            const inIgst = await this.accounts.getByCodeInTx(
+              tx,
+              businessId,
+              STARTER_COA_CODES.INPUT_IGST,
+            );
+            lines.push({
+              accountId: inIgst.id,
+              debitPaise: igst,
+              creditPaise: 0,
+              memo: `Input IGST ${dto.invoiceNumber}`,
+            });
+          }
+
+          lines.push({
+            accountId: apAccount.id,
+            debitPaise: 0,
+            creditPaise: dto.totalPaise,
+            memo: dto.memo ?? `AP Bill ${dto.invoiceNumber}`,
+            partyType: 'SUPPLIER',
+            partyId: dto.counterpartyId,
+          });
+        }
+
+        const journal = await this.journals.postJournalInTx(tx, {
+          businessId,
+          actorId,
+          correlationId,
+          entryDate: dto.invoiceDate,
+          description: `${dto.subledgerType === 'AR' ? 'AR Invoice' : 'AP Bill'} ${dto.invoiceNumber}`,
+          sourceType,
+          eventTypeOverride: eventType,
+          lines,
+        });
+
+        const [doc] = await tx
+          .insert(subledgerDocuments)
+          .values({
+            businessId,
+            ledgerType: dto.subledgerType,
+            docType,
+            docNumber: dto.invoiceNumber,
+            partyType,
+            partyId: dto.counterpartyId,
+            journalEntryId: journal.id,
+            docDate: dto.invoiceDate,
+            dueDate: dto.dueDate ?? dto.invoiceDate,
+            totalPaise: paiseToBigint(dto.totalPaise),
+          })
+          .returning();
+
+        return {
+          document: this.serializeDoc(doc!, 0n),
+          journal,
+        };
+      } catch (error) {
+        if (isPgUniqueViolation(error)) {
+          throw new ApiException(
+            HttpStatus.CONFLICT,
+            ErrorCodes.CONFLICT,
+            `Document number '${dto.invoiceNumber}' already exists`,
+          );
+        }
+        throw error;
+      }
+    };
+
+    if (idempotencyKey && idempotencyKey.trim().length > 0) {
+      const result = await this.idempotency.execute({
+        businessId,
+        actorId,
+        idempotencyKey: idempotencyKey.trim(),
+        payload: { op: 'subledger.invoice', body: dto },
+        responseStatus: HttpStatus.CREATED,
+        handler: execute,
+      });
+      return result.response;
+    }
+
+    return this.db.withTenant(businessId, execute);
+  }
+
+  async recordReceipt(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ): Promise<{
+    journal: SerializedJournalEntry;
+    receipt: DerivedSubledgerDocument;
+    advanceDocument: DerivedSubledgerDocument | null;
+    allocations: SerializedSubledgerAllocation[];
+  }> {
+    const dto = parseWithZod(RecordReceiptSchema, rawBody);
+    const allocationsInput = dto.allocations ?? [];
+
+    const execute = async (tx: DbTransaction) => {
+      const cashLedgerAccountId = await this.cashBank.resolveLedgerAccountIdInTx(
+        tx,
+        businessId,
+        dto.cashBankAccountId,
+      );
+
+      // Validate all target AR invoices and remaining balances
+      let allocatedTotal = 0n;
+      for (const alloc of allocationsInput) {
+        const invRows = await tx
+          .select()
+          .from(subledgerDocuments)
+          .where(
+            and(
+              eq(subledgerDocuments.businessId, businessId),
+              eq(subledgerDocuments.id, alloc.invoiceId),
+              eq(subledgerDocuments.ledgerType, 'AR'),
+              eq(subledgerDocuments.docType, 'INVOICE'),
+              eq(subledgerDocuments.partyId, dto.customerId),
+            ),
+          )
+          .limit(1);
+
+        const inv = invRows[0];
+        if (!inv) {
+          throw new ApiException(
+            HttpStatus.NOT_FOUND,
+            ErrorCodes.NOT_FOUND,
+            `AR invoice ${alloc.invoiceId} not found for this customer`,
+          );
+        }
+
+        const alreadyAllocated = await this.getAllocatedTotalAsTargetInTx(tx, businessId, inv.id);
+        const remaining = inv.totalPaise - alreadyAllocated;
+        const allocAmount = paiseToBigint(alloc.amountPaise);
+        if (allocAmount > remaining) {
+          throw new ApiException(
+            HttpStatus.CONFLICT,
+            ErrorCodes.CONFLICT,
+            `Allocation (${alloc.amountPaise}) exceeds remaining balance (${bigintToPaise(remaining)}) on invoice ${inv.docNumber}`,
+          );
+        }
+        allocatedTotal += allocAmount;
+      }
+
+      const receiptAmount = paiseToBigint(dto.amountPaise);
+      const unallocatedAdvance = receiptAmount - allocatedTotal;
+
+      const lines: JournalLineInput[] = [
+        {
+          accountId: cashLedgerAccountId,
+          debitPaise: dto.amountPaise,
+          creditPaise: 0,
+          memo: dto.memo ?? dto.reference ?? 'Customer receipt',
+        },
+      ];
+
+      if (allocatedTotal > 0n) {
+        const arAccount = await this.accounts.getByCodeInTx(
+          tx,
+          businessId,
+          STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
+        );
+        lines.push({
+          accountId: arAccount.id,
+          debitPaise: 0,
+          creditPaise: bigintToPaise(allocatedTotal),
+          memo: dto.memo ?? 'AR receipt allocation',
+          partyType: 'CUSTOMER',
+          partyId: dto.customerId,
+        });
+      }
+
+      if (unallocatedAdvance > 0n) {
+        // CRITICAL: Overpayments go to liability 2200 Customer Advances — NEVER revenue!
+        const advAccount = await this.accounts.getByCodeInTx(
+          tx,
+          businessId,
+          STARTER_COA_CODES.CUSTOMER_ADVANCES,
+        );
+        lines.push({
+          accountId: advAccount.id,
+          debitPaise: 0,
+          creditPaise: bigintToPaise(unallocatedAdvance),
+          memo: dto.memo ?? 'Customer overpayment / advance',
+          partyType: 'CUSTOMER',
+          partyId: dto.customerId,
+        });
+      }
+
+      const rcptSeq = await this.sequences.nextNumber(tx, businessId, 'RCPT', dto.receiptDate, 'RCPT');
+
+      const journal = await this.journals.postJournalInTx(tx, {
+        businessId,
+        actorId,
+        correlationId,
+        entryDate: dto.receiptDate,
+        description: `Customer Receipt ${rcptSeq.formatted}${dto.reference ? ` (${dto.reference})` : ''}`,
+        sourceType: 'AR_RECEIPT',
+        eventTypeOverride: 'accounting.subledger.receipt_posted.v1',
+        lines,
+      });
+
+      const [receiptDoc] = await tx
+        .insert(subledgerDocuments)
+        .values({
+          businessId,
+          ledgerType: 'AR',
+          docType: 'RECEIPT',
+          docNumber: rcptSeq.formatted,
+          partyType: 'CUSTOMER',
+          partyId: dto.customerId,
+          journalEntryId: journal.id,
+          docDate: dto.receiptDate,
+          dueDate: dto.receiptDate,
+          totalPaise: receiptAmount,
+        })
+        .returning();
+
+      const insertedAllocations: SerializedSubledgerAllocation[] = [];
+      for (const alloc of allocationsInput) {
+        const [row] = await tx
+          .insert(subledgerAllocations)
+          .values({
+            businessId,
+            sourceDocId: receiptDoc!.id,
+            targetDocId: alloc.invoiceId,
+            amountPaise: paiseToBigint(alloc.amountPaise),
+            journalEntryId: journal.id,
+          })
+          .returning();
+        insertedAllocations.push(serializeAllocation(row!));
+      }
+
+      let advanceDocument: DerivedSubledgerDocument | null = null;
+      if (unallocatedAdvance > 0n) {
+        const advSeq = await this.sequences.nextNumber(tx, businessId, 'ADV', dto.receiptDate, 'ADV');
+        const [advDoc] = await tx
+          .insert(subledgerDocuments)
+          .values({
+            businessId,
+            ledgerType: 'AR',
+            docType: 'ADVANCE',
+            docNumber: advSeq.formatted,
+            partyType: 'CUSTOMER',
+            partyId: dto.customerId,
+            journalEntryId: journal.id,
+            docDate: dto.receiptDate,
+            dueDate: null,
+            totalPaise: unallocatedAdvance,
+          })
+          .returning();
+        advanceDocument = this.serializeDoc(advDoc!, 0n);
+      }
+
+      return {
+        journal,
+        receipt: this.serializeDoc(receiptDoc!, allocatedTotal),
+        advanceDocument,
+        allocations: insertedAllocations,
+      };
+    };
+
+    if (idempotencyKey && idempotencyKey.trim().length > 0) {
+      const result = await this.idempotency.execute({
+        businessId,
+        actorId,
+        idempotencyKey: idempotencyKey.trim(),
+        payload: { op: 'subledger.receipt', body: dto },
+        responseStatus: HttpStatus.CREATED,
+        handler: execute,
+      });
+      return result.response;
+    }
+
+    return this.db.withTenant(businessId, execute);
+  }
+
+  async applyAdvance(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ): Promise<{
+    journal: SerializedJournalEntry;
+    appliedPaise: number;
+    invoiceRemainingPaise: number;
+    allocations: SerializedSubledgerAllocation[];
+  }> {
+    const dto = parseWithZod(ApplyAdvanceSchema, rawBody);
+
+    const execute = async (tx: DbTransaction) => {
+      const invRows = await tx
+        .select()
+        .from(subledgerDocuments)
+        .where(
+          and(
+            eq(subledgerDocuments.businessId, businessId),
+            eq(subledgerDocuments.id, dto.invoiceId),
+            eq(subledgerDocuments.ledgerType, 'AR'),
+            eq(subledgerDocuments.docType, 'INVOICE'),
+            eq(subledgerDocuments.partyId, dto.customerId),
+          ),
+        )
+        .limit(1);
+
+      const inv = invRows[0];
+      if (!inv) {
+        throw new ApiException(
+          HttpStatus.NOT_FOUND,
+          ErrorCodes.NOT_FOUND,
+          'AR invoice not found for this customer',
+        );
+      }
+
+      const invAllocated = await this.getAllocatedTotalAsTargetInTx(tx, businessId, inv.id);
+      const invRemaining = inv.totalPaise - invAllocated;
+      const toApply = paiseToBigint(dto.amountPaise);
+      if (toApply > invRemaining) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          `Advance application (${dto.amountPaise}) exceeds remaining invoice balance (${bigintToPaise(invRemaining)})`,
+        );
+      }
+
+      // FIFO open ADVANCE documents for this customer
+      const advDocs = await tx
+        .select()
+        .from(subledgerDocuments)
+        .where(
+          and(
+            eq(subledgerDocuments.businessId, businessId),
+            eq(subledgerDocuments.ledgerType, 'AR'),
+            eq(subledgerDocuments.docType, 'ADVANCE'),
+            eq(subledgerDocuments.partyId, dto.customerId),
+          ),
+        )
+        .orderBy(asc(subledgerDocuments.docDate), asc(subledgerDocuments.createdAt));
+
+      let availableTotal = 0n;
+      const availableAdvances: Array<{ docId: string; remaining: bigint }> = [];
+      for (const adv of advDocs) {
+        const used = await this.getAllocatedTotalAsSourceInTx(tx, businessId, adv.id);
+        const rem = adv.totalPaise - used;
+        if (rem > 0n) {
+          availableAdvances.push({ docId: adv.id, remaining: rem });
+          availableTotal += rem;
+        }
+      }
+
+      if (availableTotal < toApply) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          `Insufficient customer advance balance (available=${bigintToPaise(availableTotal)}, requested=${dto.amountPaise})`,
+        );
+      }
+
+      const advAccount = await this.accounts.getByCodeInTx(
+        tx,
+        businessId,
+        STARTER_COA_CODES.CUSTOMER_ADVANCES,
+      );
+      const arAccount = await this.accounts.getByCodeInTx(
+        tx,
+        businessId,
+        STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
+      );
+
+      const appliedDate = dto.appliedDate ?? inv.docDate;
+
+      const journal = await this.journals.postJournalInTx(tx, {
+        businessId,
+        actorId,
+        correlationId,
+        entryDate: appliedDate,
+        description: `Apply customer advance to invoice ${inv.docNumber}`,
+        sourceType: 'ADVANCE_APPLICATION',
+        sourceId: inv.id,
+        eventTypeOverride: 'accounting.subledger.advance_applied.v1',
+        lines: [
+          {
+            accountId: advAccount.id,
+            debitPaise: dto.amountPaise,
+            creditPaise: 0,
+            memo: dto.memo ?? `Advance applied to ${inv.docNumber}`,
+            partyType: 'CUSTOMER',
+            partyId: dto.customerId,
+          },
+          {
+            accountId: arAccount.id,
+            debitPaise: 0,
+            creditPaise: dto.amountPaise,
+            memo: dto.memo ?? `Advance settlement on ${inv.docNumber}`,
+            partyType: 'CUSTOMER',
+            partyId: dto.customerId,
+          },
+        ],
+      });
+
+      let remainingToAllocate = toApply;
+      const insertedAllocations: SerializedSubledgerAllocation[] = [];
+      for (const adv of availableAdvances) {
+        if (remainingToAllocate <= 0n) break;
+        const slice = remainingToAllocate < adv.remaining ? remainingToAllocate : adv.remaining;
+        const [allocRow] = await tx
+          .insert(subledgerAllocations)
+          .values({
+            businessId,
+            sourceDocId: adv.docId,
+            targetDocId: inv.id,
+            amountPaise: slice,
+            journalEntryId: journal.id,
+          })
+          .returning();
+        insertedAllocations.push(serializeAllocation(allocRow!));
+        remainingToAllocate -= slice;
+      }
+
+      return {
+        journal,
+        appliedPaise: dto.amountPaise,
+        invoiceRemainingPaise: bigintToPaise(invRemaining - toApply),
+        allocations: insertedAllocations,
+      };
+    };
+
+    if (idempotencyKey && idempotencyKey.trim().length > 0) {
+      const result = await this.idempotency.execute({
+        businessId,
+        actorId,
+        idempotencyKey: idempotencyKey.trim(),
+        payload: { op: 'subledger.advance.apply', body: dto },
+        responseStatus: HttpStatus.CREATED,
+        handler: execute,
+      });
+      return result.response;
+    }
+
+    return this.db.withTenant(businessId, execute);
+  }
+
+  async recordSupplierPayment(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ): Promise<{
+    journal: SerializedJournalEntry;
+    payment: DerivedSubledgerDocument;
+    allocations: SerializedSubledgerAllocation[];
+  }> {
+    const dto = parseWithZod(RecordSupplierPaymentSchema, rawBody);
+    const allocationsInput = dto.allocations ?? [];
+
+    const execute = async (tx: DbTransaction) => {
+      const cashLedgerAccountId = await this.cashBank.resolveLedgerAccountIdInTx(
+        tx,
+        businessId,
+        dto.cashBankAccountId,
+      );
+
+      let allocatedTotal = 0n;
+      for (const alloc of allocationsInput) {
+        const billRows = await tx
+          .select()
+          .from(subledgerDocuments)
+          .where(
+            and(
+              eq(subledgerDocuments.businessId, businessId),
+              eq(subledgerDocuments.id, alloc.invoiceId),
+              eq(subledgerDocuments.ledgerType, 'AP'),
+              eq(subledgerDocuments.docType, 'BILL'),
+              eq(subledgerDocuments.partyId, dto.supplierId),
+            ),
+          )
+          .limit(1);
+
+        const bill = billRows[0];
+        if (!bill) {
+          throw new ApiException(
+            HttpStatus.NOT_FOUND,
+            ErrorCodes.NOT_FOUND,
+            `AP bill ${alloc.invoiceId} not found for this supplier`,
+          );
+        }
+
+        const alreadyAllocated = await this.getAllocatedTotalAsTargetInTx(tx, businessId, bill.id);
+        const remaining = bill.totalPaise - alreadyAllocated;
+        const allocAmount = paiseToBigint(alloc.amountPaise);
+        if (allocAmount > remaining) {
+          throw new ApiException(
+            HttpStatus.CONFLICT,
+            ErrorCodes.CONFLICT,
+            `Allocation (${alloc.amountPaise}) exceeds remaining balance (${bigintToPaise(remaining)}) on bill ${bill.docNumber}`,
+          );
+        }
+        allocatedTotal += allocAmount;
+      }
+
+      const apAccount = await this.accounts.getByCodeInTx(
+        tx,
+        businessId,
+        STARTER_COA_CODES.ACCOUNTS_PAYABLE,
+      );
+      const paySeq = await this.sequences.nextNumber(tx, businessId, 'PAY', dto.paymentDate, 'PAY');
+
+      const journal = await this.journals.postJournalInTx(tx, {
+        businessId,
+        actorId,
+        correlationId,
+        entryDate: dto.paymentDate,
+        description: `Supplier Payment ${paySeq.formatted}${dto.reference ? ` (${dto.reference})` : ''}`,
+        sourceType: 'AP_PAYMENT',
+        eventTypeOverride: 'accounting.subledger.payment_posted.v1',
+        lines: [
+          {
+            accountId: apAccount.id,
+            debitPaise: dto.amountPaise,
+            creditPaise: 0,
+            memo: dto.memo ?? 'Supplier payment',
+            partyType: 'SUPPLIER',
+            partyId: dto.supplierId,
+          },
+          {
+            accountId: cashLedgerAccountId,
+            debitPaise: 0,
+            creditPaise: dto.amountPaise,
+            memo: dto.memo ?? dto.reference ?? 'Supplier payment outflow',
+          },
+        ],
+      });
+
+      const [paymentDoc] = await tx
+        .insert(subledgerDocuments)
+        .values({
+          businessId,
+          ledgerType: 'AP',
+          docType: 'PAYMENT',
+          docNumber: paySeq.formatted,
+          partyType: 'SUPPLIER',
+          partyId: dto.supplierId,
+          journalEntryId: journal.id,
+          docDate: dto.paymentDate,
+          dueDate: dto.paymentDate,
+          totalPaise: paiseToBigint(dto.amountPaise),
+        })
+        .returning();
+
+      const insertedAllocations: SerializedSubledgerAllocation[] = [];
+      for (const alloc of allocationsInput) {
+        const [row] = await tx
+          .insert(subledgerAllocations)
+          .values({
+            businessId,
+            sourceDocId: paymentDoc!.id,
+            targetDocId: alloc.invoiceId,
+            amountPaise: paiseToBigint(alloc.amountPaise),
+            journalEntryId: journal.id,
+          })
+          .returning();
+        insertedAllocations.push(serializeAllocation(row!));
+      }
+
+      return {
+        journal,
+        payment: this.serializeDoc(paymentDoc!, allocatedTotal),
+        allocations: insertedAllocations,
+      };
+    };
+
+    if (idempotencyKey && idempotencyKey.trim().length > 0) {
+      const result = await this.idempotency.execute({
+        businessId,
+        actorId,
+        idempotencyKey: idempotencyKey.trim(),
+        payload: { op: 'subledger.payment', body: dto },
+        responseStatus: HttpStatus.CREATED,
+        handler: execute,
+      });
+      return result.response;
+    }
+
+    return this.db.withTenant(businessId, execute);
+  }
+
+  async listDocuments(
+    businessId: string,
+    filters?: { type?: string; partyId?: string; docType?: string },
+  ): Promise<DerivedSubledgerDocument[]> {
+    return this.db.withTenant(businessId, async (tx) => {
+      const conditions = [eq(subledgerDocuments.businessId, businessId)];
+      if (filters?.type === 'AR' || filters?.type === 'AP') {
+        conditions.push(eq(subledgerDocuments.ledgerType, filters.type));
+      }
+      if (filters?.partyId && isUuid(filters.partyId)) {
+        conditions.push(eq(subledgerDocuments.partyId, filters.partyId));
+      }
+      if (filters?.docType) {
+        conditions.push(eq(subledgerDocuments.docType, filters.docType));
+      }
+
+      const docs = await tx
+        .select()
+        .from(subledgerDocuments)
+        .where(and(...conditions))
+        .orderBy(asc(subledgerDocuments.docDate), asc(subledgerDocuments.createdAt));
+
+      if (docs.length === 0) {
+        return [];
+      }
+
+      const docIds = docs.map((d) => d.id);
+      const targetAllocs = await tx
+        .select({
+          targetDocId: subledgerAllocations.targetDocId,
+          amountPaise: subledgerAllocations.amountPaise,
+        })
+        .from(subledgerAllocations)
+        .where(
+          and(
+            eq(subledgerAllocations.businessId, businessId),
+            inArray(subledgerAllocations.targetDocId, docIds),
+          ),
+        );
+      const sourceAllocs = await tx
+        .select({
+          sourceDocId: subledgerAllocations.sourceDocId,
+          amountPaise: subledgerAllocations.amountPaise,
+        })
+        .from(subledgerAllocations)
+        .where(
+          and(
+            eq(subledgerAllocations.businessId, businessId),
+            inArray(subledgerAllocations.sourceDocId, docIds),
+          ),
+        );
+
+      const targetMap = new Map<string, bigint>();
+      for (const a of targetAllocs) {
+        targetMap.set(a.targetDocId, (targetMap.get(a.targetDocId) ?? 0n) + a.amountPaise);
+      }
+      const sourceMap = new Map<string, bigint>();
+      for (const a of sourceAllocs) {
+        sourceMap.set(a.sourceDocId, (sourceMap.get(a.sourceDocId) ?? 0n) + a.amountPaise);
+      }
+
+      return docs.map((doc) => {
+        const isSourceDoc =
+          doc.docType === 'RECEIPT' || doc.docType === 'PAYMENT' || doc.docType === 'ADVANCE';
+        const alloc = isSourceDoc ? sourceMap.get(doc.id) ?? 0n : targetMap.get(doc.id) ?? 0n;
+        return this.serializeDoc(doc, alloc);
+      });
+    });
+  }
+
+  async getDocumentById(businessId: string, docId: string): Promise<DerivedSubledgerDocument> {
+    if (!isUuid(docId)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Invalid docId');
+    }
+
+    return this.db.withTenant(businessId, async (tx) => {
+      const rows = await tx
+        .select()
+        .from(subledgerDocuments)
+        .where(and(eq(subledgerDocuments.businessId, businessId), eq(subledgerDocuments.id, docId)))
+        .limit(1);
+
+      const doc = rows[0];
+      if (!doc) {
+        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Subledger document not found');
+      }
+
+      const isSourceDoc =
+        doc.docType === 'RECEIPT' || doc.docType === 'PAYMENT' || doc.docType === 'ADVANCE';
+      const alloc = isSourceDoc
+        ? await this.getAllocatedTotalAsSourceInTx(tx, businessId, doc.id)
+        : await this.getAllocatedTotalAsTargetInTx(tx, businessId, doc.id);
+
+      return this.serializeDoc(doc, alloc);
+    });
+  }
+}
