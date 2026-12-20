@@ -1,0 +1,100 @@
+name: Vyavora CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  monorepo-checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vyavora_migrator
+          POSTGRES_PASSWORD: vyavora_migrator_dev_pass
+          POSTGRES_DB: vyavora
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vyavora_migrator -d vyavora"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://vyavora_app:vyavora_app_dev_pass@localhost:5432/vyavora
+      DATABASE_TEST_URL: postgresql://vyavora_app:vyavora_app_dev_pass@localhost:5432/vyavora_test
+      DATABASE_MIGRATION_URL: postgresql://vyavora_migrator:vyavora_migrator_dev_pass@localhost:5432/vyavora
+      DATABASE_TEST_MIGRATION_URL: postgresql://vyavora_migrator:vyavora_migrator_dev_pass@localhost:5432/vyavora_test
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-only-jwt-access-secret-32bytes-minimum
+      JWT_REFRESH_SECRET: ci-only-jwt-refresh-secret-32bytes-minimum
+      STEP_UP_SECRET: ci-only-step-up-secret-32bytes-minimum
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Initialize PostgreSQL roles and test DB
+        env:
+          PGPASSWORD: vyavora_migrator_dev_pass
+        run: |
+          psql -h localhost -U vyavora_migrator -d vyavora -f infra/docker/postgres/init/01-roles.sql
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Migrate databases
+        run: pnpm db:migrate
+
+      - name: Unit & integration tests
+        run: pnpm test
+
+      - name: End-to-end tests
+        run: pnpm test:e2e
+
+      - name: Build
+        run: pnpm build
+
+  agent-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install & test Python agent stub
+        working-directory: apps/agent
+        run: |
+          pip install -e ".[dev]"
+          pytest -v

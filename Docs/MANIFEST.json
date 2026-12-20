@@ -1,0 +1,30 @@
+{
+  "product": "Vyavora",
+  "documentation_version": "1.0-draft",
+  "research_baseline": "2026-12-20",
+  "status": "Discovery baseline consolidated; implementation decisions open as registered",
+  "documents": [
+    "README.md",
+    "00_PRODUCT_OVERVIEW.md",
+    "01_MASTER_PRD.md",
+    "02_FUNCTIONAL_REQUIREMENTS.md",
+    "03_PERSONAS_AND_JOURNEYS.md",
+    "04_MVP_SCOPE_AND_ROADMAP.md",
+    "05_SYSTEM_ARCHITECTURE.md",
+    "06_AGENT_ORCHESTRATION.md",
+    "07_AG_UI_AND_COMPONENT_PLATFORM.md",
+    "08_ANDROID_AND_VOICE.md",
+    "09_ACCOUNTING_AND_DATA_MODEL.md",
+    "10_APIS_EVENTS_AND_INTEGRATIONS.md",
+    "11_SECURITY_PRIVACY_AND_COMPLIANCE.md",
+    "12_DEPLOYMENT_AND_OPERATIONS.md",
+    "13_UX_AND_DESIGN_SYSTEM.md",
+    "14_TEST_STRATEGY_AND_ACCEPTANCE.md",
+    "15_ENGINEERING_BACKLOG.md",
+    "16_PRODUCT_DECISION_REGISTER.md",
+    "17_RESEARCH_AND_SOURCE_NOTES.md",
+    "18_OPEN_DECISIONS_AND_RISKS.md",
+    "19_ARCHITECTURE_DECISIONS.md",
+    "20_SYSTEM_INTEGRATION_MAP.md"
+  ]
+}

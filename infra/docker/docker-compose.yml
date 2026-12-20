@@ -1,0 +1,97 @@
+name: vyavora
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: vyavora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vyavora_migrator
+      POSTGRES_PASSWORD: vyavora_migrator_dev_pass
+      POSTGRES_DB: vyavora
+    ports:
+      - "5432:5432"
+    volumes:
+      - vyavora_pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vyavora_migrator -d vyavora && pg_isready -U vyavora_migrator -d vyavora_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - vyavora_internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: vyavora-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "vyavora_redis_dev", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - vyavora_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "vyavora_redis_dev", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - vyavora_internal
+
+  minio:
+    image: minio/minio:latest
+    container_name: vyavora-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: vyavora_minio
+      MINIO_ROOT_PASSWORD: vyavora_minio_dev_pass
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - vyavora_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - vyavora_internal
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: vyavora-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 vyavora_minio vyavora_minio_dev_pass &&
+      mc mb --ignore-existing local/vyavora-dev-documents &&
+      mc anonymous set none local/vyavora-dev-documents
+      "
+    networks:
+      - vyavora_internal
+
+  agent-test:
+    profiles: ["test"]
+    build:
+      context: ../../apps/agent
+      dockerfile: Dockerfile
+    environment:
+      VYAVORA_ENV: test
+      API_BASE_URL: http://host.docker.internal:3000
+    command: ["pytest", "-v"]
+    networks:
+      - vyavora_internal
+
+volumes:
+  vyavora_pg_data:
+  vyavora_redis_data:
+  vyavora_minio_data:
+
+networks:
+  vyavora_internal:
+    driver: bridge

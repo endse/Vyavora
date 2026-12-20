@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Builds & caches
+dist/
+build/
+out/
+.turbo/
+.tsbuildinfo
+*.tsbuildinfo
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Expo & React Native / Android
+.expo/
+.expo-shared/
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/ios/
+*.jks
+*.keystore
+local.properties
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# Testing & logs
+playwright-report/
+test-results/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

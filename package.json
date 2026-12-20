@@ -1,0 +1,23 @@
+{
+  "name": "vyavora",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vyavora — Agent-driven business operating system for Indian retail and wholesale",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "infra:up": "docker compose -f infra/docker/docker-compose.yml up -d --wait",
+    "infra:down": "docker compose -f infra/docker/docker-compose.yml down",
+    "infra:logs": "docker compose -f infra/docker/docker-compose.yml logs -f",
+    "db:migrate": "pnpm --filter @vyavora/api db:migrate",
+    "db:reset": "pnpm --filter @vyavora/api db:reset",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm -r --if-present test:e2e",
+    "build": "pnpm -r --if-present build"
+  }
+}
