@@ -4,6 +4,7 @@ import { DatabaseModule } from './database/database.module';
 import { HealthController } from './health/health.controller';
 import { AccountingModule } from './modules/accounting/accounting.module';
 import { BusinessModule } from './modules/business/business.module';
+import { CommerceModule } from './modules/commerce/commerce.module';
 import { IdentityModule } from './modules/identity/identity.module';
 
 @Module({
@@ -13,6 +14,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     IdentityModule,
     BusinessModule,
     AccountingModule,
+    CommerceModule,
   ],
   controllers: [HealthController],
 })

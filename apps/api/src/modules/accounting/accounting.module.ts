@@ -22,6 +22,15 @@ import { SubledgerService } from './subledger.service';
     SubledgerService,
     ReportsService,
   ],
-  exports: [AccountingBootstrapService, ReportsService, JournalService],
+  exports: [
+    AccountingBootstrapService,
+    ReportsService,
+    JournalService,
+    AccountsService,
+    CashBankService,
+    SequenceService,
+    PeriodsService,
+    SubledgerService,
+  ],
 })
 export class AccountingModule {}

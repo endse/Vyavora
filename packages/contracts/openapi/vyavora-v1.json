@@ -877,6 +877,455 @@
           "Reports"
         ]
       }
+    },
+    "/api/v1/commerce/customers": {
+      "post": {
+        "operationId": "CommerceController_createCustomer",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listCustomers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/customers/lookup": {
+      "get": {
+        "operationId": "CommerceController_lookupCustomer",
+        "parameters": [
+          {
+            "name": "phone",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/suppliers": {
+      "post": {
+        "operationId": "CommerceController_createSupplier",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listSuppliers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/uoms": {
+      "post": {
+        "operationId": "CommerceController_createUom",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listUoms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/uoms/conversions": {
+      "post": {
+        "operationId": "CommerceController_createUomConversion",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/locations": {
+      "get": {
+        "operationId": "CommerceController_listLocations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/products": {
+      "post": {
+        "operationId": "CommerceController_createProduct",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listProducts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/variants/by-barcode/{barcode}": {
+      "get": {
+        "operationId": "CommerceController_findByBarcode",
+        "parameters": [
+          {
+            "name": "barcode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/inventory/valuation": {
+      "get": {
+        "operationId": "CommerceController_getValuation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/inventory/shortages": {
+      "get": {
+        "operationId": "CommerceController_listShortages",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/inventory/repack": {
+      "post": {
+        "operationId": "CommerceController_repack",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/stocktakes": {
+      "post": {
+        "operationId": "CommerceController_createStocktake",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/stocktakes/{stocktakeId}/count": {
+      "post": {
+        "operationId": "CommerceController_submitStocktakeCount",
+        "parameters": [
+          {
+            "name": "stocktakeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/stocktakes/{stocktakeId}/approve": {
+      "post": {
+        "operationId": "CommerceController_approveStocktake",
+        "parameters": [
+          {
+            "name": "stocktakeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales": {
+      "post": {
+        "operationId": "CommerceController_createSale",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listSales",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/returns": {
+      "post": {
+        "operationId": "CommerceController_createSalesReturn",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchase-orders": {
+      "post": {
+        "operationId": "CommerceController_createPo",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listPos",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/goods-receipts": {
+      "post": {
+        "operationId": "CommerceController_createGrn",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/supplier-bills": {
+      "post": {
+        "operationId": "CommerceController_createSupplierBill",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchase-returns": {
+      "post": {
+        "operationId": "CommerceController_createPurchaseReturn",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/expense-categories": {
+      "post": {
+        "operationId": "CommerceController_createExpenseCategory",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listExpenseCategories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/expenses": {
+      "post": {
+        "operationId": "CommerceController_createExpense",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listExpenses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
     }
   },
   "info": {

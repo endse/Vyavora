@@ -72,4 +72,8 @@ export const DEFAULT_DOCUMENT_TYPES = [
   { docType: 'ADV', prefix: 'ADV' },
   { docType: 'CN', prefix: 'CN' },
   { docType: 'DN', prefix: 'DN' },
+  { docType: 'PO', prefix: 'PO' },
+  { docType: 'GRN', prefix: 'GRN' },
+  { docType: 'ST', prefix: 'ST' },
+  { docType: 'EXP', prefix: 'EXP' },
 ] as const;
