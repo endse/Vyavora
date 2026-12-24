@@ -86,23 +86,23 @@ async function waitForText(pattern, timeoutMs = 15_000, label = String(pattern))
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}.\nSnippet: ${lastXml.slice(0, 1200)}`);
 }
 
-async function tapButton(contentDesc, textFallback, maxScrolls = 4) {
+async function tapButton(contentDesc, textFallback, maxScrolls = 5, maxTapY = 2350) {
   for (let attempt = 0; attempt <= maxScrolls; attempt++) {
     const xml = dumpUiXml();
     const target =
       findNodeCenter(xml, (tag) => tag.includes(`content-desc="${contentDesc}"`)) ||
       findNodeCenter(xml, (tag) => tag.includes(`text="${textFallback}"`));
-    if (target) {
+    if (target && target.y <= maxTapY) {
       console.log(`[android-e2e] tapping ${contentDesc} at (${target.x}, ${target.y})`);
       adb('shell', 'input', 'tap', String(target.x), String(target.y));
       return;
     }
     if (attempt < maxScrolls) {
-      adb('shell', 'input', 'swipe', '540', '1900', '540', '600', '350');
+      adb('shell', 'input', 'swipe', '540', '1800', '540', '700', '350');
       await sleep(500);
     }
   }
-  throw new Error(`Could not locate button content-desc="${contentDesc}" or text="${textFallback}"`);
+  throw new Error(`Could not locate button content-desc="${contentDesc}" or text="${textFallback}" above y=${maxTapY}`);
 }
 
 async function main() {
@@ -165,7 +165,7 @@ async function main() {
   saveScreenshot('android-e2e-verified.png');
 
   console.log('[android-e2e] 4/4 running live Phase 2 Commerce Core E2E (all 30 actions) from phone...');
-  await tapButton('btn-run-phase2-e2e', 'Run Live Phase 2 E2E (30 Actions)');
+  await tapButton('btn-run-phase2-e2e', 'Run Live Phase 2 E2E (30 Actions)', 5, 1920);
   xml = await waitForText(/PHASE 2 PASS:\s*30\/30|PHASE 2 FAIL:/i, 45_000, 'PHASE 2 PASS: 30/30');
   if (/PHASE 2 FAIL:/i.test(xml)) {
     const snippet = xml.match(/PHASE 2 FAIL:[^"]*/i)?.[0] ?? 'Unknown failure';
