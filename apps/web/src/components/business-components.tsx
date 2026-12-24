@@ -21,7 +21,6 @@ import {
 import { Badge, Button, EmptyState, Modal } from "@/components/ui";
 import { InvoiceReview } from "@/components/invoice-review";
 import { ExpenseChart, MiniSparkline } from "@/components/charts";
-import { expenseData, products } from "@/data/mock";
 import { cn, compactInr, inr } from "@/lib/utils";
 import { useVyavora } from "@/components/vyavora-provider";
 import type { Approval, Business, Product } from "@/types";
@@ -220,6 +219,7 @@ export function StockAlert({ items, onReview }: { items: Product[]; onReview?: (
 }
 
 export function ExpenseSummary({ onDetails }: { onDetails?: () => void }) {
+  const { expenseData } = useVyavora();
   const total = expenseData.reduce((sum, item) => sum + item.value, 0);
   return (
     <section>
@@ -411,7 +411,7 @@ export function ApprovalCard({
 }
 
 export function RecommendationList({ onAction }: { onAction: (module: string) => void }) {
-  const { visibleCustomers, scopedBusinesses } = useVyavora();
+  const { visibleCustomers, scopedBusinesses, products } = useVyavora();
   const overdue = visibleCustomers.reduce((sum, customer) => sum + customer.overdue, 0);
   const overdueCount = visibleCustomers.filter((customer) => customer.overdue > 0).length;
   const scopedIds = scopedBusinesses.map((business) => business.id);

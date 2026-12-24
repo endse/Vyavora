@@ -25,7 +25,6 @@ import { AndroidButton, AndroidIconButton, AndroidSectionTitle } from "@/compone
 import type { AndroidDashboardMode, AndroidSheetRequest } from "@/components/android/types";
 import { Badge, Logo } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { products, salesTrend } from "@/data/mock";
 import { cn, compactInr, inr } from "@/lib/utils";
 
 export function AndroidDashboard({
@@ -42,6 +41,8 @@ export function AndroidDashboard({
   onModeChange: (mode: AndroidDashboardMode) => void;
 }) {
   const {
+    products,
+    salesTrend,
     activeBusiness,
     scopedBusinesses,
     isConsolidated,
@@ -60,13 +61,7 @@ export function AndroidDashboard({
     { sales: 0, profit: 0, receivables: 0, lowStock: 0, pending: 0 }
   );
 
-  const scale = totals.sales / 482650;
-  const trend = salesTrend.map((item) => ({
-    ...item,
-    sales: Math.round(item.sales * scale),
-    purchases: Math.round(item.purchases * scale),
-    profit: Math.round(item.profit * scale),
-  }));
+  const trend = salesTrend;
   const overdue = [...visibleCustomers]
     .sort((a, b) => b.outstanding - a.outstanding)
     .slice(0, 3);

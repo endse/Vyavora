@@ -35,7 +35,6 @@ import { SaleDraftForm } from "@/components/sales/sale-draft-form";
 import type { AndroidDashboardMode, AndroidSheetRequest, AndroidVoiceSession } from "@/components/android/types";
 import { Badge } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { products } from "@/data/mock";
 import { cn, compactInr, inr } from "@/lib/utils";
 import type { Customer, InvoiceAttachment, SaleAttachment } from "@/types";
 
@@ -579,7 +578,7 @@ function SaleDetailSheet({ saleId }: { saleId: string }) {
 }
 
 function StockSheet({ onNavigate }: { onNavigate: (request: AndroidSheetRequest) => void }) {
-  const { scopedBusinesses } = useVyavora();
+  const { products, scopedBusinesses } = useVyavora();
   const low = products.filter(
     (product) =>
       scopedBusinesses.some((business) => business.id === product.businessId) &&

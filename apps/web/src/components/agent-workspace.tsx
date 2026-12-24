@@ -37,7 +37,6 @@ import { CustomerProfile, PaymentConfirmation } from "@/components/customers";
 import { ModuleView } from "@/components/module-view";
 import { Badge, Button, IconButton, Modal } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { defaultActivities } from "@/data/mock";
 import { componentRegistry } from "@/components/registry";
 import { cn, compactInr, inr } from "@/lib/utils";
 import type { Activity, ChatMessage, Customer, ModuleId } from "@/types";
@@ -117,6 +116,8 @@ export function AgentWorkspace() {
     visibleCustomers,
     customers,
     pushToast,
+    defaultActivities,
+    askAssistant,
     setActiveInvoiceId,
   } = useVyavora();
 
@@ -482,18 +483,34 @@ export function AgentWorkspace() {
       { id: `o-${Date.now()}`, role: "owner", text: message, time: "Now" },
     ]);
     setBusy(true);
-    window.setTimeout(() => {
-      setMessages((current) => [
-        ...current,
-        {
-          id: `a-${Date.now()}`,
-          role: "agent",
-          text: "I can inspect customers, inventory, purchases, expenses, and monthly performance in this prototype. Choose a guided operation below or ask about stock, sales, profit, invoices, or receivables.",
-          time: "Now",
-        },
-      ]);
-      setBusy(false);
-    }, 650);
+    void askAssistant(message, "WEB")
+      .then((res) => {
+        setMessages((current) => [
+          ...current,
+          {
+            id: `a-${Date.now()}`,
+            role: "agent",
+            text: res.reply,
+            time: "Now",
+          },
+        ]);
+        if (res.activitySteps.length > 0) setActivities(res.activitySteps);
+        setLastComponent(res.componentId);
+      })
+      .catch((err) => {
+        setMessages((current) => [
+          ...current,
+          {
+            id: `err-${Date.now()}`,
+            role: "agent",
+            text: err instanceof Error ? err.message : String(err),
+            time: "Now",
+          },
+        ]);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   };
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {

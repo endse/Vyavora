@@ -15,24 +15,11 @@ import { ProfitChart, SalesChart } from "@/components/charts";
 import { AIInsightCard, BusinessKPI } from "@/components/business-components";
 import { Badge, Button } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { businesses, monthlyTrend } from "@/data/mock";
 import { cn, compactInr, inr } from "@/lib/utils";
 
 export function useScopedTrend() {
-  const { scopedBusinesses } = useVyavora();
-  const scale =
-    scopedBusinesses.reduce((sum, business) => sum + business.monthlySales, 0) /
-    businesses[0].monthlySales;
-  return useMemo(
-    () =>
-      monthlyTrend.map((item) => ({
-        ...item,
-        sales: Math.round(item.sales * scale),
-        purchases: Math.round(item.purchases * scale),
-        profit: Math.round(item.profit * scale),
-      })),
-    [scale]
-  );
+  const { monthlyTrend } = useVyavora();
+  return useMemo(() => monthlyTrend, [monthlyTrend]);
 }
 
 export function AnalyticsDashboard({ onAsk }: { onAsk?: () => void }) {

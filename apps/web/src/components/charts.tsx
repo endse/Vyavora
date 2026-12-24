@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { useVyavora } from "@/components/vyavora-provider";
 import {
   Area,
   AreaChart,
@@ -15,7 +16,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { expenseData, monthlyTrend, salesTrend } from "@/data/mock";
 import { compactInr, inr } from "@/lib/utils";
 
 function ChartTooltip({
@@ -63,6 +63,7 @@ export function SalesChart({
   data?: { label: string; sales: number; purchases: number; profit: number }[];
 }) {
   const gradId = useId();
+  const { salesTrend, monthlyTrend } = useVyavora();
   const data = suppliedData ?? (mode === "weekly" ? salesTrend : monthlyTrend);
 
   return (
@@ -123,10 +124,12 @@ export function SalesChart({
 }
 
 export function ProfitChart({
-  data = monthlyTrend,
+  data: suppliedData,
 }: {
   data?: { label: string; sales: number; purchases: number; profit: number }[];
 }) {
+  const { monthlyTrend } = useVyavora();
+  const data = suppliedData ?? monthlyTrend;
   return (
     <div className="h-60 w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -156,6 +159,7 @@ export function ProfitChart({
 }
 
 export function ExpenseChart() {
+  const { expenseData } = useVyavora();
   const total = expenseData.reduce((sum, item) => sum + item.value, 0);
   return (
     <div className="relative h-48 w-full">

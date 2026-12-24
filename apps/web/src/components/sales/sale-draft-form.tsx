@@ -17,7 +17,6 @@ import {
 import { SearchCombobox } from "@/components/sales/sales-search";
 import { Badge, Button } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { products } from "@/data/mock";
 import {
   customerMatchesSearch,
   filesToSaleAttachments,
@@ -39,6 +38,7 @@ export function SaleDraftForm({
   onCancel?: () => void;
 }) {
   const {
+    products,
     visibleCustomers,
     scopedBusinesses,
     sales,

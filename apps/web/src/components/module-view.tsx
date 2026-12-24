@@ -37,8 +37,8 @@ import {
 import { InvoiceRegister } from "@/components/invoice-register";
 import { Badge, Button, EmptyState, Modal, ThemeToggle } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { businesses } from "@/data/mock";
 import { registryList } from "@/components/registry";
+import { apiRequest } from "@/lib/api-client";
 import { cn, compactInr, inr } from "@/lib/utils";
 import type { Customer, Invoice, ModuleId } from "@/types";
 
@@ -228,64 +228,71 @@ function PurchasesView({
 }
 
 function ExpensesView() {
-  const { scopedBusinesses, activeBusinessId, pushToast } = useVyavora();
+  const { session, activeBusinessId, liveExpenses, refreshLiveData, pushToast } = useVyavora();
   const [open, setOpen] = useState(false);
   const [vendor, setVendor] = useState("");
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Utilities");
-  const [added, setAdded] = useState<
-    { id: number; vendor: string; amount: number; category: string; businessId: string }[]
-  >([]);
+  const [paymentMode, setPaymentMode] = useState<"CASH" | "BANK" | "UPI">("CASH");
+  const [saving, setSaving] = useState(false);
 
-  const base = scopedBusinesses.flatMap((business, businessIndex) => [
-    {
-      vendor: "BSES Rajdhani",
-      category: "Utilities",
-      amount: 8400 + businessIndex * 1200,
-      businessId: business.id,
-    },
-    {
-      vendor: "Delhi Transport Co.",
-      category: "Transport",
-      amount: 6200 + businessIndex * 900,
-      businessId: business.id,
-    },
-    {
-      vendor: "Shop rent",
-      category: "Rent",
-      amount: 25000 + businessIndex * 5000,
-      businessId: business.id,
-    },
-  ]);
-
-  const rows = [
-    ...added
-      .filter((item) => scopedBusinesses.some((business) => business.id === item.businessId))
-      .map((item) => ({ ...item, id: String(item.id) })),
-    ...base.map((item, index) => ({ ...item, id: `base-${index}` })),
-  ];
+  const rows = liveExpenses.map((e) => ({
+    id: e.id,
+    vendor: e.description,
+    category: e.paymentStatus,
+    date: e.expenseDate,
+    number: e.expenseNumber,
+    amount: e.totalPaise / 100,
+  }));
   const total = rows.reduce((sum, item) => sum + item.amount, 0);
 
   const save = () => {
-    if (!vendor.trim() || !Number(amount)) return;
-    setAdded((current) => [
-      ...current,
-      {
-        id: Date.now(),
-        vendor,
-        amount: Number(amount),
-        category,
-        businessId: activeBusinessId,
-      },
-    ]);
-    setOpen(false);
-    setVendor("");
-    setAmount("");
-    pushToast(
-      "Expense draft added in prototype",
-      "No accounting entry or external payment was created.",
-      "success"
-    );
+    const rupees = Number(amount);
+    if (!vendor.trim() || !rupees || rupees <= 0) return;
+    if (!session) {
+      pushToast("Sign in required", "Connect live PostgreSQL store to post an expense.", "warning");
+      return;
+    }
+    const bizId = activeBusinessId || session.businessId;
+    setSaving(true);
+    void (async () => {
+      const catRes = await apiRequest<{ categories?: Array<{ id: string; name: string }> }>(
+        "/api/v1/commerce/expense-categories",
+        { token: session.accessToken, businessId: bizId },
+      );
+      let categoryId = catRes.data.categories?.[0]?.id;
+      if (!categoryId) {
+        const created = await apiRequest<{ id: string }>("/api/v1/commerce/expense-categories", {
+          method: "POST",
+          token: session.accessToken,
+          businessId: bizId,
+          body: { code: "GEN", name: "General Overhead" },
+        });
+        categoryId = created.data.id;
+      }
+      await apiRequest("/api/v1/commerce/expenses", {
+        method: "POST",
+        token: session.accessToken,
+        businessId: bizId,
+        idempotencyKey: `web-exp-${Date.now()}`,
+        body: {
+          expenseDate: new Date().toISOString().slice(0, 10),
+          categoryId,
+          description: vendor.trim(),
+          taxMode: "EXEMPT",
+          subtotalPaise: Math.round(rupees * 100),
+          taxPaise: 0,
+          paymentStatus: "PAID",
+          paymentMode,
+        },
+      });
+      await refreshLiveData();
+      setOpen(false);
+      setVendor("");
+      setAmount("");
+      pushToast("Expense posted to PostgreSQL", `${vendor.trim()} · ${inr(rupees)}`, "success");
+    })()
+      .catch((e) => pushToast("Expense failed", String(e), "warning"))
+      .finally(() => setSaving(false));
   };
 
   return (
@@ -296,12 +303,12 @@ function ExpensesView() {
             Expenses &amp; overheads
           </h1>
           <p className="mt-1 text-[12.5px] text-muted">
-            Categorized operating spend across your active business scope.
+            Categorized operating spend posted live to PostgreSQL 17.
           </p>
         </div>
         <Button size="sm" variant="primary" onClick={() => setOpen(true)}>
           <Plus size={14} />
-          Add expense draft
+          Add expense
         </Button>
       </div>
 
@@ -318,12 +325,12 @@ function ExpensesView() {
             <p className="display-type mt-2 text-[32px] font-semibold tracking-[-0.04em] tabular text-ink">
               {inr(total)}
             </p>
-            <Badge tone="amber" className="mt-3">
-              June 2026 · prototype
+            <Badge tone="green" className="mt-3">
+              PostgreSQL 17 · Live ledger
             </Badge>
 
             <div className="mt-6 space-y-4">
-              {["Rent", "Utilities", "Transport"].map((item) => {
+              {["PAID", "UNPAID"].map((item) => {
                 const value = rows
                   .filter((row) => row.category === item)
                   .reduce((sum, row) => sum + row.amount, 0);
@@ -362,19 +369,24 @@ function ExpensesView() {
                 </span>
                 <div className="flex-1">
                   <p className="text-[13.5px] font-medium text-ink">{row.vendor}</p>
-                  <p className="mt-0.5 text-[12px] text-muted">{row.category} · 20 Jun 2026</p>
+                  <p className="mt-0.5 text-[12px] text-muted">{row.number} · {row.date}</p>
                 </div>
-                <Badge>{row.category}</Badge>
+                <Badge tone={row.category === "PAID" ? "green" : "amber"}>{row.category}</Badge>
                 <span className="w-26 text-right text-[14px] font-semibold tabular text-ink">
                   {inr(row.amount)}
                 </span>
               </div>
             ))}
+            {rows.length === 0 && (
+              <div className="px-6 py-10 text-center text-[13px] text-muted">
+                No expenses posted yet. Click &ldquo;Add expense&rdquo; to post a real GL entry.
+              </div>
+            )}
           </div>
         </section>
       </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Add expense draft">
+      <Modal open={open} onClose={() => setOpen(false)} title="Record live expense">
         <div className="space-y-4 p-5 sm:p-6">
           <label className="block">
             <span className="mb-2 block text-[12px] font-medium text-muted">
@@ -389,7 +401,7 @@ function ExpensesView() {
           </label>
           <div className="grid grid-cols-2 gap-3.5">
             <label>
-              <span className="mb-2 block text-[12px] font-medium text-muted">Amount</span>
+              <span className="mb-2 block text-[12px] font-medium text-muted">Amount (₹)</span>
               <input
                 type="number"
                 value={amount}
@@ -399,22 +411,20 @@ function ExpensesView() {
               />
             </label>
             <label>
-              <span className="mb-2 block text-[12px] font-medium text-muted">Category</span>
+              <span className="mb-2 block text-[12px] font-medium text-muted">Payment mode</span>
               <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
+                value={paymentMode}
+                onChange={(event) => setPaymentMode(event.target.value as "CASH" | "BANK" | "UPI")}
                 className="os-well h-10.5 w-full rounded-xl px-3 text-[13px] text-ink outline-none focus:border-lime"
               >
-                <option>Utilities</option>
-                <option>Transport</option>
-                <option>Rent</option>
-                <option>Salaries</option>
-                <option>Other</option>
+                <option value="CASH">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="BANK">Bank Transfer</option>
               </select>
             </label>
           </div>
           <p className="text-[11.5px] leading-relaxed text-muted">
-            Adds a local demo row only. No real expense is posted or paid.
+            Posts a real balanced journal entry in PostgreSQL 17 with strict RLS isolation.
           </p>
           <div className="flex justify-end gap-2.5">
             <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -422,10 +432,10 @@ function ExpensesView() {
             </Button>
             <Button
               variant="primary"
-              disabled={!vendor.trim() || !Number(amount)}
+              disabled={saving || !vendor.trim() || !Number(amount)}
               onClick={save}
             >
-              Save prototype draft
+              {saving ? "Posting…" : "Post expense"}
             </Button>
           </div>
         </div>
@@ -435,10 +445,17 @@ function ExpensesView() {
 }
 
 function AccountingView() {
-  const { visibleCustomers, scopedBusinesses, pushToast } = useVyavora();
+  const {
+    businesses,
+    visibleCustomers,
+    scopedBusinesses,
+    liveAccounts,
+    trialBalance,
+    balanceSheet,
+    pushToast,
+  } = useVyavora();
   const totals = useScopeTotals();
-  const [reconciled, setReconciled] = useState(false);
-  const [tab, setTab] = useState<"ledger" | "gst">("ledger");
+  const [tab, setTab] = useState<"ledger" | "coa" | "gst">("ledger");
 
   const entries = visibleCustomers
     .flatMap((customer) =>
@@ -483,23 +500,13 @@ function AccountingView() {
             <Download size={13} />
             Export
           </Button>
-          <Button
-            size="sm"
-            variant={reconciled ? "secondary" : "primary"}
-            onClick={() => {
-              setReconciled(!reconciled);
-              pushToast(
-                reconciled
-                  ? "Prototype reconciliation reopened"
-                  : "Prototype reconciliation marked complete",
-                "No external books were changed.",
-                reconciled ? "warning" : "success"
-              );
-            }}
-          >
-            {reconciled ? <CheckCircle2 size={14} className="text-positive" /> : <Check size={14} />}
-            {reconciled ? "Reconciled in demo" : "Mark reconciled"}
-          </Button>
+          <Badge tone={trialBalance?.isBalanced ? "green" : "amber"} dot>
+            {trialBalance
+              ? trialBalance.isBalanced
+                ? `TB Balanced · BS ${balanceSheet?.isBalanced ? "OK" : "CHECK"}`
+                : "TB Unbalanced"
+              : "Connect store"}
+          </Badge>
         </div>
       </div>
 
@@ -529,6 +536,17 @@ function AccountingView() {
               Ledger entries
             </button>
             <button
+              onClick={() => setTab("coa")}
+              className={cn(
+                "rounded-md px-3.5 py-1.5 text-[12.5px] font-medium transition-colors",
+                tab === "coa"
+                  ? "bg-surface2 text-ink shadow-xs"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              Chart of accounts ({liveAccounts.length})
+            </button>
+            <button
               onClick={() => setTab("gst")}
               className={cn(
                 "rounded-md px-3.5 py-1.5 text-[12.5px] font-medium transition-colors",
@@ -542,7 +560,32 @@ function AccountingView() {
           </div>
         </div>
 
-        {tab === "ledger" ? (
+        {tab === "coa" ? (
+          <section className="os-panel mt-3.5 overflow-hidden rounded-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left">
+                <thead className="border-b border-linesoft bg-surface2/60 font-mono text-[10.5px] uppercase tracking-[0.08em] text-faint">
+                  <tr>
+                    <th className="px-6 py-3.5 font-medium">Code</th>
+                    <th className="px-4 py-3.5 font-medium">Account name</th>
+                    <th className="px-4 py-3.5 font-medium">Type</th>
+                    <th className="px-6 py-3.5 text-right font-medium">Normal balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-linesoft">
+                  {liveAccounts.map((acc) => (
+                    <tr key={acc.id} className="transition-colors hover:bg-surface2/45">
+                      <td className="px-6 py-3.5 font-mono text-[12.5px] font-semibold text-lime">{acc.code}</td>
+                      <td className="px-4 py-3.5 text-[13.5px] font-medium text-ink">{acc.name}</td>
+                      <td className="px-4 py-3.5"><Badge>{acc.accountType}</Badge></td>
+                      <td className="px-6 py-3.5 text-right font-mono text-[12px] text-muted">{acc.normalBalance}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : tab === "ledger" ? (
           <section className="os-panel mt-3.5 overflow-hidden rounded-xl">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left">
@@ -712,8 +755,9 @@ function ApprovalsView() {
 }
 
 function SettingsView() {
-  const { activeBusiness, pushToast } = useVyavora();
+  const { session, activeBusiness, activeBusinessId, refreshLiveData, pushToast } = useVyavora();
   const [name, setName] = useState(activeBusiness.name);
+  const [saving, setSaving] = useState(false);
   const [registryQuery, setRegistryQuery] = useState("");
   const [preferences, setPreferences] = useState({
     briefing: true,
@@ -773,14 +817,29 @@ function SettingsView() {
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() =>
-                  pushToast(
-                    "Preferences saved in prototype",
-                    "Business master data was not changed."
-                  )
-                }
+                disabled={saving || !name.trim()}
+                onClick={() => {
+                  if (!session) {
+                    pushToast("Sign in required", "Connect live PostgreSQL store to save.", "warning");
+                    return;
+                  }
+                  const bizId = activeBusinessId || session.businessId;
+                  setSaving(true);
+                  void apiRequest(`/api/v1/businesses/${bizId}`, {
+                    method: "PATCH",
+                    token: session.accessToken,
+                    businessId: bizId,
+                    body: { displayName: name.trim() },
+                  })
+                    .then(() => refreshLiveData())
+                    .then(() =>
+                      pushToast("Business profile saved", `Updated to ${name.trim()} in PostgreSQL 17.`, "success")
+                    )
+                    .catch((e) => pushToast("Save failed", String(e), "warning"))
+                    .finally(() => setSaving(false));
+                }}
               >
-                Save preferences
+                {saving ? "Saving…" : "Save preferences"}
               </Button>
             </div>
           </div>

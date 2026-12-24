@@ -31,13 +31,15 @@ import {
 } from "@/components/business-components";
 import { Badge, Button } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { businesses, products, salesTrend } from "@/data/mock";
 import { cn, compactInr, inr } from "@/lib/utils";
 import type { ModuleId } from "@/types";
 
 export function CommandCenter() {
   const router = useRouter();
   const {
+    businesses,
+    products,
+    salesTrend,
     scopedBusinesses,
     isConsolidated,
     visibleCustomers,
@@ -77,13 +79,7 @@ export function CommandCenter() {
       totals.sales
     : 0;
 
-  const scale = totals.sales / businesses[0].monthlySales;
-  const weeklyData = salesTrend.map((item) => ({
-    ...item,
-    sales: Math.round(item.sales * scale),
-    purchases: Math.round(item.purchases * scale),
-    profit: Math.round(item.profit * scale),
-  }));
+  const weeklyData = salesTrend;
 
   const monthlyData = Array.from({ length: 6 }, (_, index) => ({
     label: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"][index],

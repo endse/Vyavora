@@ -116,6 +116,7 @@ export function VoiceAssistant() {
     pushToast,
     setActiveInvoiceId,
     addInvoiceFiles,
+    askAssistant,
   } = useVyavora();
   const [voiceState, setVoiceState] = useState<VoiceState>("listening");
   const [muted, setMuted] = useState(false);
@@ -127,8 +128,8 @@ export function VoiceAssistant() {
     {
       id: "v0",
       role: "agent",
-      text: "Good morning, Arjun. I’m ready to help with Sharma General Store. What would you like to inspect?",
-      time: "09:41",
+      text: `Ready to help with ${activeBusiness.name}. Ask about sales, receivables, stock, or bills in English or Hinglish.`,
+      time: "Live",
     },
   ]);
   const [history, setHistory] = useState(historySeed);
@@ -263,27 +264,43 @@ export function VoiceAssistant() {
     setTranscript(clean);
     setAttachment(null);
 
-    window.setTimeout(() => {
-      const result = openPanelForRequest(clean);
-      setPanel(result.panel);
-      setVoiceState("speaking");
-      setTranscript(result.response);
-      setBusy(false);
-      addMessage("agent", result.response);
-      setInterfaceOpen(true);
-      setHistory((current) =>
-        [
-          {
-            id: `h-${Date.now()}`,
-            title: panelNames[result.panel],
-            preview: clean.slice(0, 48),
-            time: "Now",
-            panel: result.panel,
-          },
-          ...current.filter((item) => item.title !== panelNames[result.panel]),
-        ].slice(0, 8)
-      );
-    }, 1050);
+    const fallback = openPanelForRequest(clean);
+    void askAssistant(clean, "VOICE")
+      .then((res) => {
+        const comp = res.componentId.toLowerCase();
+        const nextPanel: PanelType = comp.includes("customer")
+          ? "receivables"
+          : comp.includes("inventory")
+            ? "inventory"
+            : comp.includes("invoice")
+              ? "invoice"
+              : fallback.panel;
+        setPanel(nextPanel);
+        setVoiceState("speaking");
+        setTranscript(res.reply);
+        addMessage("agent", res.reply);
+        setInterfaceOpen(true);
+        setHistory((current) =>
+          [
+            {
+              id: `h-${Date.now()}`,
+              title: panelNames[nextPanel],
+              preview: clean.slice(0, 48),
+              time: "Now",
+              panel: nextPanel,
+            },
+            ...current.filter((item) => item.title !== panelNames[nextPanel]),
+          ].slice(0, 8)
+        );
+      })
+      .catch(() => {
+        setPanel(fallback.panel);
+        setVoiceState("speaking");
+        setTranscript(fallback.response);
+        addMessage("agent", fallback.response);
+        setInterfaceOpen(true);
+      })
+      .finally(() => setBusy(false));
   };
 
   const handleAttachment = (fileName: string, file?: File) => {

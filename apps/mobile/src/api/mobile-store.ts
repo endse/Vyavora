@@ -301,7 +301,32 @@ export async function recordQuickPayment(
   session: MobileSession,
   customerId: string,
   amountPaise: number,
+  reference = 'UPI',
 ) {
+  const cbRes = await apiReq<{ cashBankAccounts?: Array<{ id: string }>; accounts?: Array<{ id: string }> }>(
+    baseUrl,
+    'GET',
+    '/api/v1/accounting/cash-bank-accounts',
+    session,
+  );
+  let cashBankAccountId = (cbRes.cashBankAccounts ?? cbRes.accounts ?? [])[0]?.id;
+  if (!cashBankAccountId) {
+    const coa = await apiReq<
+      | Array<{ id: string; code: string }>
+      | { accounts: Array<{ id: string; code: string }> }
+    >(baseUrl, 'GET', '/api/v1/accounting/accounts', session);
+    const accList = Array.isArray(coa) ? coa : coa.accounts ?? [];
+    const cashGl = accList.find((a) => a.code === '1010') ?? accList.find((a) => a.code === '1020');
+    if (!cashGl) throw new Error('Cash/Bank GL account (1010/1020) not found');
+    const created = await apiReq<{ id: string }>(
+      baseUrl,
+      'POST',
+      '/api/v1/accounting/cash-bank-accounts',
+      session,
+      { name: 'Main Cash Till', kind: 'CASH', accountId: cashGl.id },
+    );
+    cashBankAccountId = created.id;
+  }
   return apiReq(
     baseUrl,
     'POST',
@@ -309,11 +334,181 @@ export async function recordQuickPayment(
     session,
     {
       customerId,
+      cashBankAccountId,
       receiptDate: todayIso(),
       amountPaise,
-      paymentMode: 'UPI',
+      allocations: [],
+      reference,
     },
     `mob-rcpt-${nonce()}`,
   );
 }
+
+export async function listUserBusinessesMobile(baseUrl: string, session: MobileSession) {
+  return apiReq<{ businesses: Array<{ id: string; displayName: string; legalName: string }> }>(
+    baseUrl,
+    'GET',
+    '/api/v1/businesses',
+    session,
+  );
+}
+
+export async function createNewBusinessMobile(baseUrl: string, session: MobileSession, displayName: string) {
+  const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/v1/businesses`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${session.accessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      displayName,
+      legalName: `${displayName} Pvt Ltd`,
+      baseCurrency: 'INR',
+      timezone: 'Asia/Kolkata',
+      fiscalYearStartMonth: 4,
+    }),
+  });
+  if (!res.ok) throw new Error(`Create business failed (${res.status})`);
+  return unwrapApiData<{ business: { id: string; displayName: string } }>(await res.json());
+}
+
+export async function getCustomerDetailMobile(baseUrl: string, session: MobileSession, customerId: string) {
+  return apiReq<{
+    customer: { id: string; displayName: string; phone?: string | null; email?: string | null; creditLimitPaise: number; outstandingPaise: number };
+    purchases: Array<{ id: string; invoiceNumber: string; saleDate: string; totalPaise: number; status: string }>;
+    ledger: Array<{ id: string; docType: string; docNumber: string; docDate: string; totalPaise: number }>;
+  }>(baseUrl, 'GET', `/api/v1/commerce/customers/${customerId}`, session);
+}
+
+export async function getSaleDetailMobile(baseUrl: string, session: MobileSession, saleId: string) {
+  return apiReq<{
+    id: string;
+    invoiceNumber: string;
+    saleDate: string;
+    totalPaise: number;
+    paidPaise: number;
+    creditPaise: number;
+    status: string;
+    lines: Array<{ id: string; variantId: string; quantity: string; returnedBaseQty: string; lineTotalPaise: number }>;
+    tenders: Array<{ id: string; tenderType: string; amountPaise: number }>;
+    returns: Array<{ id: string; creditNoteNumber: string; totalPaise: number }>;
+    attachments: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>;
+  }>(baseUrl, 'GET', `/api/v1/commerce/sales/${saleId}`, session);
+}
+
+export async function createSalesReturnMobile(baseUrl: string, session: MobileSession, saleId: string, saleLineId: string, qty = '1.000000') {
+  return apiReq<{ creditNoteNumber: string; totalPaise: number }>(
+    baseUrl,
+    'POST',
+    `/api/v1/commerce/sales/${saleId}/returns`,
+    session,
+    { returnDate: todayIso(), reason: 'Mobile customer return', lines: [{ saleLineId, quantity: qty }] },
+    `mob-sret-${nonce()}`,
+  );
+}
+
+export async function getSupplierDetailMobile(baseUrl: string, session: MobileSession, supplierId: string) {
+  return apiReq<{
+    supplier: { id: string; displayName: string; gstin?: string | null; creditTermsDays: number; totalBilledPaise: number };
+    bills: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; reviewStatus: string }>;
+    purchaseOrders: Array<{ id: string; poNumber: string; status: string; expectedTotalPaise: number }>;
+  }>(baseUrl, 'GET', `/api/v1/commerce/suppliers/${supplierId}`, session);
+}
+
+export async function listSupplierBillsMobile(baseUrl: string, session: MobileSession) {
+  return apiReq<{
+    bills: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; supplierId: string; billDate: string; totalPaise: number; reviewStatus?: string }>;
+  }>(baseUrl, 'GET', '/api/v1/commerce/supplier-bills', session);
+}
+
+export async function getSupplierBillDetailMobile(baseUrl: string, session: MobileSession, billId: string) {
+  return apiReq<{
+    id: string;
+    billNumber: string;
+    supplierInvoiceNumber: string;
+    totalPaise: number;
+    subtotalPaise: number;
+    reviewStatus: string;
+    attachments: Array<{ id: string; fileName: string; sizeBytes: number }>;
+  }>(baseUrl, 'GET', `/api/v1/commerce/supplier-bills/${billId}`, session);
+}
+
+export async function updateBillReviewMobile(baseUrl: string, session: MobileSession, billId: string, reviewStatus: 'REVIEW' | 'APPROVED' | 'CORRECTION') {
+  return apiReq<{ id: string; reviewStatus: string }>(
+    baseUrl,
+    'PATCH',
+    `/api/v1/commerce/supplier-bills/${billId}/review-status`,
+    session,
+    { reviewStatus },
+  );
+}
+
+export async function createPurchaseOrderMobile(baseUrl: string, session: MobileSession, supplierId: string, variantId: string, qty: number, unitCostPaise: number) {
+  return apiReq<{ id: string; poNumber: string }>(
+    baseUrl,
+    'POST',
+    '/api/v1/commerce/purchase-orders',
+    session,
+    { supplierId, orderDate: todayIso(), lines: [{ variantId, quantity: `${qty}.000000`, unitCostPaise }] },
+  );
+}
+
+export async function createBlindStocktakeMobile(baseUrl: string, session: MobileSession, variantId: string) {
+  return apiReq<{ id: string; stocktakeNumber: string }>(
+    baseUrl,
+    'POST',
+    '/api/v1/commerce/stocktakes',
+    session,
+    { stocktakeDate: todayIso(), blindCount: true, variantIds: [variantId] },
+  );
+}
+
+export async function submitStocktakeCountMobile(baseUrl: string, session: MobileSession, stocktakeId: string, variantId: string, countedQty: string) {
+  return apiReq<{ id: string; status: string }>(
+    baseUrl,
+    'POST',
+    `/api/v1/commerce/stocktakes/${stocktakeId}/count`,
+    session,
+    { lines: [{ variantId, countedQty }] },
+  );
+}
+
+export async function listCoaAccountsMobile(baseUrl: string, session: MobileSession) {
+  const res = await apiReq<
+    | Array<{ id: string; code: string; name: string; accountType: string }>
+    | { accounts?: Array<{ id: string; code: string; name: string; accountType: string }> }
+  >(baseUrl, 'GET', '/api/v1/accounting/accounts', session);
+  const accounts = Array.isArray(res) ? res : Array.isArray(res?.accounts) ? res.accounts : [];
+  return { accounts };
+}
+
+export async function listAssistantThreadsMobile(baseUrl: string, session: MobileSession) {
+  return apiReq<{ threads: Array<{ id: string; title: string; channel: string; updatedAt: string }> }>(
+    baseUrl,
+    'GET',
+    '/api/v1/assistant/threads',
+    session,
+  );
+}
+
+export async function uploadSampleBillAttachmentMobile(baseUrl: string, session: MobileSession, entityType: 'SALE' | 'SUPPLIER_BILL', entityId: string, fileName: string, textBody: string) {
+  // Pure JS base64 encode (works in Hermes without Node Buffer)
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let base64 = '';
+  let i = 0;
+  while (i < textBody.length) {
+    const a = textBody.charCodeAt(i++);
+    const b = i < textBody.length ? textBody.charCodeAt(i++) : NaN;
+    const c = i < textBody.length ? textBody.charCodeAt(i++) : NaN;
+    base64 += chars[a >> 2];
+    base64 += chars[((a & 3) << 4) | (Number.isNaN(b) ? 0 : b >> 4)];
+    base64 += Number.isNaN(b) ? '=' : chars[((b & 15) << 2) | (Number.isNaN(c) ? 0 : c >> 6)];
+    base64 += Number.isNaN(c) ? '=' : chars[c & 63];
+  }
+  return apiReq<{ id: string; fileName: string; sha256Hex: string }>(
+    baseUrl,
+    'POST',
+    '/api/v1/attachments',
+    session,
+    { entityType, entityId, fileName, mimeType: 'text/plain', contentBase64: base64 },
+  );
+}
+
 

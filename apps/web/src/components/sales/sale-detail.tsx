@@ -17,7 +17,6 @@ import {
 import { Badge, Button, Modal } from "@/components/ui";
 import { saleInr } from "@/lib/sales";
 import { useVyavora } from "@/components/vyavora-provider";
-import { businesses } from "@/data/mock";
 import { cn } from "@/lib/utils";
 import type { SaleAttachment, SaleRecord } from "@/types";
 
@@ -38,7 +37,7 @@ export function SaleDetail({
   variant?: "web" | "android";
   onPreviewAttachment?: (file: SaleAttachment) => void;
 }) {
-  const { saveSale, addSaleFiles, removeSaleAttachment, pushToast } = useVyavora();
+  const { businesses, saveSale, addSaleFiles, removeSaleAttachment, pushToast } = useVyavora();
   const [description, setDescription] = useState(sale.description);
   const [preview, setPreview] = useState<SaleAttachment | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);

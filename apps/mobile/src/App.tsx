@@ -65,6 +65,7 @@ export function App({
   const [mode, setMode] = useState<DashboardMode>('priority');
   const [sheetKind, setSheetKind] = useState<QuickSheetKind>(null);
   const [moduleSheet, setModuleSheet] = useState<ModuleSheetKind>(null);
+  const [moduleSheetSelectedId, setModuleSheetSelectedId] = useState<string | null>(null);
   const [voiceLanguage, setVoiceLanguage] = useState<string>('English (India)');
   const [sheetBusy, setSheetBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -232,6 +233,22 @@ export function App({
     return next;
   };
 
+  const openModuleSheet = useCallback((kind: ModuleSheetKind, id?: string) => {
+    setModuleSheetSelectedId(id ?? null);
+    setModuleSheet(kind);
+  }, []);
+
+  const handleSelectMode = useCallback(
+    (nextMode: DashboardMode) => {
+      setMode(nextMode);
+      if (session) {
+        void updateMobilePreferences(apiBaseUrl, session, { dashboardMode: nextMode }).catch(() => {});
+      }
+      showToast(`Layout: ${nextMode[0]!.toUpperCase() + nextMode.slice(1)}`);
+    },
+    [apiBaseUrl, session, showToast],
+  );
+
   const pendingApprovals = snapshot?.approvals.filter((a) => a.status === 'pending') ?? [];
   const apiBadgeText = health
     ? `API: ${health.status.toUpperCase()} | DB: ${health.db.toUpperCase()} | REDIS: ${health.redis.toUpperCase()}`
@@ -241,13 +258,25 @@ export function App({
 
   const maxTrend = Math.max(1, ...(snapshot?.dailyTrend.map((d) => d.salesPaise) ?? [1]));
 
+  const homeSectionOrder: Array<'kpis' | 'actions' | 'pulse' | 'sales'> =
+    mode === 'performance'
+      ? ['pulse', 'kpis', 'sales', 'actions']
+      : mode === 'operations'
+        ? ['actions', 'sales', 'kpis', 'pulse']
+        : ['kpis', 'actions', 'pulse', 'sales'];
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
 
       {/* Top OS Header */}
       <View style={styles.topHeader}>
-        <View style={styles.brandRow}>
+        <Pressable
+          accessibilityLabel="btn-switch-business"
+          testID="btn-switch-business"
+          style={styles.brandRow}
+          onPress={() => openModuleSheet('business')}
+        >
           <View style={styles.logoDot}>
             <Text style={styles.logoText}>V</Text>
           </View>
@@ -256,12 +285,24 @@ export function App({
               Vyavora Mobile
             </Text>
             <Text style={styles.subtitle}>
-              {session ? session.businessName : 'AI Business OS • INR Only'}
+              {session ? `${session.businessName} ▾` : 'AI Business OS • INR Only'}
             </Text>
           </View>
-        </View>
-        <View style={styles.currencyPill}>
-          <Text style={styles.currencyText}>INR</Text>
+        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel="btn-notifications"
+            testID="btn-notifications"
+            style={styles.alertPill}
+            onPress={() => openModuleSheet('notifications')}
+          >
+            <Text style={styles.alertText}>
+              {pendingApprovals.length > 0 ? `Alerts (${pendingApprovals.length})` : 'Alerts'}
+            </Text>
+          </Pressable>
+          <View style={styles.currencyPill}>
+            <Text style={styles.currencyText}>INR</Text>
+          </View>
         </View>
       </View>
 
@@ -292,7 +333,7 @@ export function App({
                 <Pressable
                   key={m}
                   style={[styles.modePill, mode === m && styles.modePillActive]}
-                  onPress={() => setMode(m)}
+                  onPress={() => handleSelectMode(m)}
                 >
                   <Text style={[styles.modePillText, mode === m && styles.modePillTextActive]}>
                     {m[0]!.toUpperCase() + m.slice(1)}
@@ -321,104 +362,123 @@ export function App({
               </View>
             )}
 
-            {/* KPI Grid */}
-            <View style={styles.kpiGrid}>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Net Sales</Text>
-                <Text style={styles.kpiValue}>
-                  {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '—'}
-                </Text>
-                <Text style={styles.kpiMetaPos}>
-                  {snapshot ? `${snapshot.kpis.salesCount} invoices` : 'Connect store'}
-                </Text>
-              </View>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Est. Profit</Text>
-                <Text style={styles.kpiValue}>
-                  {snapshot ? compactInrFromPaise(snapshot.kpis.profitPaise) : '—'}
-                </Text>
-                <Text style={styles.kpiMetaPos}>
-                  {snapshot?.trialBalanceBalanced ? 'TB Balanced' : 'Live ledger'}
-                </Text>
-              </View>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Receivables</Text>
-                <Text style={styles.kpiValue}>
-                  {snapshot ? compactInrFromPaise(snapshot.kpis.receivablesPaise) : '—'}
-                </Text>
-                <Text style={styles.kpiMetaWarn}>
-                  {snapshot ? `${snapshot.kpis.customerCount} customers` : 'AR derived'}
-                </Text>
-              </View>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>FIFO Stock</Text>
-                <Text style={styles.kpiValue}>
-                  {snapshot ? compactInrFromPaise(snapshot.kpis.inventoryValuePaise) : '—'}
-                </Text>
-                <Text style={styles.kpiMetaInfo}>
-                  {snapshot ? `${snapshot.kpis.productCount} products` : 'GL 1200'}
-                </Text>
-              </View>
-            </View>
-
-            {/* Quick Actions */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Quick Actions</Text>
-              <View style={styles.quickGrid}>
-                {[
-                  { id: 'sale' as const, label: 'New Sale', tint: palette.lime },
-                  { id: 'stock' as const, label: 'Stock In', tint: palette.blue },
-                  { id: 'expense' as const, label: 'Expense', tint: palette.red },
-                  { id: 'customer' as const, label: 'Customer', tint: palette.amber },
-                ].map((qa) => (
-                  <Pressable
-                    key={qa.id}
-                    style={styles.quickTile}
-                    onPress={() => setSheetKind(qa.id)}
-                  >
-                    <View style={[styles.quickDot, { backgroundColor: qa.tint }]} />
-                    <Text style={styles.quickLabel}>{qa.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            {/* 7-day Momentum */}
-            <View style={styles.card}>
-              <View style={styles.cardHeaderRow}>
-                <Text style={styles.cardTitle}>7-Day Sales Momentum</Text>
-                <Text style={styles.rowMuted}>INR • Live</Text>
-              </View>
-              <View style={styles.barRow}>
-                {(snapshot?.dailyTrend ?? Array.from({ length: 7 }, (_, i) => ({ date: `D${i + 1}`, salesPaise: 0, expensesPaise: 0, profitPaise: 0 }))).map((pt) => {
-                  const pct = snapshot ? Math.max(8, Math.round((pt.salesPaise / maxTrend) * 100)) : 12;
-                  return (
-                    <View key={pt.date} style={styles.barCol}>
-                      <View style={styles.barTrack}>
-                        <View style={[styles.barFill, { height: `${pct}%` }]} />
-                      </View>
-                      <Text style={styles.barLabel}>{pt.date.slice(-2)}</Text>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-
-            {/* Recent Sales */}
-            {snapshot && snapshot.sales.length > 0 && (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Recent Sales</Text>
-                {snapshot.sales.slice(0, 4).map((s) => (
-                  <View key={s.id} style={styles.listRow}>
-                    <View>
-                      <Text style={styles.rowText}>{s.invoiceNumber}</Text>
-                      <Text style={styles.rowMuted}>{s.saleDate} • {s.status}</Text>
-                    </View>
-                    <Text style={styles.amountPos}>{formatInrFromPaise(s.totalPaise)}</Text>
+            {homeSectionOrder.map((sectionKey) => {
+              if (sectionKey === 'kpis') {
+                return (
+                  <View key="kpis" style={styles.kpiGrid}>
+                    <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('sales')}>
+                      <Text style={styles.kpiLabel}>Net Sales</Text>
+                      <Text style={styles.kpiValue}>
+                        {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '—'}
+                      </Text>
+                      <Text style={styles.kpiMetaPos}>
+                        {snapshot ? `${snapshot.kpis.salesCount} invoices` : 'Connect store'}
+                      </Text>
+                    </Pressable>
+                    <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('accounting')}>
+                      <Text style={styles.kpiLabel}>Est. Profit</Text>
+                      <Text style={styles.kpiValue}>
+                        {snapshot ? compactInrFromPaise(snapshot.kpis.profitPaise) : '—'}
+                      </Text>
+                      <Text style={styles.kpiMetaPos}>
+                        {snapshot?.trialBalanceBalanced ? 'TB Balanced' : 'Live ledger'}
+                      </Text>
+                    </Pressable>
+                    <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('customers')}>
+                      <Text style={styles.kpiLabel}>Receivables</Text>
+                      <Text style={styles.kpiValue}>
+                        {snapshot ? compactInrFromPaise(snapshot.kpis.receivablesPaise) : '—'}
+                      </Text>
+                      <Text style={styles.kpiMetaWarn}>
+                        {snapshot ? `${snapshot.kpis.customerCount} customers` : 'AR derived'}
+                      </Text>
+                    </Pressable>
+                    <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('products')}>
+                      <Text style={styles.kpiLabel}>FIFO Stock</Text>
+                      <Text style={styles.kpiValue}>
+                        {snapshot ? compactInrFromPaise(snapshot.kpis.inventoryValuePaise) : '—'}
+                      </Text>
+                      <Text style={styles.kpiMetaInfo}>
+                        {snapshot ? `${snapshot.kpis.productCount} products` : 'GL 1200'}
+                      </Text>
+                    </Pressable>
                   </View>
-                ))}
-              </View>
-            )}
+                );
+              }
+              if (sectionKey === 'actions') {
+                return (
+                  <View key="actions" style={styles.card}>
+                    <Text style={styles.cardTitle}>Quick Actions</Text>
+                    <View style={styles.quickGrid}>
+                      {[
+                        { id: 'sale' as const, label: 'New Sale', tint: palette.lime },
+                        { id: 'stock' as const, label: 'Stock In', tint: palette.blue },
+                        { id: 'expense' as const, label: 'Expense', tint: palette.red },
+                        { id: 'customer' as const, label: 'Customer', tint: palette.amber },
+                      ].map((qa) => (
+                        <Pressable
+                          key={qa.id}
+                          style={styles.quickTile}
+                          onPress={() => setSheetKind(qa.id)}
+                        >
+                          <View style={[styles.quickDot, { backgroundColor: qa.tint }]} />
+                          <Text style={styles.quickLabel}>{qa.label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                );
+              }
+              if (sectionKey === 'pulse') {
+                return (
+                  <View key="pulse" style={styles.card}>
+                    <View style={styles.cardHeaderRow}>
+                      <Text style={styles.cardTitle}>7-Day Sales Momentum</Text>
+                      <Text style={styles.rowMuted}>INR • Live</Text>
+                    </View>
+                    <View style={styles.barRow}>
+                      {(snapshot?.dailyTrend ?? Array.from({ length: 7 }, (_, i) => ({ date: `D${i + 1}`, salesPaise: 0, expensesPaise: 0, profitPaise: 0 }))).map((pt) => {
+                        const pct = snapshot ? Math.max(8, Math.round((pt.salesPaise / maxTrend) * 100)) : 12;
+                        return (
+                          <View key={pt.date} style={styles.barCol}>
+                            <View style={styles.barTrack}>
+                              <View style={[styles.barFill, { height: `${pct}%` }]} />
+                            </View>
+                            <Text style={styles.barLabel}>{pt.date.slice(-2)}</Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              }
+              if (snapshot && snapshot.sales.length > 0) {
+                return (
+                  <View key="sales" style={styles.card}>
+                    <View style={styles.cardHeaderRow}>
+                      <Text style={styles.cardTitle}>Recent Sales</Text>
+                      <Pressable onPress={() => openModuleSheet('sales')}>
+                        <Text style={styles.highlightText}>View all</Text>
+                      </Pressable>
+                    </View>
+                    {snapshot.sales.slice(0, 4).map((s) => (
+                      <Pressable
+                        key={s.id}
+                        style={styles.listRow}
+                        onPress={() => openModuleSheet('sale-detail', s.id)}
+                      >
+                        <View>
+                          <Text style={styles.rowText}>{s.invoiceNumber}</Text>
+                          <Text style={styles.rowMuted}>{s.saleDate} • {s.status}</Text>
+                        </View>
+                        <Text style={styles.amountPos}>{formatInrFromPaise(s.totalPaise)}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                );
+              }
+              return null;
+            })}
           </>
         )}
 
@@ -514,21 +574,46 @@ export function App({
                 ).map((item) => (
                   <Pressable
                     key={item.id}
+                    accessibilityLabel={`mod-${item.id}`}
+                    testID={`mod-${item.id}`}
                     style={styles.quickTile}
-                    onPress={() => setModuleSheet(item.id)}
+                    onPress={() => openModuleSheet(item.id)}
+                  >
+                    <Text style={styles.quickLabel}>{item.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={styles.quickGrid}>
+                {(
+                  [
+                    { id: 'purchase' as const, label: 'Purchases' },
+                    { id: 'invoice' as const, label: 'Invoices' },
+                    { id: 'accounting' as const, label: 'Accounting' },
+                    { id: 'session' as const, label: 'Sessions' },
+                  ] as const
+                ).map((item) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityLabel={`mod-${item.id}`}
+                    testID={`mod-${item.id}`}
+                    style={styles.quickTile}
+                    onPress={() => openModuleSheet(item.id)}
                   >
                     <Text style={styles.quickLabel}>{item.label}</Text>
                   </Pressable>
                 ))}
               </View>
               <View style={styles.buttonRow}>
-                <Pressable style={styles.secondaryButton} onPress={() => setModuleSheet('accounting')}>
-                  <Text style={styles.secondaryButtonText}>Accounting</Text>
+                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('dashboard')}>
+                  <Text style={styles.secondaryButtonText}>Layout</Text>
                 </Pressable>
-                <Pressable style={styles.secondaryButton} onPress={() => setModuleSheet('language')}>
+                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('language')}>
                   <Text style={styles.secondaryButtonText}>Voice Lang</Text>
                 </Pressable>
-                <Pressable style={styles.secondaryButton} onPress={() => setModuleSheet('auth')}>
+                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('settings')}>
+                  <Text style={styles.secondaryButtonText}>Settings</Text>
+                </Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('auth')}>
                   <Text style={styles.secondaryButtonText}>Account</Text>
                 </Pressable>
               </View>
@@ -713,11 +798,29 @@ export function App({
       />
 
       <ModuleSheets
+        apiBaseUrl={apiBaseUrl}
+        session={session}
         kind={moduleSheet}
+        selectedId={moduleSheetSelectedId}
         snapshot={snapshot}
-        businessName={session?.businessName ?? 'Not connected'}
         voiceLanguage={voiceLanguage}
-        onClose={() => setModuleSheet(null)}
+        dashboardMode={mode}
+        onClose={() => {
+          setModuleSheet(null);
+          setModuleSheetSelectedId(null);
+        }}
+        onNavigateSheet={(next, id) => openModuleSheet(next, id)}
+        onSwitchBusiness={async (nextBiz) => {
+          if (!session) return;
+          const next: MobileSession = {
+            ...session,
+            businessId: nextBiz.id,
+            businessName: nextBiz.displayName,
+          };
+          setSession(next);
+          await refreshSnapshot(next);
+          showToast(`Switched to ${nextBiz.displayName}`);
+        }}
         onSelectLanguage={(lang) => {
           setVoiceLanguage(lang);
           if (session) {
@@ -725,6 +828,7 @@ export function App({
           }
           showToast(`Voice language: ${lang}`);
         }}
+        onSelectMode={handleSelectMode}
         onLogin={async (email, password) => {
           const next = await loginLiveMobileStore(apiBaseUrl, email, password);
           setSession(next);
@@ -732,7 +836,16 @@ export function App({
           showToast(`Signed in: ${next.businessName}`);
         }}
         onQuickDemo={handleConnectLiveStore}
+        onSignOut={() => {
+          setSession(null);
+          setSnapshot(null);
+          showToast('Signed out');
+        }}
         onOpenQuickAction={(action) => setSheetKind(action)}
+        onRefresh={async () => {
+          if (session) await refreshSnapshot(session);
+        }}
+        onToast={showToast}
       />
 
       <ActionSheetModal
@@ -810,6 +923,16 @@ const styles = StyleSheet.create({
   logoText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
   title: { color: palette.text, fontSize: 19, fontWeight: '700' },
   subtitle: { color: palette.muted, fontSize: 11 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  alertPill: {
+    backgroundColor: palette.surface2,
+    borderColor: palette.line,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  alertText: { color: palette.text, fontSize: 11, fontWeight: '600' },
   currencyPill: {
     backgroundColor: palette.surface2,
     borderColor: palette.lime,

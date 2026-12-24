@@ -17,6 +17,7 @@ import {
   type WebAuthSession,
 } from "@/lib/api-client";
 import type {
+  Activity,
   Approval,
   Business,
   BusinessScope,
@@ -28,6 +29,36 @@ import type {
   SaleRecord,
   Theme,
 } from "@/types";
+
+export interface TrendPoint {
+  label: string;
+  sales: number;
+  purchases: number;
+  profit: number;
+}
+
+export interface ExpenseSlice {
+  name: string;
+  value: number;
+  color: string;
+}
+
+export interface LiveExpenseRow {
+  id: string;
+  expenseNumber: string;
+  description: string;
+  expenseDate: string;
+  totalPaise: number;
+  paymentStatus: string;
+}
+
+export interface LiveAccountRow {
+  id: string;
+  code: string;
+  name: string;
+  accountType: string;
+  normalBalance: string;
+}
 
 type Toast = {
   id: number;
@@ -70,6 +101,8 @@ const EMPTY_INVOICE: Invoice = {
   attachments: [],
 };
 
+const EXPENSE_COLORS = ["#a3e635", "#60a5fa", "#fbbf24", "#f87171", "#4ade80"];
+
 interface VyavoraContextValue {
   theme: Theme;
   toggleTheme: () => void;
@@ -78,6 +111,14 @@ interface VyavoraContextValue {
   refreshLiveData: () => Promise<void>;
   businesses: Business[];
   products: Product[];
+  salesTrend: TrendPoint[];
+  monthlyTrend: TrendPoint[];
+  expenseData: ExpenseSlice[];
+  defaultActivities: Activity[];
+  liveExpenses: LiveExpenseRow[];
+  liveAccounts: LiveAccountRow[];
+  trialBalance: { isBalanced: boolean; totalDebitsPaise: number; totalCreditsPaise: number } | null;
+  balanceSheet: { isBalanced: boolean } | null;
   activeBusinessId: string;
   setActiveBusinessId: (id: string) => void;
   activeBusiness: Business;
@@ -105,6 +146,11 @@ interface VyavoraContextValue {
   visibleApprovals: Approval[];
   resolveApproval: (id: string, status: "approved" | "rejected") => void;
   recordPayment: (customerId: string, amount: number, method: string) => void;
+  askAssistant: (text: string, channel?: "WEB" | "VOICE") => Promise<{
+    reply: string;
+    componentId: string;
+    activitySteps: Activity[];
+  }>;
   toasts: Toast[];
   pushToast: (title: string, detail?: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
@@ -129,6 +175,19 @@ export function VyavoraProvider({
   );
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [salesTrend, setSalesTrend] = useState<TrendPoint[]>([]);
+  const [monthlyTrend, setMonthlyTrend] = useState<TrendPoint[]>([]);
+  const [expenseData, setExpenseData] = useState<ExpenseSlice[]>([]);
+  const [defaultActivities, setDefaultActivities] = useState<Activity[]>([]);
+  const [liveExpenses, setLiveExpenses] = useState<LiveExpenseRow[]>([]);
+  const [liveAccounts, setLiveAccounts] = useState<LiveAccountRow[]>([]);
+  const [trialBalance, setTrialBalance] = useState<{
+    isBalanced: boolean;
+    totalDebitsPaise: number;
+    totalCreditsPaise: number;
+  } | null>(null);
+  const [balanceSheet, setBalanceSheet] = useState<{ isBalanced: boolean } | null>(null);
+
   const [activeBusinessId, setActiveBusinessId] = useState("");
   const [scope, setScope] = useState<BusinessScope>("current");
   const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>([]);
@@ -167,6 +226,14 @@ export function VyavoraProvider({
       setSales([]);
       setInvoices([]);
       setApprovals([]);
+      setSalesTrend([]);
+      setMonthlyTrend([]);
+      setExpenseData([]);
+      setDefaultActivities([]);
+      setLiveExpenses([]);
+      setLiveAccounts([]);
+      setTrialBalance(null);
+      setBalanceSheet(null);
       setActiveBusinessId("");
     }
   }, []);
@@ -176,101 +243,149 @@ export function VyavoraProvider({
     const token = session.accessToken;
     const bizId = activeBusinessId || session.businessId;
     const opts = { token, businessId: bizId };
+    const today = new Date().toISOString().slice(0, 10);
 
     try {
-      const [bizRes, dashRes, custRes, supRes, prodRes, salesRes, billRes, apprRes, valRes] =
-        await Promise.all([
-          apiRequest<{ businesses: Array<{ id: string; displayName: string; legalName: string }> }>(
-            "/api/v1/businesses",
-            { token },
-          ),
-          apiRequest<{
-            kpis: {
-              salesPaise: number;
-              profitPaise: number;
-              receivablesPaise: number;
-              payablesPaise: number;
-              inventoryValuePaise: number;
-              openShortageCount: number;
-              pendingStocktakeCount: number;
-            };
-          }>("/api/v1/commerce/dashboard", opts),
-          apiRequest<{
-            customers: Array<{
+      const [
+        bizRes,
+        dashRes,
+        custRes,
+        supRes,
+        prodRes,
+        salesRes,
+        billRes,
+        apprRes,
+        valRes,
+        expRes,
+        accRes,
+        tbRes,
+        bsRes,
+      ] = await Promise.all([
+        apiRequest<{ businesses: Array<{ id: string; displayName: string; legalName: string }> }>(
+          "/api/v1/businesses",
+          { token },
+        ),
+        apiRequest<{
+          kpis: {
+            salesPaise: number;
+            profitPaise: number;
+            receivablesPaise: number;
+            payablesPaise: number;
+            inventoryValuePaise: number;
+            openShortageCount: number;
+            pendingStocktakeCount: number;
+          };
+          dailyTrend: Array<{ date: string; salesPaise: number; expensesPaise: number; profitPaise: number }>;
+        }>("/api/v1/commerce/dashboard", opts),
+        apiRequest<{
+          customers: Array<{
+            id: string;
+            displayName: string;
+            phone?: string | null;
+            email?: string | null;
+            gstin?: string | null;
+            creditLimitPaise: number;
+            createdAt: string;
+          }>;
+        }>("/api/v1/commerce/customers", opts),
+        apiRequest<{ suppliers: Array<{ id: string; displayName: string }> }>(
+          "/api/v1/commerce/suppliers",
+          opts,
+        ),
+        apiRequest<{
+          products: Array<{
+            id: string;
+            name: string;
+            reorderLevel?: string;
+            variants?: Array<{
               id: string;
-              displayName: string;
-              phone?: string | null;
-              email?: string | null;
-              gstin?: string | null;
-              creditLimitPaise: number;
-              createdAt: string;
+              sku: string;
+              sellingPricePaise: number;
+              purchasePricePaise: number;
             }>;
-          }>("/api/v1/commerce/customers", opts),
-          apiRequest<{ suppliers: Array<{ id: string; displayName: string }> }>(
-            "/api/v1/commerce/suppliers",
-            opts,
-          ),
-          apiRequest<{
-            products: Array<{
-              id: string;
-              name: string;
-              reorderLevel?: string;
-              variants?: Array<{
-                id: string;
-                sku: string;
-                sellingPricePaise: number;
-                purchasePricePaise: number;
-              }>;
-            }>;
-          }>("/api/v1/commerce/products", opts),
-          apiRequest<{
-            sales: Array<{
-              id: string;
-              invoiceNumber: string;
-              customerId?: string | null;
-              saleDate: string;
-              totalPaise: number;
-              paidPaise: number;
-              creditPaise: number;
-              status: string;
-            }>;
-          }>("/api/v1/commerce/sales", opts),
-          apiRequest<{
-            bills: Array<{
-              id: string;
-              billNumber: string;
-              supplierInvoiceNumber: string;
-              supplierId: string;
-              billDate: string;
-              dueDate?: string | null;
-              subtotalPaise: number;
-              cgstPaise: number;
-              sgstPaise: number;
-              igstPaise: number;
-              totalPaise: number;
-              reviewStatus?: string;
-            }>;
-          }>("/api/v1/commerce/supplier-bills", opts),
-          apiRequest<{
-            approvals: Array<{
-              id: string;
-              kind: string;
-              entityId: string;
-              title: string;
-              detail: string;
-              status: string;
-              date: string;
-              amountPaise: number;
-            }>;
-          }>("/api/v1/commerce/approvals", opts),
-          apiRequest<{
-            positions: Array<{ variantId: string; quantityOnHand: string; valuePaise: number }>;
-          }>("/api/v1/commerce/inventory/valuation", opts),
-        ]);
+          }>;
+        }>("/api/v1/commerce/products", opts),
+        apiRequest<{
+          sales: Array<{
+            id: string;
+            invoiceNumber: string;
+            customerId?: string | null;
+            saleDate: string;
+            totalPaise: number;
+            paidPaise: number;
+            creditPaise: number;
+            status: string;
+          }>;
+        }>("/api/v1/commerce/sales", opts),
+        apiRequest<{
+          bills: Array<{
+            id: string;
+            billNumber: string;
+            supplierInvoiceNumber: string;
+            supplierId: string;
+            billDate: string;
+            dueDate?: string | null;
+            subtotalPaise: number;
+            cgstPaise: number;
+            sgstPaise: number;
+            igstPaise: number;
+            totalPaise: number;
+            reviewStatus?: string;
+          }>;
+        }>("/api/v1/commerce/supplier-bills", opts),
+        apiRequest<{
+          approvals: Array<{
+            id: string;
+            kind: string;
+            entityId: string;
+            title: string;
+            detail: string;
+            status: string;
+            date: string;
+            amountPaise: number;
+          }>;
+        }>("/api/v1/commerce/approvals", opts),
+        apiRequest<{
+          positions: Array<{ variantId: string; quantityOnHand: string; valuePaise: number }>;
+        }>("/api/v1/commerce/inventory/valuation", opts),
+        apiRequest<{ expenses: LiveExpenseRow[] }>("/api/v1/commerce/expenses", opts),
+        apiRequest<LiveAccountRow[] | { accounts?: LiveAccountRow[] }>("/api/v1/accounting/accounts", opts),
+        apiRequest<{ isBalanced: boolean; totalDebitsPaise: number; totalCreditsPaise: number }>(
+          `/api/v1/reports/trial-balance?asOf=${today}`,
+          opts,
+        ),
+        apiRequest<{ isBalanced: boolean }>(`/api/v1/reports/balance-sheet?asOf=${today}`, opts),
+      ]);
 
       const posMap = new Map(valRes.data.positions.map((p) => [p.variantId, Number(p.quantityOnHand)]));
       const supMap = new Map(supRes.data.suppliers.map((s) => [s.id, s.displayName]));
       const k = dashRes.data.kpis;
+
+      const mappedTrend: TrendPoint[] = dashRes.data.dailyTrend.map((pt) => ({
+        label: pt.date.slice(5),
+        sales: Math.round(pt.salesPaise / 100),
+        purchases: Math.round(pt.expensesPaise / 100),
+        profit: Math.round(pt.profitPaise / 100),
+      }));
+      setSalesTrend(mappedTrend);
+      setMonthlyTrend(mappedTrend);
+
+      setLiveExpenses(expRes.data.expenses);
+      setExpenseData(
+        expRes.data.expenses.slice(0, 5).map((e, i) => ({
+          name: e.description.slice(0, 20),
+          value: Math.round(e.totalPaise / 100),
+          color: EXPENSE_COLORS[i % EXPENSE_COLORS.length],
+        })),
+      );
+      const accList = Array.isArray(accRes.data)
+        ? accRes.data
+        : Array.isArray(accRes.data?.accounts)
+          ? accRes.data.accounts
+          : [];
+      setLiveAccounts(accList);
+      setTrialBalance(tbRes.data);
+      setBalanceSheet(bsRes.data);
 
       const mappedBusinesses: Business[] = bizRes.data.businesses.map((b) => {
         const isCurrent = b.id === bizId;
@@ -323,10 +438,8 @@ export function VyavoraProvider({
         ledger: [],
       }));
 
-      const mappedProducts: Product[] = prodRes.data.products.flatMap((p) => {
-        const vars = p.variants ?? [];
-        if (vars.length === 0) return [];
-        return vars.map((v) => ({
+      const mappedProducts: Product[] = prodRes.data.products.flatMap((p) =>
+        (p.variants ?? []).map((v) => ({
           id: v.id,
           businessId: bizId,
           name: p.name,
@@ -339,8 +452,8 @@ export function VyavoraProvider({
           saleRate: Math.round(v.sellingPricePaise / 100),
           supplier: "Primary Supplier",
           updated: "Live",
-        }));
-      });
+        })),
+      );
 
       const mappedSales: SaleRecord[] = salesRes.data.sales.map((s) => ({
         id: s.id,
@@ -395,6 +508,30 @@ export function VyavoraProvider({
         status: a.status as Approval["status"],
       }));
 
+      setDefaultActivities([
+        {
+          id: "act-rls",
+          title: "Synced live PostgreSQL 17",
+          detail: `${mappedSales.length} sales • ${mappedProducts.length} variants • FORCE RLS`,
+          status: "done",
+          time: "Live",
+        },
+        {
+          id: "act-tb",
+          title: `Trial Balance ${tbRes.data.isBalanced ? "balanced" : "attention"}`,
+          detail: `${accList.length} CoA accounts verified`,
+          status: "done",
+          time: "Live",
+        },
+        {
+          id: "act-appr",
+          title: "Approval queue checked",
+          detail: `${mappedApprovals.filter((a) => a.status === "pending").length} pending`,
+          status: mappedApprovals.some((a) => a.status === "pending") ? "waiting" : "done",
+          time: "Live",
+        },
+      ]);
+
       setBusinesses(mappedBusinesses);
       setActiveBusinessId(bizId);
       setSelectedBusinessIds(mappedBusinesses.map((b) => b.id));
@@ -402,23 +539,15 @@ export function VyavoraProvider({
       setProducts(mappedProducts);
       setSales(mappedSales);
       setInvoices(mappedInvoices);
-      if (mappedInvoices[0] && !activeInvoiceId) {
-        setActiveInvoiceId(mappedInvoices[0].id);
-      }
+      if (mappedInvoices[0] && !activeInvoiceId) setActiveInvoiceId(mappedInvoices[0].id);
       setApprovals(mappedApprovals);
     } catch (err) {
-      pushToast(
-        "Live sync issue",
-        err instanceof Error ? err.message : "Failed to fetch live data",
-        "warning",
-      );
+      pushToast("Live sync issue", err instanceof Error ? err.message : "Failed to load", "warning");
     }
   }, [session, activeBusinessId, activeInvoiceId, pushToast]);
 
   useEffect(() => {
-    if (session) {
-      void refreshLiveData();
-    }
+    if (session) void refreshLiveData();
   }, [session, refreshLiveData]);
 
   const activeBusiness =
@@ -437,11 +566,7 @@ export function VyavoraProvider({
   );
 
   const isConsolidated = scopedBusinesses.length > 1;
-  const visibleCustomers = customers;
-  const visibleSales = sales;
-  const visibleApprovals = approvals;
-  const invoice =
-    invoices.find((i) => i.id === activeInvoiceId) ?? invoices[0] ?? EMPTY_INVOICE;
+  const invoice = invoices.find((i) => i.id === activeInvoiceId) ?? invoices[0] ?? EMPTY_INVOICE;
 
   const toggleTheme = useCallback(() => {
     setTheme((current) => {
@@ -460,9 +585,7 @@ export function VyavoraProvider({
 
   const setInvoice = useCallback(
     (nextInvoice: Invoice) => {
-      setInvoices((items) =>
-        items.map((item) => (item.id === nextInvoice.id ? nextInvoice : item)),
-      );
+      setInvoices((items) => items.map((i) => (i.id === nextInvoice.id ? nextInvoice : i)));
       setActiveInvoiceId(nextInvoice.id);
       if (session && nextInvoice.id) {
         const reviewStatus =
@@ -485,11 +608,7 @@ export function VyavoraProvider({
   const addInvoiceFiles = useCallback(
     (invoiceId: string, fileInput: File[] | FileList) => {
       const files = Array.from(fileInput);
-      if (!files.length) return;
-      if (!session) {
-        pushToast("Sign in required", "Connect live backend to upload to RustFS S3", "warning");
-        return;
-      }
+      if (!files.length || !session) return;
       void Promise.all(
         files.map(async (file) => {
           const contentBase64 = await fileToBase64(file);
@@ -532,7 +651,7 @@ export function VyavoraProvider({
                 : item,
             ),
           );
-          pushToast("Uploaded to RustFS S3", `${uploaded.length} file(s) attached`, "success");
+          pushToast("Uploaded to RustFS S3", `${uploaded.length} file(s)`, "success");
         })
         .catch((e) => pushToast("Upload failed", String(e), "warning"));
     },
@@ -551,10 +670,7 @@ export function VyavoraProvider({
       setInvoices((items) =>
         items.map((item) =>
           item.id === invoiceId
-            ? {
-                ...item,
-                attachments: (item.attachments ?? []).filter((a) => a.id !== attachmentId),
-              }
+            ? { ...item, attachments: (item.attachments ?? []).filter((a) => a.id !== attachmentId) }
             : item,
         ),
       );
@@ -585,7 +701,9 @@ export function VyavoraProvider({
             unitPricePaise: Math.round(i.rate * 100),
             discountPaise: 0,
           })),
-          tenders: [{ tenderType: sale.status === "unpaid" ? "CREDIT" : "CASH", amountPaise: totalPaise }],
+          tenders: [
+            { tenderType: sale.status === "unpaid" ? "CREDIT" : "CASH", amountPaise: totalPaise },
+          ],
         },
       })
         .then(() => {
@@ -637,9 +755,7 @@ export function VyavoraProvider({
         .then((uploaded) => {
           setSales((items) =>
             items.map((item) =>
-              item.id === saleId
-                ? { ...item, attachments: [...item.attachments, ...uploaded] }
-                : item,
+              item.id === saleId ? { ...item, attachments: [...item.attachments, ...uploaded] } : item,
             ),
           );
           pushToast("Uploaded to RustFS S3", `${uploaded.length} file(s)`, "success");
@@ -685,9 +801,7 @@ export function VyavoraProvider({
           })
           .catch((e) => pushToast("Approval failed", String(e), "warning"));
       }
-      setApprovals((items) =>
-        items.map((a) => (a.id === id ? { ...a, status } : a)),
-      );
+      setApprovals((items) => items.map((a) => (a.id === id ? { ...a, status } : a)));
     },
     [session, activeBusinessId, pushToast, refreshLiveData],
   );
@@ -698,25 +812,80 @@ export function VyavoraProvider({
         pushToast("Sign in required", "Connect live backend to post receipt", "warning");
         return;
       }
-      void apiRequest("/api/v1/accounting/subledger/receipts", {
+      const bizId = activeBusinessId || session.businessId;
+      const opts = { token: session.accessToken, businessId: bizId };
+      void (async () => {
+        // Resolve or auto-register a real cash/bank account so RecordReceiptSchema always receives a valid UUID.
+        const cbRes = await apiRequest<{ cashBankAccounts?: Array<{ id: string }>; accounts?: Array<{ id: string }> }>(
+          "/api/v1/accounting/cash-bank-accounts",
+          opts,
+        );
+        const list = cbRes.data.cashBankAccounts ?? cbRes.data.accounts ?? [];
+        let cashBankAccountId = list[0]?.id;
+        if (!cashBankAccountId) {
+          const cashGl = liveAccounts.find((a) => a.code === "1010") ?? liveAccounts.find((a) => a.code === "1020");
+          if (!cashGl) throw new Error("No cash/bank GL account (1010/1020) found");
+          const created = await apiRequest<{ id: string }>("/api/v1/accounting/cash-bank-accounts", {
+            ...opts,
+            method: "POST",
+            body: { name: "Main Cash Till", kind: "CASH", accountId: cashGl.id },
+          });
+          cashBankAccountId = created.data.id;
+        }
+        await apiRequest("/api/v1/accounting/subledger/receipts", {
+          ...opts,
+          method: "POST",
+          idempotencyKey: `web-rcpt-${Date.now()}`,
+          body: {
+            customerId,
+            cashBankAccountId,
+            receiptDate: new Date().toISOString().slice(0, 10),
+            amountPaise: Math.round(amount * 100),
+            allocations: [],
+            reference: method,
+          },
+        });
+        pushToast("Receipt posted to PostgreSQL", `₹${amount} via ${method}`, "success");
+        await refreshLiveData();
+      })().catch((e) => pushToast("Receipt failed", String(e), "warning"));
+    },
+    [session, activeBusinessId, liveAccounts, pushToast, refreshLiveData],
+  );
+
+  const askAssistant = useCallback(
+    async (text: string, channel: "WEB" | "VOICE" = "WEB") => {
+      if (!session) {
+        return {
+          reply: "Sign in or click Quick Demo Store to query your live PostgreSQL business data.",
+          componentId: "BusinessKPI",
+          activitySteps: [],
+        };
+      }
+      const res = await apiRequest<{
+        message: {
+          text: string;
+          componentId: string;
+          activitySteps: Array<{ id: string; title: string; detail: string; status: "done" | "active" | "waiting" }>;
+        };
+      }>("/api/v1/assistant/messages", {
         method: "POST",
         token: session.accessToken,
         businessId: activeBusinessId || session.businessId,
-        idempotencyKey: `web-rcpt-${Date.now()}`,
-        body: {
-          customerId,
-          receiptDate: new Date().toISOString().slice(0, 10),
-          amountPaise: Math.round(amount * 100),
-          paymentMode: method.toUpperCase().includes("UPI") ? "UPI" : "CASH",
-        },
-      })
-        .then(() => {
-          pushToast("Receipt posted", `₹${amount} recorded`, "success");
-          void refreshLiveData();
-        })
-        .catch((e) => pushToast("Receipt failed", String(e), "warning"));
+        body: { text, channel },
+      });
+      return {
+        reply: res.data.message.text,
+        componentId: res.data.message.componentId,
+        activitySteps: (res.data.message.activitySteps ?? []).map((s) => ({
+          id: s.id,
+          title: s.title,
+          detail: s.detail,
+          status: s.status,
+          time: "Live",
+        })),
+      };
     },
-    [session, activeBusinessId, pushToast, refreshLiveData],
+    [session, activeBusinessId],
   );
 
   const value = useMemo<VyavoraContextValue>(
@@ -728,6 +897,14 @@ export function VyavoraProvider({
       refreshLiveData,
       businesses,
       products,
+      salesTrend,
+      monthlyTrend,
+      expenseData,
+      defaultActivities,
+      liveExpenses,
+      liveAccounts,
+      trialBalance,
+      balanceSheet,
       activeBusinessId,
       setActiveBusinessId,
       activeBusiness,
@@ -738,9 +915,9 @@ export function VyavoraProvider({
       scopedBusinesses,
       isConsolidated,
       customers,
-      visibleCustomers,
+      visibleCustomers: customers,
       sales,
-      visibleSales,
+      visibleSales: sales,
       saveSale,
       addSaleFiles,
       removeSaleAttachment,
@@ -752,9 +929,10 @@ export function VyavoraProvider({
       addInvoiceFiles,
       removeInvoiceAttachment,
       approvals,
-      visibleApprovals,
+      visibleApprovals: approvals,
       resolveApproval,
       recordPayment,
+      askAssistant,
       toasts,
       pushToast,
       dismissToast,
@@ -767,6 +945,14 @@ export function VyavoraProvider({
       refreshLiveData,
       businesses,
       products,
+      salesTrend,
+      monthlyTrend,
+      expenseData,
+      defaultActivities,
+      liveExpenses,
+      liveAccounts,
+      trialBalance,
+      balanceSheet,
       activeBusinessId,
       activeBusiness,
       scope,
@@ -774,9 +960,7 @@ export function VyavoraProvider({
       scopedBusinesses,
       isConsolidated,
       customers,
-      visibleCustomers,
       sales,
-      visibleSales,
       saveSale,
       addSaleFiles,
       removeSaleAttachment,
@@ -787,9 +971,9 @@ export function VyavoraProvider({
       addInvoiceFiles,
       removeInvoiceAttachment,
       approvals,
-      visibleApprovals,
       resolveApproval,
       recordPayment,
+      askAssistant,
       toasts,
       pushToast,
       dismissToast,

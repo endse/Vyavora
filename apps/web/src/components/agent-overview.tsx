@@ -22,8 +22,7 @@ import {
 import { SalesChart } from "@/components/charts";
 import { Badge, Button } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { businesses, products, salesTrend } from "@/data/mock";
-import { compactInr, inr } from "@/lib/utils";
+import { cn, compactInr, inr } from "@/lib/utils";
 import type { ModuleId } from "@/types";
 
 export function AgentOverview({
@@ -33,7 +32,7 @@ export function AgentOverview({
   onNavigate: (module: ModuleId) => void;
   onRunDemo: (demo: "receivables" | "performance" | "invoice") => void;
 }) {
-  const { scopedBusinesses, activeBusiness, isConsolidated, visibleApprovals } = useVyavora();
+  const { scopedBusinesses, activeBusiness, isConsolidated, visibleApprovals, products, salesTrend } = useVyavora();
 
   const totals = scopedBusinesses.reduce(
     (acc, business) => ({
@@ -46,13 +45,7 @@ export function AgentOverview({
     { sales: 0, profit: 0, receivables: 0, cash: 0, lowStock: 0 }
   );
 
-  const scale = totals.sales / businesses[0].monthlySales;
-  const data = salesTrend.map((item) => ({
-    ...item,
-    sales: Math.round(item.sales * scale),
-    purchases: Math.round(item.purchases * scale),
-    profit: Math.round(item.profit * scale),
-  }));
+  const data = salesTrend;
 
   const delta = totals.sales
     ? scopedBusinesses.reduce((sum, business) => sum + business.salesDelta * business.monthlySales, 0) /

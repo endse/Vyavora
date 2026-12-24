@@ -22,12 +22,11 @@ import {
 import { Badge, Button, EmptyState, Modal } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
 import { InvoiceAttachmentPanel, InvoiceAttachmentStrip } from "@/components/invoice-attachments";
-import { products } from "@/data/mock";
 import { cn, inr } from "@/lib/utils";
 import type { Invoice, Product } from "@/types";
 
 export function InventoryTable({ onCreatePO }: { onCreatePO?: () => void }) {
-  const { scopedBusinesses, pushToast } = useVyavora();
+  const { products, scopedBusinesses, pushToast } = useVyavora();
   const scopedIds = scopedBusinesses.map((business) => business.id);
   const [adjustments, setAdjustments] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
@@ -36,7 +35,7 @@ export function InventoryTable({ onCreatePO }: { onCreatePO?: () => void }) {
   const [descending, setDescending] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
-  const [adjustProduct, setAdjustProduct] = useState(products[0].id);
+  const [adjustProduct, setAdjustProduct] = useState(products[0]?.id ?? "");
   const [quantity, setQuantity] = useState("10");
   const [movement, setMovement] = useState<"received" | "damaged" | "count">("received");
 

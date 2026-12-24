@@ -148,6 +148,21 @@ async function main() {
     console.warn('[android-e2e] WARN: CPH2467 device model text not visible in initial dump');
   }
 
+  console.log('[android-e2e] 0b/4 verifying live Accounting & CoA (21) native sheet...');
+  await tapButton('mod-accounting', 'Accounting', 0);
+  await waitForText(/Accounting &amp; CoA|Accounting & CoA|1010/i, 15_000, 'Accounting & CoA sheet');
+  await sleep(600);
+  saveScreenshot('android-e2e-accounting-sheet.png');
+  await tapButton('Done', 'Done', 0);
+  await sleep(400);
+
+  console.log('[android-e2e] 0c/4 verifying live Business Switcher sheet...');
+  await tapButton('btn-switch-business', 'Vyavora Mobile', 0);
+  await waitForText(/Business Switcher/i, 10_000, 'Business Switcher sheet');
+  await sleep(400);
+  await tapButton('Done', 'Done', 0);
+  await sleep(400);
+
   console.log('[android-e2e] 1/3 testing native Kotlin VoiceStateMachine...');
   await tapButton('btn-test-voice', 'Test Voice Kotlin');
   await waitForText(/LISTENING \(Kotlin OK\)/i, 10_000, 'LISTENING (Kotlin OK)');

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AudioLines, Building2, Check, CheckCheck, ChevronDown, Command, Info, LayoutDashboard, Moon, ShieldCheck, Sun, X } from "lucide-react";
-import { businesses } from "@/data/mock";
 import { cn, compactInr } from "@/lib/utils";
 import { useVyavora } from "@/components/vyavora-provider";
 import type { BusinessScope, Concept } from "@/types";
@@ -229,6 +228,7 @@ export function Modal({
 
 export function BusinessScopeSelector({ align = "left" }: { align?: "left" | "right" }) {
   const {
+    businesses,
     activeBusinessId,
     setActiveBusinessId,
     activeBusiness,

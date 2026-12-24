@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownUp,
   ArrowRight,
@@ -21,6 +21,7 @@ import {
 import { Badge, Button, EmptyState, IconButton, Modal } from "@/components/ui";
 import { SaleDetail } from "@/components/sales/sale-detail";
 import { useVyavora } from "@/components/vyavora-provider";
+import { apiRequest } from "@/lib/api-client";
 import { cn, inr } from "@/lib/utils";
 import type { Customer } from "@/types";
 
@@ -419,11 +420,115 @@ export function CustomerProfile({
   onPayment?: (customer: Customer) => void;
   onClose?: () => void;
 }) {
-  const { customers, sales, pushToast } = useVyavora();
-  const live = customers.find((item) => item.id === customer.id) ?? customer;
+  const { session, activeBusinessId, customers, sales, pushToast } = useVyavora();
+  const baseLive = customers.find((item) => item.id === customer.id) ?? customer;
+  const [detailData, setDetailData] = useState<{
+    customer: { outstandingPaise: number; creditLimitPaise?: number };
+    purchases: Array<{
+      id: string;
+      invoiceNumber: string;
+      saleDate: string;
+      totalPaise: number;
+      paidPaise: number;
+      creditPaise: number;
+      status: string;
+    }>;
+    ledger: Array<{
+      id: string;
+      docType: string;
+      docNumber: string;
+      docDate: string;
+      dueDate: string | null;
+      totalPaise: number;
+    }>;
+  } | null>(null);
   const [tab, setTab] = useState<"ledger" | "purchases" | "details">("ledger");
   const [openSaleId, setOpenSaleId] = useState<string | null>(null);
   const openSale = sales.find((sale) => sale.id === openSaleId) ?? null;
+
+  useEffect(() => {
+    if (!session || !customer.id) return;
+    let active = true;
+    void apiRequest<{
+      customer: { outstandingPaise: number; creditLimitPaise?: number };
+      purchases: Array<{
+        id: string;
+        invoiceNumber: string;
+        saleDate: string;
+        totalPaise: number;
+        paidPaise: number;
+        creditPaise: number;
+        status: string;
+      }>;
+      ledger: Array<{
+        id: string;
+        docType: string;
+        docNumber: string;
+        docDate: string;
+        dueDate: string | null;
+        totalPaise: number;
+      }>;
+    }>(`/api/v1/commerce/customers/${customer.id}`, {
+      token: session.accessToken,
+      businessId: activeBusinessId || session.businessId,
+    })
+      .then((res) => {
+        if (active) setDetailData(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session, activeBusinessId, customer.id]);
+
+  const live: Customer = useMemo(() => {
+    if (!detailData) return baseLive;
+    let running = 0;
+    const mappedLedger = [...detailData.ledger].reverse().map((d) => {
+      const isInvoice = d.docType === "INVOICE";
+      const isCredit = d.docType === "CREDIT_NOTE";
+      const amt = d.totalPaise / 100;
+      const debit = isInvoice ? amt : 0;
+      const credit = isInvoice ? 0 : amt;
+      running += debit - credit;
+      return {
+        id: d.id,
+        date: d.docDate,
+        description: isInvoice
+          ? `Sales Invoice ${d.docNumber}`
+          : isCredit
+            ? `Credit Note ${d.docNumber}`
+            : `Receipt ${d.docNumber}`,
+        type: (isInvoice ? "invoice" : isCredit ? "credit" : "payment") as
+          | "invoice"
+          | "payment"
+          | "credit",
+        debit,
+        credit,
+        balance: Math.max(0, running),
+        reference: d.docNumber,
+      };
+    }).reverse();
+    return {
+      ...baseLive,
+      outstanding: detailData.customer.outstandingPaise / 100,
+      creditLimit:
+        typeof detailData.customer.creditLimitPaise === "number"
+          ? detailData.customer.creditLimitPaise / 100
+          : baseLive.creditLimit,
+      ledger: mappedLedger.length > 0 ? mappedLedger : baseLive.ledger,
+      purchases:
+        detailData.purchases.length > 0
+          ? detailData.purchases.map((s) => ({
+              id: s.invoiceNumber,
+              date: s.saleDate,
+              amount: s.totalPaise / 100,
+              status: s.creditPaise > 0 ? "Credit Due" : s.status === "POSTED" ? "Paid" : s.status,
+              items: 1,
+            }))
+          : baseLive.purchases,
+    };
+  }, [baseLive, detailData]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
