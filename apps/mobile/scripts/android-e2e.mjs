@@ -136,20 +136,28 @@ async function main() {
   saveScreenshot('android-e2e-launch.png');
 
   console.log('[android-e2e] 0/4 connecting live PostgreSQL store on Home tab...');
-  await tapButton('btn-connect-store', 'Launch Live Store', 1);
+  await tapButton('btn-connect-store', 'Launch Live Store', 2, 1920);
   await waitForText(/Sharma General Store/i, 20_000, 'Sharma General Store');
   await sleep(1200);
+  // Scroll back to top so the live reference Home screenshot shows the full hero + Adaptive Home + Briefing + KPIs
+  adb('shell', 'input', 'swipe', '540', '800', '540', '2000', '350');
+  await sleep(500);
   saveScreenshot('android-e2e-home-live.png');
+
+  console.log('[android-e2e] 0a/4 capturing Insights tab (SVG PulseChart)...');
+  await tapButton('tab-insights', 'Insights', 0);
+  await waitForText(/Business insights/i, 10_000, 'Business insights');
+  await sleep(600);
+  saveScreenshot('android-e2e-insights.png');
 
   console.log('[android-e2e] navigating to More tab for native Kotlin + Phase 1/2 E2E...');
   await tapButton('tab-more', 'More', 0);
-  xml = await waitForText(/KOTLIN NATIVE/i, 10_000, 'KOTLIN NATIVE bridge');
-  if (!/CPH2467/i.test(xml)) {
-    console.warn('[android-e2e] WARN: CPH2467 device model text not visible in initial dump');
-  }
+  xml = await waitForText(/Your business OS|KOTLIN NATIVE/i, 10_000, 'More tab');
+  await sleep(500);
+  saveScreenshot('android-e2e-more.png');
 
   console.log('[android-e2e] 0b/4 verifying live Accounting & CoA (21) native sheet...');
-  await tapButton('mod-accounting', 'Accounting', 0);
+  await tapButton('mod-accounting', 'Accounting', 2, 1920);
   await waitForText(/Accounting &amp; CoA|Accounting & CoA|1010/i, 15_000, 'Accounting & CoA sheet');
   await sleep(600);
   saveScreenshot('android-e2e-accounting-sheet.png');
@@ -157,10 +165,16 @@ async function main() {
   await sleep(400);
 
   console.log('[android-e2e] 0c/4 verifying live Business Switcher sheet...');
-  await tapButton('btn-switch-business', 'Vyavora Mobile', 0);
+  await tapButton('tab-home', 'Home', 0);
+  await sleep(400);
+  await tapButton('btn-switch-business', 'Sharma General Store', 1, 1920);
   await waitForText(/Business Switcher/i, 10_000, 'Business Switcher sheet');
   await sleep(400);
   await tapButton('Done', 'Done', 0);
+  await sleep(400);
+
+  console.log('[android-e2e] returning to More tab for Kotlin + Phase 1/2 E2E...');
+  await tapButton('tab-more', 'More', 0);
   await sleep(400);
 
   console.log('[android-e2e] 1/3 testing native Kotlin VoiceStateMachine...');

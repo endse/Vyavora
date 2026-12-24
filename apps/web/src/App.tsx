@@ -21,80 +21,70 @@ function LiveBackendBar({
   onOpenAuth: () => void;
 }) {
   const { session, setSession, activeBusiness, toasts, dismissToast } = useVyavora();
+  const pathname = usePathname();
+
+  const links = [
+    { href: '/', label: 'Concepts', active: pathname === '/' },
+    { href: '/command', label: 'Command', active: pathname.startsWith('/command') },
+    { href: '/workspace', label: 'Agent', active: pathname.startsWith('/workspace') },
+    { href: '/voice', label: 'Voice', active: pathname.startsWith('/voice') },
+    { href: '/android', label: 'Android', active: pathname.startsWith('/android') },
+  ];
 
   return (
     <>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px',
-          padding: '8px 16px',
-          background: '#111519',
-          borderBottom: '1px solid #262c32',
-          fontSize: '12px',
-          color: '#9ca3af',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <h1 style={{ fontSize: '13px', fontWeight: 700, color: '#f4f5f0', margin: 0 }}>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-linesoft bg-surface/95 px-4 py-1.5 text-[11.5px] text-muted backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="display-type m-0 text-[12.5px] font-bold tracking-[-0.02em] text-ink">
             Vyavora AI Workspace
           </h1>
-          <span
-            style={{
-              border: '1px solid #a3e635',
-              color: '#a3e635',
-              borderRadius: '999px',
-              padding: '1px 8px',
-              fontSize: '10px',
-              fontWeight: 700,
-            }}
-          >
+          <span className="rounded-full border border-lime/35 bg-lime/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-lime">
             INR Only
           </span>
           <span
             data-testid="api-status"
+            className="inline-flex items-center gap-1.5 font-mono text-[10.5px]"
             style={{
-              color: status === 'ok' ? '#4ade80' : status === 'degraded' ? '#f87171' : '#fbbf24',
+              color: status === 'ok' ? 'var(--green)' : status === 'degraded' ? 'var(--red)' : 'var(--amber)',
             }}
           >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor:
+                  status === 'ok' ? 'var(--green)' : status === 'degraded' ? 'var(--red)' : 'var(--amber)',
+              }}
+            />
             {status === 'ok' ? 'API Online' : status === 'degraded' ? 'API Degraded / Offline' : 'API Checking...'}
           </span>
           {session && (
-            <span style={{ color: '#a3e635' }}>
-              Live PG • {activeBusiness.name} • {session.userEmail}
+            <span className="hidden font-mono text-[10.5px] text-lime sm:inline">
+              Live PG · {activeBusiness.name} · {session.userEmail}
             </span>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button type="button" onClick={() => navigateTo('/')} style={navBtnStyle}>
-            Concepts
-          </button>
-          <button type="button" onClick={() => navigateTo('/command')} style={navBtnStyle}>
-            Command
-          </button>
-          <button type="button" onClick={() => navigateTo('/workspace')} style={navBtnStyle}>
-            Agent
-          </button>
-          <button type="button" onClick={() => navigateTo('/voice')} style={navBtnStyle}>
-            Voice
-          </button>
-          <button type="button" onClick={() => navigateTo('/android')} style={navBtnStyle}>
-            Android
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <nav className="os-well inline-flex items-center gap-0.5 rounded-lg p-0.5">
+            {links.map((item) => (
+              <button
+                key={item.href}
+                type="button"
+                onClick={() => navigateTo(item.href)}
+                className={
+                  item.active
+                    ? 'rounded-md bg-surface2 px-2.5 py-1 text-[11px] font-semibold text-lime shadow-xs transition-colors'
+                    : 'rounded-md px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:text-ink'
+                }
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
           {session ? (
             <button
               type="button"
               onClick={() => setSession(null)}
-              style={{
-                color: '#a3e635',
-                background: '#1b2a18',
-                border: '1px solid #a3e635',
-                borderRadius: '6px',
-                padding: '3px 8px',
-              }}
+              className="rounded-lg border border-lime/35 bg-lime/12 px-2.5 py-1 text-[11px] font-semibold text-lime transition-colors hover:bg-lime/20"
             >
               Sign out
             </button>
@@ -102,14 +92,7 @@ function LiveBackendBar({
             <button
               type="button"
               onClick={onOpenAuth}
-              style={{
-                color: '#141d0b',
-                background: '#a3e635',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '3px 10px',
-                fontWeight: 700,
-              }}
+              className="rounded-lg bg-lime px-3 py-1 text-[11px] font-semibold text-limeink transition-opacity hover:opacity-90"
             >
               Sign In / Demo Store
             </button>
@@ -118,34 +101,29 @@ function LiveBackendBar({
       </div>
 
       {toasts.length > 0 && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 16,
-            right: 16,
-            zIndex: 180,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-          }}
-        >
+        <div className="fixed bottom-4 right-4 z-[180] flex flex-col gap-2">
           {toasts.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => dismissToast(t.id)}
+              className="os-elevated animate-slide-up flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[12px] text-ink"
               style={{
-                textAlign: 'left',
-                padding: '10px 14px',
-                borderRadius: 10,
-                background: '#1d2329',
-                border: `1px solid ${t.tone === 'success' ? '#4ade80' : t.tone === 'warning' ? '#fbbf24' : '#323940'}`,
-                color: '#f4f5f0',
-                fontSize: 12,
+                borderColor:
+                  t.tone === 'success' ? 'var(--green)' : t.tone === 'warning' ? 'var(--amber)' : 'var(--line)',
               }}
             >
-              <div style={{ fontWeight: 700 }}>{t.title}</div>
-              {t.detail && <div style={{ color: '#9ca3af', marginTop: 2 }}>{t.detail}</div>}
+              <span
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor:
+                    t.tone === 'success' ? 'var(--green)' : t.tone === 'warning' ? 'var(--amber)' : 'var(--lime)',
+                }}
+              />
+              <div>
+                <div className="font-semibold">{t.title}</div>
+                {t.detail && <div className="mt-0.5 text-[11px] text-muted">{t.detail}</div>}
+              </div>
             </button>
           ))}
         </div>
@@ -153,14 +131,6 @@ function LiveBackendBar({
     </>
   );
 }
-
-const navBtnStyle = {
-  color: '#f4f5f0',
-  background: '#1d2329',
-  border: '1px solid #323940',
-  borderRadius: '6px',
-  padding: '3px 8px',
-};
 
 function RoutedWorkspace(): ReactElement {
   const pathname = usePathname();
@@ -196,7 +166,7 @@ function AppShell({ apiStatus }: AppProps): ReactElement {
       data-theme="dark-graphite"
       data-bg-canvas="#15191D"
       data-accent-primary="#A3E635"
-      style={{ minHeight: '100vh', background: '#15191D', color: '#f4f5f0' }}
+      className="min-h-screen bg-canvas text-ink"
     >
       <LiveBackendBar status={status} onOpenAuth={() => setAuthOpen(true)} />
       <RoutedWorkspace />

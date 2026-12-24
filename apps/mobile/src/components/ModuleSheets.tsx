@@ -172,6 +172,9 @@ export function ModuleSheets({
     <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
+          <View style={styles.handleWrap}>
+            <View style={styles.handleBar} />
+          </View>
           <View style={styles.header}>
             <Text style={styles.title}>{kind ? titles[kind] : ''}</Text>
             <Pressable style={styles.closeBtn} onPress={onClose}>
@@ -555,7 +558,19 @@ export function ModuleSheets({
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'flex-end' },
-  sheet: { maxHeight: '84%', backgroundColor: palette.bgSubtle, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderTopWidth: 1, borderColor: palette.line, padding: 20 },
+  sheet: {
+    maxHeight: '88%',
+    backgroundColor: palette.surface,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    paddingTop: 8,
+  },
+  handleWrap: { alignItems: 'center', paddingTop: 4, paddingBottom: 12 },
+  handleBar: { width: 42, height: 5, borderRadius: 3, backgroundColor: palette.surface3 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   title: { color: palette.text, fontSize: 17, fontWeight: '700' },
   closeBtn: { backgroundColor: palette.surface2, borderColor: palette.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },

@@ -11,6 +11,38 @@ import {
   View,
 } from 'react-native';
 import {
+  ArrowRight,
+  AudioLines,
+  BarChart3,
+  Bell,
+  BookOpenText,
+  Building2,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  CircleDollarSign,
+  FileText,
+  Home,
+  IndianRupee,
+  Layers3,
+  LayoutGrid,
+  Menu,
+  Mic,
+  Package,
+  PackagePlus,
+  ReceiptText,
+  Settings,
+  ShoppingCart,
+  SlidersHorizontal,
+  Sparkles,
+  TrendingUp,
+  TriangleAlert,
+  Truck,
+  UsersRound,
+  WalletCards,
+  X,
+} from 'lucide-react-native';
+import {
   fetchApiHealth,
   runLiveApiSmokeFlow,
   type HealthSnapshot,
@@ -38,19 +70,41 @@ import {
 } from './api/phase2-e2e-flow';
 import { ActionSheetModal, type QuickSheetKind } from './components/ActionSheetModal';
 import { ModuleSheets, type ModuleSheetKind } from './components/ModuleSheets';
+import { PulseChart } from './components/PulseChart';
 import { VoiceOverlay } from './components/VoiceOverlay';
 import {
   getRuntimeBridges,
   type ExtendedBiometricsAvailability,
 } from './native/runtime-bridges';
 import type { VoiceState } from './native/voice-engine';
-import { compactInrFromPaise, formatInrFromPaise, palette } from './theme';
+import {
+  compactInrFromPaise,
+  formatInrFromPaise,
+  getGreetingDateLabel,
+  getInitials,
+  palette,
+} from './theme';
 
 const DEFAULT_API_BASE_URL =
   process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:3000';
 
 type AndroidTab = 'home' | 'insights' | 'approvals' | 'more';
 type DashboardMode = 'priority' | 'performance' | 'operations';
+
+const MODE_COPY: Record<DashboardMode, { label: string; detail: string }> = {
+  priority: {
+    label: 'PRIORITIES FIRST',
+    detail: 'Collections and decisions are surfaced before trends.',
+  },
+  performance: {
+    label: 'PERFORMANCE FIRST',
+    detail: 'Momentum and profitability lead this arrangement.',
+  },
+  operations: {
+    label: 'OPERATIONS FIRST',
+    detail: 'Counter actions and stock tasks lead this arrangement.',
+  },
+};
 
 export interface MobileAppShellProps {
   apiBaseUrl?: string;
@@ -63,6 +117,7 @@ export function App({
 
   const [tab, setTab] = useState<AndroidTab>('home');
   const [mode, setMode] = useState<DashboardMode>('priority');
+  const [approvalFilter, setApprovalFilter] = useState<'pending' | 'resolved'>('pending');
   const [sheetKind, setSheetKind] = useState<QuickSheetKind>(null);
   const [moduleSheet, setModuleSheet] = useState<ModuleSheetKind>(null);
   const [moduleSheetSelectedId, setModuleSheetSelectedId] = useState<string | null>(null);
@@ -78,7 +133,9 @@ export function App({
   const [snapshot, setSnapshot] = useState<MobileSnapshot | null>(null);
   const [storeLoading, setStoreLoading] = useState(false);
 
-  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceExpanded, setVoiceExpanded] = useState(false);
+  const [voiceElapsed, setVoiceElapsed] = useState(0);
   const [voiceState, setVoiceState] = useState<VoiceState>(() => bridges.voiceEngine.getState());
   const [voiceLabel, setVoiceLabel] = useState<string>(() => `Voice: ${bridges.voiceEngine.getState()}`);
   const [voiceTranscript, setVoiceTranscript] = useState('');
@@ -96,7 +153,7 @@ export function App({
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3500);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
   }, []);
 
   const refreshSnapshot = useCallback(
@@ -113,13 +170,19 @@ export function App({
       const next = await bootstrapLiveMobileStore(apiBaseUrl);
       setSession(next);
       await refreshSnapshot(next);
-      showToast('Live PostgreSQL store connected');
+      showToast('Live PostgreSQL 17 store connected');
     } catch (err) {
       showToast(`Connect error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setStoreLoading(false);
     }
   }, [apiBaseUrl, refreshSnapshot, showToast]);
+
+  useEffect(() => {
+    if (!voiceActive) return;
+    const timer = setInterval(() => setVoiceElapsed((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [voiceActive]);
 
   useEffect(() => {
     let active = true;
@@ -163,6 +226,20 @@ export function App({
     } catch (err) {
       setVoiceLabel(`Voice Error: ${err instanceof Error ? err.message : String(err)}`);
     }
+  };
+
+  const handleOpenVoice = () => {
+    handleTestVoice();
+    setVoiceActive(true);
+    setVoiceExpanded(true);
+  };
+
+  const handleEndVoice = () => {
+    setVoiceActive(false);
+    setVoiceExpanded(false);
+    setVoiceElapsed(0);
+    setVoiceTranscript('');
+    setVoiceResponse('');
   };
 
   const handleVoicePrompt = (prompt: string) => {
@@ -244,76 +321,89 @@ export function App({
       if (session) {
         void updateMobilePreferences(apiBaseUrl, session, { dashboardMode: nextMode }).catch(() => {});
       }
-      showToast(`Layout: ${nextMode[0]!.toUpperCase() + nextMode.slice(1)}`);
     },
-    [apiBaseUrl, session, showToast],
+    [apiBaseUrl, session],
   );
 
   const pendingApprovals = snapshot?.approvals.filter((a) => a.status === 'pending') ?? [];
+  const filteredApprovals = (snapshot?.approvals ?? []).filter((a) =>
+    approvalFilter === 'pending' ? a.status === 'pending' : a.status !== 'pending',
+  );
+  const netMarginPct =
+    snapshot && snapshot.kpis.salesPaise > 0
+      ? ((snapshot.kpis.profitPaise / snapshot.kpis.salesPaise) * 100).toFixed(1)
+      : '0.0';
+  const lowStockProducts = (snapshot?.products ?? []).slice(0, 2);
+  const topCustomers = [...(snapshot?.customers ?? [])].slice(0, 3);
+  const ownerFirstName = session ? session.email.split('@')[0]?.replace(/[._-].*$/, '') || 'Owner' : 'Arjun';
+  const ownerDisplay = ownerFirstName.charAt(0).toUpperCase() + ownerFirstName.slice(1);
+  const ownerInitials = session ? getInitials(session.businessName) : 'AS';
+  const dockVisible = voiceActive && !voiceExpanded;
+
   const apiBadgeText = health
     ? `API: ${health.status.toUpperCase()} | DB: ${health.db.toUpperCase()} | REDIS: ${health.redis.toUpperCase()}`
     : healthError
       ? `API: ERROR (${healthError})`
       : 'API: CHECKING...';
 
-  const maxTrend = Math.max(1, ...(snapshot?.dailyTrend.map((d) => d.salesPaise) ?? [1]));
-
-  const homeSectionOrder: Array<'kpis' | 'actions' | 'pulse' | 'sales'> =
+  const homeSectionOrder: Array<'briefing' | 'kpis' | 'actions' | 'pulse' | 'customers' | 'approvals' | 'stock'> =
     mode === 'performance'
-      ? ['pulse', 'kpis', 'sales', 'actions']
+      ? ['briefing', 'pulse', 'kpis', 'customers', 'approvals', 'actions', 'stock']
       : mode === 'operations'
-        ? ['actions', 'sales', 'kpis', 'pulse']
-        : ['kpis', 'actions', 'pulse', 'sales'];
+        ? ['briefing', 'actions', 'stock', 'kpis', 'pulse', 'customers', 'approvals']
+        : ['briefing', 'kpis', 'actions', 'pulse', 'customers', 'approvals', 'stock'];
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
 
-      {/* Top OS Header */}
-      <View style={styles.topHeader}>
-        <Pressable
-          accessibilityLabel="btn-switch-business"
-          testID="btn-switch-business"
-          style={styles.brandRow}
-          onPress={() => openModuleSheet('business')}
-        >
-          <View style={styles.logoDot}>
-            <Text style={styles.logoText}>V</Text>
+      {/* Top Native App Bar */}
+      <View style={styles.appBar}>
+        <View style={styles.brandGroup}>
+          <View style={styles.logoMark}>
+            <Text style={styles.logoMarkText}>V</Text>
           </View>
-          <View>
-            <Text style={styles.title} testID="vyavora-title">
-              Vyavora Mobile
-            </Text>
-            <Text style={styles.subtitle}>
-              {session ? `${session.businessName} ▾` : 'AI Business OS • INR Only'}
-            </Text>
+          <Text style={styles.brandTitle} testID="vyavora-title">
+            Vyavora Mobile
+          </Text>
+          <View style={styles.androidPill}>
+            <Text style={styles.androidPillText}>ANDROID</Text>
           </View>
-        </Pressable>
-        <View style={styles.headerActions}>
+        </View>
+        <View style={styles.appBarRight}>
           <Pressable
             accessibilityLabel="btn-notifications"
             testID="btn-notifications"
-            style={styles.alertPill}
+            style={styles.iconCircle}
             onPress={() => openModuleSheet('notifications')}
           >
-            <Text style={styles.alertText}>
-              {pendingApprovals.length > 0 ? `Alerts (${pendingApprovals.length})` : 'Alerts'}
-            </Text>
+            <Bell size={20} color={palette.text} />
+            {pendingApprovals.length > 0 && <View style={styles.notifDot} />}
           </Pressable>
-          <View style={styles.currencyPill}>
-            <Text style={styles.currencyText}>INR</Text>
-          </View>
+          <Pressable
+            accessibilityLabel="btn-owner-profile"
+            style={styles.avatarBtn}
+            onPress={() => openModuleSheet('settings')}
+          >
+            <Text style={styles.avatarText}>{ownerInitials}</Text>
+          </Pressable>
         </View>
       </View>
 
-      {/* Live API Status Banner */}
+      {/* Compact Live Telemetry Pill */}
       <View
         style={[
-          styles.statusPill,
-          health?.status === 'ok' ? styles.statusOk : healthError ? styles.statusErr : styles.statusPending,
+          styles.telemetryPill,
+          health?.status === 'ok' ? styles.telemetryOk : healthError ? styles.telemetryErr : styles.telemetryPending,
         ]}
       >
-        <Text style={styles.statusText} testID="api-health-status">
+        <View
+          style={[
+            styles.telemetryDot,
+            { backgroundColor: health?.status === 'ok' ? palette.green : healthError ? palette.red : palette.amber },
+          ]}
+        />
+        <Text style={styles.telemetryText} testID="api-health-status">
           {apiBadgeText}
         </Text>
       </View>
@@ -324,104 +414,265 @@ export function App({
         </View>
       )}
 
-      <ScrollView contentContainerStyle={styles.scrollBody}>
-        {/* HOME TAB */}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollBody}>
+        {/* ===================== HOME TAB ===================== */}
         {tab === 'home' && (
           <>
-            <View style={styles.modeRow}>
-              {(['priority', 'performance', 'operations'] as DashboardMode[]).map((m) => (
-                <Pressable
-                  key={m}
-                  style={[styles.modePill, mode === m && styles.modePillActive]}
-                  onPress={() => handleSelectMode(m)}
-                >
-                  <Text style={[styles.modePillText, mode === m && styles.modePillTextActive]}>
-                    {m[0]!.toUpperCase() + m.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
+            {/* Business Switcher Card */}
+            <Pressable
+              accessibilityLabel="btn-switch-business"
+              testID="btn-switch-business"
+              style={styles.bizCard}
+              onPress={() => openModuleSheet('business')}
+            >
+              <View style={styles.bizIconBox}>
+                <Building2 size={18} color={palette.lime} />
+              </View>
+              <View style={styles.flex1}>
+                <Text style={styles.bizCardName} numberOfLines={1}>
+                  {session ? session.businessName : 'Connect a business'}
+                </Text>
+                <Text style={styles.bizCardSub} numberOfLines={1}>
+                  {session ? 'Retail / Wholesale • India (IST) • INR' : 'Tap to sign in or seed live store'}
+                </Text>
+              </View>
+              <ChevronDown size={18} color={palette.muted} />
+            </Pressable>
+
+            {/* Greeting Hero */}
+            <View style={styles.heroWrap}>
+              <View style={styles.syncRow}>
+                <View style={[styles.syncDot, { backgroundColor: session ? palette.green : palette.amber }]} />
+                <Text style={styles.syncText}>
+                  {getGreetingDateLabel()} · {session ? 'All books synced' : 'Live PG ready'}
+                </Text>
+              </View>
+              <Text style={styles.heroGreeting}>
+                {`Good morning,\n${ownerDisplay}.`}
+              </Text>
             </View>
 
+            {/* Connect Store Hero CTA (only before connecting) */}
             {!session && (
-              <View style={styles.heroCard}>
-                <Text style={styles.heroEyebrow}>LIVE POSTGRESQL 17 WORKSPACE</Text>
-                <Text style={styles.heroTitle}>Connect your store to load real sales, stock & ledgers</Text>
+              <View style={styles.connectCard}>
+                <View style={styles.connectHead}>
+                  <Sparkles size={15} color={palette.lime} />
+                  <Text style={styles.connectEyebrow}>LIVE POSTGRESQL 17 WORKSPACE</Text>
+                </View>
+                <Text style={styles.connectTitle}>
+                  Seed &amp; connect a live Indian retail store with real FIFO stock and double-entry books
+                </Text>
                 <Pressable
                   accessibilityLabel="btn-connect-store"
                   testID="btn-connect-store"
-                  style={[styles.primaryButton, storeLoading && styles.buttonDisabled]}
+                  style={[styles.primaryBtn, storeLoading && styles.disabled]}
                   disabled={storeLoading}
                   onPress={() => {
                     void handleConnectLiveStore();
                   }}
                 >
-                  <Text style={styles.primaryButtonText}>
-                    {storeLoading ? 'Seeding Live Store...' : 'Launch Live Store'}
+                  <Text style={styles.primaryBtnText}>
+                    {storeLoading ? 'Seeding Live Store…' : 'Launch Live Store'}
                   </Text>
+                  <ArrowRight size={16} color={palette.limeInk} />
                 </Pressable>
               </View>
             )}
 
-            {homeSectionOrder.map((sectionKey) => {
-              if (sectionKey === 'kpis') {
+            {/* Adaptive Home Switcher */}
+            <View style={styles.adaptiveWrap}>
+              <View style={styles.adaptiveHead}>
+                <Text style={styles.monoLabel}>ADAPTIVE HOME</Text>
+                <Pressable style={styles.customizeBtn} onPress={() => openModuleSheet('dashboard')}>
+                  <SlidersHorizontal size={13} color={palette.lime} />
+                  <Text style={styles.customizeText}>Customize</Text>
+                </Pressable>
+              </View>
+              <View style={styles.segmentedWell}>
+                {(['priority', 'performance', 'operations'] as DashboardMode[]).map((m) => (
+                  <Pressable
+                    key={m}
+                    style={[styles.segBtn, mode === m && styles.segBtnActive]}
+                    onPress={() => handleSelectMode(m)}
+                  >
+                    <Text style={[styles.segText, mode === m && styles.segTextActive]}>
+                      {m[0]!.toUpperCase() + m.slice(1)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.modeDetail}>{MODE_COPY[mode].detail}</Text>
+            </View>
+
+            {/* Reorderable Home Sections matching exact reference */}
+            {homeSectionOrder.map((key) => {
+              if (key === 'briefing') {
+                return (
+                  <View key="briefing" style={styles.briefingCard}>
+                    <View style={styles.briefingBar} />
+                    <View style={styles.briefingTop}>
+                      <View style={styles.sparkBox}>
+                        <Sparkles size={15} color={palette.lime} />
+                      </View>
+                      <Text style={styles.briefingEyebrow}>{MODE_COPY[mode].label}</Text>
+                      <View style={styles.priorityPill}>
+                        <Text style={styles.priorityPillText}>
+                          {pendingApprovals.length + lowStockProducts.length} priorities
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.briefingBody}>
+                      {mode === 'performance' ? (
+                        <>
+                          Net margin is{' '}
+                          <Text style={styles.briefingStrong}>{netMarginPct}%</Text> with{' '}
+                          <Text style={styles.briefingStrong}>
+                            {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '₹0'}
+                          </Text>{' '}
+                          in net sales. {snapshot?.trialBalanceBalanced ? 'Trial Balance & Balance Sheet are verified balanced.' : 'Connect store to verify live GL parity.'}
+                        </>
+                      ) : mode === 'operations' ? (
+                        <>
+                          Start with counter actions and{' '}
+                          <Text style={styles.briefingStrong}>{snapshot?.kpis.productCount ?? 0} tracked SKUs</Text>.{' '}
+                          {pendingApprovals.length} approvals remain in the owner authorization queue.
+                        </>
+                      ) : (
+                        <>
+                          There is{' '}
+                          <Text style={styles.briefingStrong}>
+                            {snapshot ? formatInrFromPaise(snapshot.kpis.receivablesPaise) : '₹0'}
+                          </Text>{' '}
+                          in receivables to collect,{' '}
+                          <Text style={styles.briefingStrong}>
+                            {snapshot ? compactInrFromPaise(snapshot.kpis.inventoryValuePaise) : '₹0'}
+                          </Text>{' '}
+                          in FIFO stock, and {pendingApprovals.length} pending approvals.
+                        </>
+                      )}
+                    </Text>
+                    <View style={styles.briefingBtns}>
+                      <Pressable
+                        style={[styles.primaryBtn, styles.flex1]}
+                        onPress={() => openModuleSheet('customers')}
+                      >
+                        <Text style={styles.primaryBtnText}>Review dues</Text>
+                        <ArrowRight size={15} color={palette.limeInk} />
+                      </Pressable>
+                      <Pressable
+                        style={[styles.secondaryBtn, styles.flex1]}
+                        onPress={handleOpenVoice}
+                      >
+                        <Sparkles size={14} color={palette.lime} />
+                        <Text style={styles.secondaryBtnText}>Ask Vyavora</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              }
+
+              if (key === 'kpis') {
                 return (
                   <View key="kpis" style={styles.kpiGrid}>
-                    <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('sales')}>
-                      <Text style={styles.kpiLabel}>Net Sales</Text>
+                    <Pressable style={styles.kpiCard} onPress={() => setTab('insights')}>
+                      <View style={styles.kpiHead}>
+                        <Text style={styles.kpiLabel}>Net sales</Text>
+                        <CircleDollarSign size={16} color={palette.lime} />
+                      </View>
                       <Text style={styles.kpiValue}>
                         {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '—'}
                       </Text>
-                      <Text style={styles.kpiMetaPos}>
+                      <Text style={styles.kpiDeltaPos}>
                         {snapshot ? `${snapshot.kpis.salesCount} invoices` : 'Connect store'}
                       </Text>
                     </Pressable>
-                    <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('accounting')}>
-                      <Text style={styles.kpiLabel}>Est. Profit</Text>
+
+                    <Pressable style={styles.kpiCard} onPress={() => setTab('insights')}>
+                      <View style={styles.kpiHead}>
+                        <Text style={styles.kpiLabel}>Net profit</Text>
+                        <TrendingUp size={16} color={palette.lime} />
+                      </View>
                       <Text style={styles.kpiValue}>
                         {snapshot ? compactInrFromPaise(snapshot.kpis.profitPaise) : '—'}
                       </Text>
-                      <Text style={styles.kpiMetaPos}>
-                        {snapshot?.trialBalanceBalanced ? 'TB Balanced' : 'Live ledger'}
+                      <Text style={styles.kpiDeltaPos}>
+                        {snapshot?.trialBalanceBalanced ? `TB OK · ${netMarginPct}%` : 'Live ledger'}
                       </Text>
                     </Pressable>
+
                     <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('customers')}>
-                      <Text style={styles.kpiLabel}>Receivables</Text>
+                      <View style={styles.kpiHead}>
+                        <Text style={styles.kpiLabel}>Receivables</Text>
+                        <WalletCards size={16} color={palette.amber} />
+                      </View>
                       <Text style={styles.kpiValue}>
                         {snapshot ? compactInrFromPaise(snapshot.kpis.receivablesPaise) : '—'}
                       </Text>
-                      <Text style={styles.kpiMetaWarn}>
+                      <Text style={styles.kpiDeltaWarn}>
                         {snapshot ? `${snapshot.kpis.customerCount} customers` : 'AR derived'}
                       </Text>
                     </Pressable>
+
                     <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('products')}>
-                      <Text style={styles.kpiLabel}>FIFO Stock</Text>
+                      <View style={styles.kpiHead}>
+                        <Text style={styles.kpiLabel}>FIFO stock</Text>
+                        <Package size={16} color={palette.amber} />
+                      </View>
                       <Text style={styles.kpiValue}>
                         {snapshot ? compactInrFromPaise(snapshot.kpis.inventoryValuePaise) : '—'}
                       </Text>
-                      <Text style={styles.kpiMetaInfo}>
-                        {snapshot ? `${snapshot.kpis.productCount} products` : 'GL 1200'}
+                      <Text style={styles.kpiDeltaWarn}>
+                        {snapshot ? `${snapshot.kpis.productCount} SKUs · GL 1200` : 'Reorder watch'}
                       </Text>
                     </Pressable>
                   </View>
                 );
               }
-              if (sectionKey === 'actions') {
+
+              if (key === 'actions') {
                 return (
-                  <View key="actions" style={styles.card}>
-                    <Text style={styles.cardTitle}>Quick Actions</Text>
-                    <View style={styles.quickGrid}>
+                  <View key="actions" style={styles.sectionBlock}>
+                    <View style={styles.sectionHead}>
+                      <View>
+                        <Text style={styles.sectionTitle}>Quick actions</Text>
+                        <Text style={styles.sectionSub}>Common counter workflows</Text>
+                      </View>
+                    </View>
+                    <View style={styles.quickRow}>
                       {[
-                        { id: 'sale' as const, label: 'New Sale', tint: palette.lime },
-                        { id: 'stock' as const, label: 'Stock In', tint: palette.blue },
-                        { id: 'expense' as const, label: 'Expense', tint: palette.red },
-                        { id: 'customer' as const, label: 'Customer', tint: palette.amber },
+                        {
+                          label: 'New sale',
+                          bg: palette.limeSoft,
+                          border: palette.limeBorder,
+                          icon: <IndianRupee size={19} color={palette.lime} />,
+                          onPress: () => setSheetKind('sale'),
+                        },
+                        {
+                          label: 'Stock in',
+                          bg: palette.blueSoft,
+                          border: palette.blueBorder,
+                          icon: <PackagePlus size={19} color={palette.blue} />,
+                          onPress: () => setSheetKind('stock'),
+                        },
+                        {
+                          label: 'Purchase',
+                          bg: palette.amberSoft,
+                          border: palette.amberBorder,
+                          icon: <FileText size={19} color={palette.amber} />,
+                          onPress: () => openModuleSheet('purchase'),
+                        },
+                        {
+                          label: 'Expense',
+                          bg: palette.redSoft,
+                          border: palette.redBorder,
+                          icon: <ReceiptText size={19} color={palette.red} />,
+                          onPress: () => setSheetKind('expense'),
+                        },
                       ].map((qa) => (
-                        <Pressable
-                          key={qa.id}
-                          style={styles.quickTile}
-                          onPress={() => setSheetKind(qa.id)}
-                        >
-                          <View style={[styles.quickDot, { backgroundColor: qa.tint }]} />
+                        <Pressable key={qa.label} style={styles.quickTile} onPress={qa.onPress}>
+                          <View style={[styles.quickIconBox, { backgroundColor: qa.bg, borderColor: qa.border }]}>
+                            {qa.icon}
+                          </View>
                           <Text style={styles.quickLabel}>{qa.label}</Text>
                         </Pressable>
                       ))}
@@ -429,245 +680,516 @@ export function App({
                   </View>
                 );
               }
-              if (sectionKey === 'pulse') {
+
+              if (key === 'pulse') {
                 return (
-                  <View key="pulse" style={styles.card}>
-                    <View style={styles.cardHeaderRow}>
-                      <Text style={styles.cardTitle}>7-Day Sales Momentum</Text>
-                      <Text style={styles.rowMuted}>INR • Live</Text>
+                  <View key="pulse" style={styles.pulseCard}>
+                    <View style={styles.pulseHead}>
+                      <View>
+                        <Text style={styles.cardHeading}>Business pulse</Text>
+                        <Text style={styles.sectionSub}>Sales vs expenses · 7 days</Text>
+                      </View>
+                      <Pressable style={styles.linkBtn} onPress={() => setTab('insights')}>
+                        <Text style={styles.linkText}>Insights</Text>
+                        <ChevronRight size={15} color={palette.lime} />
+                      </Pressable>
                     </View>
-                    <View style={styles.barRow}>
-                      {(snapshot?.dailyTrend ?? Array.from({ length: 7 }, (_, i) => ({ date: `D${i + 1}`, salesPaise: 0, expensesPaise: 0, profitPaise: 0 }))).map((pt) => {
-                        const pct = snapshot ? Math.max(8, Math.round((pt.salesPaise / maxTrend) * 100)) : 12;
-                        return (
-                          <View key={pt.date} style={styles.barCol}>
-                            <View style={styles.barTrack}>
-                              <View style={[styles.barFill, { height: `${pct}%` }]} />
-                            </View>
-                            <Text style={styles.barLabel}>{pt.date.slice(-2)}</Text>
+                    <PulseChart data={snapshot?.dailyTrend ?? []} height={162} />
+                  </View>
+                );
+              }
+
+              if (key === 'customers' && topCustomers.length > 0) {
+                return (
+                  <View key="customers" style={styles.sectionBlock}>
+                    <View style={styles.sectionHead}>
+                      <View>
+                        <Text style={styles.sectionTitle}>Collect first</Text>
+                        <Text style={styles.sectionSub}>Highest customer balances</Text>
+                      </View>
+                      <Pressable style={styles.linkBtn} onPress={() => openModuleSheet('customers')}>
+                        <Text style={styles.linkText}>View all</Text>
+                        <ChevronRight size={15} color={palette.lime} />
+                      </Pressable>
+                    </View>
+                    <View style={styles.groupCard}>
+                      {topCustomers.map((c, idx) => (
+                        <Pressable
+                          key={c.id}
+                          style={[styles.groupRow, idx < topCustomers.length - 1 && styles.rowBorder]}
+                          onPress={() => openModuleSheet('customer-detail', c.id)}
+                        >
+                          <View style={styles.custInitials}>
+                            <Text style={styles.custInitialsText}>{getInitials(c.displayName)}</Text>
                           </View>
-                        );
-                      })}
+                          <View style={styles.flex1}>
+                            <View style={styles.nameDotRow}>
+                              <Text style={styles.rowTitle} numberOfLines={1}>
+                                {c.displayName}
+                              </Text>
+                              <View style={styles.warnDot} />
+                            </View>
+                            <Text style={styles.rowSub}>{c.phone || 'Customer account'}</Text>
+                          </View>
+                          <View style={styles.rightCol}>
+                            <Text style={styles.rowAmount}>
+                              {c.creditLimitPaise ? compactInrFromPaise(c.creditLimitPaise) : 'Limit'}
+                            </Text>
+                            <Text style={styles.rowSubMono}>AR</Text>
+                          </View>
+                          <ChevronRight size={16} color={palette.faint} />
+                        </Pressable>
+                      ))}
                     </View>
                   </View>
                 );
               }
-              if (snapshot && snapshot.sales.length > 0) {
+
+              if (key === 'approvals' && pendingApprovals.length > 0) {
                 return (
-                  <View key="sales" style={styles.card}>
-                    <View style={styles.cardHeaderRow}>
-                      <Text style={styles.cardTitle}>Recent Sales</Text>
-                      <Pressable onPress={() => openModuleSheet('sales')}>
-                        <Text style={styles.highlightText}>View all</Text>
+                  <View key="approvals" style={styles.sectionBlock}>
+                    <View style={styles.sectionHead}>
+                      <View>
+                        <Text style={styles.sectionTitle}>Needs authorization</Text>
+                        <Text style={styles.sectionSub}>Agent-prepared drafts</Text>
+                      </View>
+                      <Pressable style={styles.linkBtn} onPress={() => setTab('approvals')}>
+                        <Text style={styles.linkText}>{pendingApprovals.length} pending</Text>
+                        <ChevronRight size={15} color={palette.lime} />
                       </Pressable>
                     </View>
-                    {snapshot.sales.slice(0, 4).map((s) => (
-                      <Pressable
-                        key={s.id}
-                        style={styles.listRow}
-                        onPress={() => openModuleSheet('sale-detail', s.id)}
-                      >
-                        <View>
-                          <Text style={styles.rowText}>{s.invoiceNumber}</Text>
-                          <Text style={styles.rowMuted}>{s.saleDate} • {s.status}</Text>
-                        </View>
-                        <Text style={styles.amountPos}>{formatInrFromPaise(s.totalPaise)}</Text>
-                      </Pressable>
-                    ))}
+                    <View style={{ gap: 10 }}>
+                      {pendingApprovals.slice(0, 2).map((a) => (
+                        <Pressable key={a.id} style={styles.approvalPreview} onPress={() => setTab('approvals')}>
+                          <View style={styles.approvalIconBox}>
+                            <CheckCheck size={19} color={palette.amber} />
+                          </View>
+                          <View style={styles.flex1}>
+                            <Text style={styles.rowTitle} numberOfLines={1}>
+                              {a.title}
+                            </Text>
+                            <Text style={styles.rowSub} numberOfLines={1}>
+                              {a.detail}
+                            </Text>
+                          </View>
+                          <ChevronRight size={16} color={palette.faint} />
+                        </Pressable>
+                      ))}
+                    </View>
                   </View>
                 );
               }
+
+              if (key === 'stock' && lowStockProducts.length > 0) {
+                return (
+                  <View key="stock" style={styles.sectionBlock}>
+                    <View style={styles.sectionHead}>
+                      <View>
+                        <Text style={styles.sectionTitle}>Stock watch</Text>
+                        <Text style={styles.sectionSub}>Live catalog &amp; FIFO valuation</Text>
+                      </View>
+                      <Pressable style={styles.linkBtn} onPress={() => openModuleSheet('products')}>
+                        <Text style={styles.linkText}>Manage</Text>
+                        <ChevronRight size={15} color={palette.lime} />
+                      </Pressable>
+                    </View>
+                    <View style={styles.groupCard}>
+                      {lowStockProducts.map((p, idx) => (
+                        <Pressable
+                          key={p.id}
+                          style={[styles.groupRow, idx < lowStockProducts.length - 1 && styles.rowBorder]}
+                          onPress={() => openModuleSheet('products')}
+                        >
+                          <View style={styles.warnIconBox}>
+                            <TriangleAlert size={17} color={palette.amber} />
+                          </View>
+                          <View style={styles.flex1}>
+                            <Text style={styles.rowTitle} numberOfLines={1}>
+                              {p.name}
+                            </Text>
+                            <Text style={styles.rowSubMono}>{p.variants?.[0]?.sku ?? 'SKU'}</Text>
+                          </View>
+                          <Text style={styles.linkText}>Inspect</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                );
+              }
+
               return null;
             })}
+
+            {/* Recent Sales */}
+            {snapshot && snapshot.sales.length > 0 && (
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHead}>
+                  <View>
+                    <Text style={styles.sectionTitle}>Recent sales</Text>
+                    <Text style={styles.sectionSub}>Posted invoices &amp; returns</Text>
+                  </View>
+                  <Pressable style={styles.linkBtn} onPress={() => openModuleSheet('sales')}>
+                    <Text style={styles.linkText}>View all</Text>
+                    <ChevronRight size={15} color={palette.lime} />
+                  </Pressable>
+                </View>
+                <View style={styles.groupCard}>
+                  {snapshot.sales.slice(0, 4).map((s, idx) => (
+                    <Pressable
+                      key={s.id}
+                      style={[styles.groupRow, idx < Math.min(4, snapshot.sales.length) - 1 && styles.rowBorder]}
+                      onPress={() => openModuleSheet('sale-detail', s.id)}
+                    >
+                      <View style={styles.saleIconBox}>
+                        <ReceiptText size={17} color={palette.lime} />
+                      </View>
+                      <View style={styles.flex1}>
+                        <Text style={styles.rowTitle}>{s.invoiceNumber}</Text>
+                        <Text style={styles.rowSub}>{s.saleDate} • {s.status}</Text>
+                      </View>
+                      <Text style={styles.amountPos}>{formatInrFromPaise(s.totalPaise)}</Text>
+                      <ChevronRight size={16} color={palette.faint} />
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* Open Business Workspace CTA */}
+            <Pressable style={styles.workspaceCta} onPress={() => setTab('more')}>
+              <View style={styles.workspaceCtaIcon}>
+                <LayoutGrid size={21} color={palette.limeInk} />
+              </View>
+              <View style={styles.flex1}>
+                <Text style={styles.workspaceCtaTitle}>Open business workspace</Text>
+                <Text style={styles.rowSub}>
+                  Sales, customers, inventory, purchases &amp; accounting
+                </Text>
+              </View>
+              <ChevronRight size={18} color={palette.lime} />
+            </Pressable>
+
+            <Text style={styles.footerNote}>
+              Vyavora Native Android · React Native + Kotlin Modules{'\n'}
+              PostgreSQL 17 FORCE RLS · RustFS S3 · INR Only
+            </Text>
           </>
         )}
 
-        {/* INSIGHTS TAB */}
+        {/* ===================== INSIGHTS TAB ===================== */}
         {tab === 'insights' && (
           <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Financial Health & Reconciliation</Text>
-              <Text style={styles.rowText}>
-                Trial Balance: {snapshot ? (snapshot.trialBalanceBalanced ? 'BALANCED' : 'UNBALANCED') : 'Connect store'}
-              </Text>
-              <Text style={styles.rowText}>
-                Balance Sheet: {snapshot ? (snapshot.balanceSheetBalanced ? 'BALANCED' : 'UNBALANCED') : 'Connect store'}
-              </Text>
-              <Text style={styles.rowText}>
-                Ledger Debits: {snapshot ? formatInrFromPaise(snapshot.totalDebitsPaise) : '—'}
-              </Text>
-              <Text style={styles.rowText}>
-                FIFO Valuation: {snapshot ? formatInrFromPaise(snapshot.kpis.inventoryValuePaise) : '—'}
-              </Text>
-              <Text style={styles.rowText}>
-                Total Payables: {snapshot ? formatInrFromPaise(snapshot.kpis.payablesPaise) : '—'}
-              </Text>
+            <View style={styles.pageHead}>
+              <View>
+                <Text style={styles.pageEyebrow}>ADAPTIVE ANALYTICS</Text>
+                <Text style={styles.pageTitle}>Business insights</Text>
+              </View>
+              <View style={styles.bluePill}>
+                <Text style={styles.bluePillText}>
+                  {session ? getInitials(session.businessName) : 'INR'}
+                </Text>
+              </View>
             </View>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Expenses Summary</Text>
-              {snapshot && snapshot.expenses.length > 0 ? (
-                snapshot.expenses.slice(0, 6).map((e) => (
-                  <View key={e.id} style={styles.listRow}>
-                    <View>
-                      <Text style={styles.rowText}>{e.description}</Text>
-                      <Text style={styles.rowMuted}>{e.expenseNumber} • {e.paymentStatus}</Text>
+
+            <View style={styles.briefingCard}>
+              <View style={styles.briefingBar} />
+              <View style={styles.briefingTop}>
+                <Sparkles size={15} color={palette.lime} />
+                <Text style={styles.briefingEyebrow}>VYAVORA SYNTHESIS</Text>
+              </View>
+              <Text style={styles.briefingBody}>
+                Net margin is <Text style={styles.briefingStrong}>{netMarginPct}%</Text>. Trial Balance is{' '}
+                <Text style={styles.briefingStrong}>
+                  {snapshot?.trialBalanceBalanced ? 'BALANCED' : 'awaiting connection'}
+                </Text>{' '}
+                and Balance Sheet is{' '}
+                <Text style={styles.briefingStrong}>
+                  {snapshot?.balanceSheetBalanced ? 'BALANCED' : 'awaiting connection'}
+                </Text>
+                . Total posted debits:{' '}
+                <Text style={styles.briefingStrong}>
+                  {snapshot ? formatInrFromPaise(snapshot.totalDebitsPaise) : '₹0'}
+                </Text>
+                .
+              </Text>
+              <Pressable style={styles.linkBtn} onPress={() => openModuleSheet('accounting')}>
+                <Text style={styles.linkText}>Inspect book position</Text>
+                <ArrowRight size={14} color={palette.lime} />
+              </Pressable>
+            </View>
+
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCard}>
+                <CircleDollarSign size={17} color={palette.lime} />
+                <Text style={[styles.kpiLabel, { marginTop: 8 }]}>Net sales</Text>
+                <Text style={styles.kpiValue}>
+                  {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '—'}
+                </Text>
+              </View>
+              <View style={styles.kpiCard}>
+                <TrendingUp size={17} color={palette.lime} />
+                <Text style={[styles.kpiLabel, { marginTop: 8 }]}>Net profit</Text>
+                <Text style={styles.kpiValue}>
+                  {snapshot ? compactInrFromPaise(snapshot.kpis.profitPaise) : '—'}
+                </Text>
+              </View>
+              <View style={styles.kpiCard}>
+                <WalletCards size={17} color={palette.amber} />
+                <Text style={[styles.kpiLabel, { marginTop: 8 }]}>Receivables</Text>
+                <Text style={styles.kpiValue}>
+                  {snapshot ? compactInrFromPaise(snapshot.kpis.receivablesPaise) : '—'}
+                </Text>
+              </View>
+              <View style={styles.kpiCard}>
+                <BarChart3 size={17} color={palette.green} />
+                <Text style={[styles.kpiLabel, { marginTop: 8 }]}>Net margin</Text>
+                <Text style={styles.kpiValue}>{netMarginPct}%</Text>
+              </View>
+            </View>
+
+            <View style={styles.pulseCard}>
+              <View style={styles.pulseHead}>
+                <View>
+                  <Text style={styles.cardHeading}>Revenue momentum</Text>
+                  <Text style={styles.sectionSub}>Sales vs expenses · last 7 days</Text>
+                </View>
+              </View>
+              <PulseChart data={snapshot?.dailyTrend ?? []} height={176} />
+            </View>
+
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionTitle}>Expenses summary</Text>
+              <View style={styles.groupCard}>
+                {snapshot && snapshot.expenses.length > 0 ? (
+                  snapshot.expenses.slice(0, 6).map((e, idx) => (
+                    <View
+                      key={e.id}
+                      style={[styles.groupRow, idx < Math.min(6, snapshot.expenses.length) - 1 && styles.rowBorder]}
+                    >
+                      <View style={styles.flex1}>
+                        <Text style={styles.rowTitle}>{e.description}</Text>
+                        <Text style={styles.rowSub}>{e.expenseNumber} · {e.paymentStatus}</Text>
+                      </View>
+                      <Text style={styles.amountNeg}>{formatInrFromPaise(e.totalPaise)}</Text>
                     </View>
-                    <Text style={styles.amountNeg}>{formatInrFromPaise(e.totalPaise)}</Text>
+                  ))
+                ) : (
+                  <View style={styles.emptyBox}>
+                    <Text style={styles.rowSub}>No expenses posted yet. Use Quick Actions on Home.</Text>
                   </View>
-                ))
-              ) : (
-                <Text style={styles.rowMuted}>No expenses recorded yet. Use Quick Actions on Home.</Text>
-              )}
+                )}
+              </View>
             </View>
           </>
         )}
 
-        {/* APPROVALS TAB */}
+        {/* ===================== APPROVALS TAB ===================== */}
         {tab === 'approvals' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Approvals Queue ({pendingApprovals.length} pending)</Text>
-            {snapshot && snapshot.approvals.length > 0 ? (
-              snapshot.approvals.map((a) => (
-                <View key={a.id} style={styles.approvalItem}>
-                  <View style={styles.cardHeaderRow}>
-                    <Text style={styles.rowText}>{a.title}</Text>
+          <>
+            <View style={styles.pageHead}>
+              <View>
+                <Text style={styles.pageEyebrow}>OWNER AUTHORIZATION</Text>
+                <Text style={styles.pageTitle}>Approvals</Text>
+              </View>
+              <View style={styles.amberPill}>
+                <Text style={styles.amberPillText}>{pendingApprovals.length} pending</Text>
+              </View>
+            </View>
+
+            <View style={styles.segmentedWell}>
+              {(['pending', 'resolved'] as const).map((item) => (
+                <Pressable
+                  key={item}
+                  style={[styles.segBtn, approvalFilter === item && styles.segBtnActive]}
+                  onPress={() => setApprovalFilter(item)}
+                >
+                  <Text style={[styles.segText, approvalFilter === item && styles.segTextActive]}>
+                    {item[0]!.toUpperCase() + item.slice(1)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {filteredApprovals.length > 0 ? (
+              filteredApprovals.map((a) => (
+                <View key={a.id} style={styles.approvalCard}>
+                  <View style={styles.approvalTop}>
+                    <View style={styles.approvalIconBox}>
+                      <CheckCheck size={19} color={palette.amber} />
+                    </View>
+                    <View style={styles.flex1}>
+                      <View style={styles.neutralTag}>
+                        <Text style={styles.neutralTagText}>{a.kind}</Text>
+                      </View>
+                      <Text style={[styles.rowTitle, { marginTop: 6 }]}>{a.title}</Text>
+                      <Text style={styles.rowSub}>{a.detail}</Text>
+                    </View>
                     <Text style={a.status === 'pending' ? styles.badgeWarn : styles.badgeOk}>
                       {a.status.toUpperCase()}
                     </Text>
                   </View>
-                  <Text style={styles.rowMuted}>{a.detail}</Text>
                   {a.kind === 'STOCKTAKE' && a.status === 'pending' && session && (
                     <Pressable
-                      style={styles.secondaryButton}
+                      style={styles.primaryBtn}
                       onPress={() => {
-                        void approveQuickStocktake(apiBaseUrl, session, a.entityId).then(() =>
-                          refreshSnapshot(session),
-                        );
+                        void approveQuickStocktake(apiBaseUrl, session, a.entityId)
+                          .then(() => refreshSnapshot(session))
+                          .then(() => showToast('Stocktake variance approved'));
                       }}
                     >
-                      <Text style={styles.secondaryButtonText}>Approve Variance</Text>
+                      <Text style={styles.primaryBtnText}>Approve Variance</Text>
                     </Pressable>
                   )}
                 </View>
               ))
             ) : (
-              <Text style={styles.rowMuted}>
-                All clear. Stocktake variances and inventory shortages appear here automatically.
-              </Text>
+              <View style={styles.emptyCenter}>
+                <CheckCheck size={30} color={palette.green} />
+                <Text style={[styles.sectionTitle, { marginTop: 10 }]}>Nothing in this queue</Text>
+                <Text style={[styles.rowSub, { textAlign: 'center' }]}>
+                  Stocktake variances and supplier discrepancies appear here automatically.
+                </Text>
+              </View>
             )}
-          </View>
+          </>
         )}
 
-        {/* MORE / DIAGNOSTICS & E2E TAB */}
+        {/* ===================== MORE TAB ===================== */}
         {tab === 'more' && (
           <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Business Modules</Text>
-              <View style={styles.quickGrid}>
+            <View style={styles.pageHead}>
+              <View>
+                <Text style={styles.pageEyebrow}>ANDROID WORKSPACE</Text>
+                <Text style={styles.pageTitle}>Your business OS</Text>
+              </View>
+              <Pressable style={styles.avatarBtn} onPress={() => openModuleSheet('settings')}>
+                <Text style={styles.avatarText}>{ownerInitials}</Text>
+              </Pressable>
+            </View>
+
+            <Pressable style={styles.workspaceCta} onPress={handleOpenVoice}>
+              <View style={styles.workspaceCtaIcon}>
+                <LayoutGrid size={21} color={palette.limeInk} />
+              </View>
+              <View style={styles.flex1}>
+                <Text style={styles.workspaceCtaTitle}>Dynamic workspace launcher</Text>
+                <Text style={styles.rowSub}>Compose contextual views with Vyavora</Text>
+              </View>
+              <ChevronRight size={18} color={palette.lime} />
+            </Pressable>
+
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHead}>
+                <View>
+                  <Text style={styles.sectionTitle}>Modules</Text>
+                  <Text style={styles.sectionSub}>Native touch navigation · live PG 17</Text>
+                </View>
+              </View>
+              <View style={styles.moduleGrid}>
                 {(
                   [
-                    { id: 'customers' as const, label: `Customers (${snapshot?.kpis.customerCount ?? 0})` },
-                    { id: 'suppliers' as const, label: `Suppliers (${snapshot?.kpis.supplierCount ?? 0})` },
-                    { id: 'products' as const, label: `Stock (${snapshot?.kpis.productCount ?? 0})` },
-                    { id: 'sales' as const, label: `Sales (${snapshot?.kpis.salesCount ?? 0})` },
+                    { id: 'sales' as const, label: 'Sales & POS', count: snapshot?.kpis.salesCount ?? 0, icon: <CircleDollarSign size={19} color={palette.lime} /> },
+                    { id: 'customers' as const, label: 'Customers', count: snapshot?.kpis.customerCount ?? 0, icon: <UsersRound size={19} color={palette.lime} /> },
+                    { id: 'products' as const, label: 'Inventory', count: snapshot?.kpis.productCount ?? 0, icon: <Package size={19} color={palette.lime} /> },
+                    { id: 'purchase' as const, label: 'Purchases', count: undefined, icon: <ShoppingCart size={19} color={palette.lime} /> },
+                    { id: 'suppliers' as const, label: 'Suppliers', count: snapshot?.kpis.supplierCount ?? 0, icon: <Truck size={19} color={palette.lime} /> },
+                    { id: 'invoice' as const, label: 'Invoices S3', count: undefined, icon: <FileText size={19} color={palette.lime} /> },
+                    { id: 'accounting' as const, label: 'Accounting', count: undefined, icon: <BookOpenText size={19} color={palette.lime} /> },
+                    { id: 'settings' as const, label: 'Settings', count: undefined, icon: <Settings size={19} color={palette.lime} /> },
                   ] as const
-                ).map((item) => (
+                ).map((m) => (
                   <Pressable
-                    key={item.id}
-                    accessibilityLabel={`mod-${item.id}`}
-                    testID={`mod-${item.id}`}
-                    style={styles.quickTile}
-                    onPress={() => openModuleSheet(item.id)}
+                    key={m.id}
+                    accessibilityLabel={`mod-${m.id}`}
+                    testID={`mod-${m.id}`}
+                    style={styles.moduleTile}
+                    onPress={() => openModuleSheet(m.id)}
                   >
-                    <Text style={styles.quickLabel}>{item.label}</Text>
+                    <View style={styles.moduleIconBox}>{m.icon}</View>
+                    <View style={styles.moduleFooter}>
+                      <Text style={styles.moduleLabel}>
+                        {m.count !== undefined ? `${m.label} (${m.count})` : m.label}
+                      </Text>
+                      <ChevronRight size={15} color={palette.faint} />
+                    </View>
                   </Pressable>
                 ))}
-              </View>
-              <View style={styles.quickGrid}>
-                {(
-                  [
-                    { id: 'purchase' as const, label: 'Purchases' },
-                    { id: 'invoice' as const, label: 'Invoices' },
-                    { id: 'accounting' as const, label: 'Accounting' },
-                    { id: 'session' as const, label: 'Sessions' },
-                  ] as const
-                ).map((item) => (
-                  <Pressable
-                    key={item.id}
-                    accessibilityLabel={`mod-${item.id}`}
-                    testID={`mod-${item.id}`}
-                    style={styles.quickTile}
-                    onPress={() => openModuleSheet(item.id)}
-                  >
-                    <Text style={styles.quickLabel}>{item.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <View style={styles.buttonRow}>
-                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('dashboard')}>
-                  <Text style={styles.secondaryButtonText}>Layout</Text>
-                </Pressable>
-                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('language')}>
-                  <Text style={styles.secondaryButtonText}>Voice Lang</Text>
-                </Pressable>
-                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('settings')}>
-                  <Text style={styles.secondaryButtonText}>Settings</Text>
-                </Pressable>
-                <Pressable style={styles.secondaryButton} onPress={() => openModuleSheet('auth')}>
-                  <Text style={styles.secondaryButtonText}>Account</Text>
-                </Pressable>
               </View>
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Native Kotlin Modules</Text>
-              <Text style={styles.rowText} testID="bridge-mode">
+            <View style={styles.groupCard}>
+              <Pressable style={[styles.groupRow, styles.rowBorder]} onPress={() => setTab('insights')}>
+                <BarChart3 size={19} color={palette.lime} />
+                <Text style={[styles.rowTitle, styles.flex1]}>Business analytics</Text>
+                <ChevronRight size={16} color={palette.faint} />
+              </Pressable>
+              <Pressable style={[styles.groupRow, styles.rowBorder]} onPress={() => openModuleSheet('session')}>
+                <Layers3 size={19} color={palette.lime} />
+                <Text style={[styles.rowTitle, styles.flex1]}>Background session controls</Text>
+                <ChevronRight size={16} color={palette.faint} />
+              </Pressable>
+              <Pressable style={[styles.groupRow, styles.rowBorder]} onPress={() => openModuleSheet('language')}>
+                <Mic size={19} color={palette.lime} />
+                <Text style={[styles.rowTitle, styles.flex1]}>Voice language ({voiceLanguage})</Text>
+                <ChevronRight size={16} color={palette.faint} />
+              </Pressable>
+              <Pressable style={styles.groupRow} onPress={() => openModuleSheet('auth')}>
+                <UsersRound size={19} color={palette.lime} />
+                <Text style={[styles.rowTitle, styles.flex1]}>Account &amp; demo store</Text>
+                <ChevronRight size={16} color={palette.faint} />
+              </Pressable>
+            </View>
+
+            {/* Native Kotlin Modules & Live E2E Verification */}
+            <View style={styles.diagCard}>
+              <Text style={styles.cardHeading}>Native Kotlin Modules</Text>
+              <Text style={styles.diagText} testID="bridge-mode">
                 Bridge: {bridges.nativeBacked ? 'KOTLIN NATIVE' : 'JS FALLBACK'}
               </Text>
-              <Text style={styles.rowText} testID="device-info">
+              <Text style={styles.diagText} testID="device-info">
                 Device: {bioInfo?.deviceModel ?? 'Detecting...'} • Android {bioInfo?.androidVersion ?? '?'}
               </Text>
-              <Text style={styles.rowText} testID="biometrics-status">
+              <Text style={styles.diagText} testID="biometrics-status">
                 Biometrics: {bioInfo?.available ? 'READY' : (bioInfo?.reason ?? 'CHECKING')}
               </Text>
               <Text style={styles.highlightText} testID="voice-state">
                 {voiceLabel}
               </Text>
-              <Text style={styles.rowMuted} testID="offline-pending-count">
+              <Text style={styles.rowSub} testID="offline-pending-count">
                 Pending Offline: {pendingCount} (PENDING)
               </Text>
               <View style={styles.buttonRow}>
                 <Pressable
                   accessibilityLabel="btn-test-voice"
                   testID="btn-test-voice"
-                  style={styles.secondaryButton}
+                  style={[styles.secondaryBtn, styles.flex1]}
                   onPress={handleTestVoice}
                 >
-                  <Text style={styles.secondaryButtonText}>Test Voice Kotlin</Text>
+                  <Text style={styles.secondaryBtnText}>Test Voice Kotlin</Text>
                 </Pressable>
                 <Pressable
                   accessibilityLabel="btn-queue-offline"
                   testID="btn-queue-offline"
-                  style={styles.secondaryButton}
+                  style={[styles.secondaryBtn, styles.flex1]}
                   onPress={handleQueueOffline}
                 >
-                  <Text style={styles.secondaryButtonText}>Queue Offline Kotlin</Text>
+                  <Text style={styles.secondaryBtnText}>Queue Offline Kotlin</Text>
                 </Pressable>
               </View>
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Live Phase 1 Accounting E2E</Text>
+            <View style={styles.diagCard}>
+              <Text style={styles.cardHeading}>Live Phase 1 Accounting E2E</Text>
               <Pressable
                 accessibilityLabel="btn-run-e2e"
                 testID="btn-run-e2e"
-                style={[styles.primaryButton, e2eRunning && styles.buttonDisabled]}
+                style={[styles.primaryBtn, e2eRunning && styles.disabled]}
                 disabled={e2eRunning}
                 onPress={() => {
                   void handleRunLiveE2e();
                 }}
               >
-                <Text style={styles.primaryButtonText}>
+                <Text style={styles.primaryBtnText}>
                   {e2eRunning ? 'Running E2E...' : 'Run Live Phase 1 E2E'}
                 </Text>
               </Pressable>
@@ -687,18 +1209,18 @@ export function App({
               )}
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>{`Live Phase 2 Commerce E2E (${PHASE2_ACTION_COUNT} Actions)`}</Text>
+            <View style={styles.diagCard}>
+              <Text style={styles.cardHeading}>{`Live Phase 2 Commerce E2E (${PHASE2_ACTION_COUNT} Actions)`}</Text>
               <Pressable
                 accessibilityLabel="btn-run-phase2-e2e"
                 testID="btn-run-phase2-e2e"
-                style={[styles.primaryButton, p2Running && styles.buttonDisabled]}
+                style={[styles.primaryBtn, p2Running && styles.disabled]}
                 disabled={p2Running}
                 onPress={() => {
                   void handleRunPhase2E2e();
                 }}
               >
-                <Text style={styles.primaryButtonText}>
+                <Text style={styles.primaryBtnText}>
                   {p2Running
                     ? `Running ${p2Actions.length}/${PHASE2_ACTION_COUNT}...`
                     : `Run Live Phase 2 E2E (${PHASE2_ACTION_COUNT} Actions)`}
@@ -732,7 +1254,29 @@ export function App({
         )}
       </ScrollView>
 
-      {/* Bottom OS Nav + Floating Voice Orb */}
+      {/* Compact Voice Dock (when minimized) */}
+      {dockVisible && (
+        <View style={styles.dockWrap}>
+          <Pressable style={styles.dockLeft} onPress={() => setVoiceExpanded(true)}>
+            <View style={styles.dockIcon}>
+              <AudioLines size={19} color={palette.lime} />
+            </View>
+            <View style={styles.flex1}>
+              <Text style={styles.dockTitle}>
+                Voice docked · {String(Math.floor(voiceElapsed / 60)).padStart(2, '0')}:{String(voiceElapsed % 60).padStart(2, '0')}
+              </Text>
+              <Text style={styles.rowSub} numberOfLines={1}>
+                {voiceTranscript || voiceResponse || 'Context preserved · tap to expand'}
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable style={styles.dockClose} onPress={handleEndVoice}>
+            <X size={18} color={palette.muted} />
+          </Pressable>
+        </View>
+      )}
+
+      {/* Bottom OS Nav + Floating Lime Center Orb */}
       <View style={styles.bottomNav}>
         <Pressable
           accessibilityLabel="tab-home"
@@ -740,14 +1284,21 @@ export function App({
           style={styles.navItem}
           onPress={() => setTab('home')}
         >
+          <View style={[styles.navPill, tab === 'home' && styles.navPillActive]}>
+            <Home size={20} color={tab === 'home' ? palette.lime : palette.muted} />
+          </View>
           <Text style={[styles.navText, tab === 'home' && styles.navTextActive]}>Home</Text>
         </Pressable>
+
         <Pressable
           accessibilityLabel="tab-insights"
           testID="tab-insights"
           style={styles.navItem}
           onPress={() => setTab('insights')}
         >
+          <View style={[styles.navPill, tab === 'insights' && styles.navPillActive]}>
+            <BarChart3 size={20} color={tab === 'insights' ? palette.lime : palette.muted} />
+          </View>
           <Text style={[styles.navText, tab === 'insights' && styles.navTextActive]}>Insights</Text>
         </Pressable>
 
@@ -756,12 +1307,14 @@ export function App({
             accessibilityLabel="btn-voice-orb"
             testID="btn-voice-orb"
             style={styles.voiceOrb}
-            onPress={() => {
-              handleTestVoice();
-              setVoiceOpen(true);
-            }}
+            onPress={handleOpenVoice}
           >
-            <Text style={styles.voiceOrbText}>MIC</Text>
+            {voiceActive ? (
+              <AudioLines size={24} color={palette.limeInk} />
+            ) : (
+              <Mic size={24} color={palette.limeInk} />
+            )}
+            {voiceActive && <View style={styles.orbActiveDot} />}
           </Pressable>
           <Text style={styles.voiceOrbLabel}>Vyavora</Text>
         </View>
@@ -772,29 +1325,55 @@ export function App({
           style={styles.navItem}
           onPress={() => setTab('approvals')}
         >
-          <Text style={[styles.navText, tab === 'approvals' && styles.navTextActive]}>
-            {pendingApprovals.length > 0 ? `Appr (${pendingApprovals.length})` : 'Approvals'}
-          </Text>
+          <View style={[styles.navPill, tab === 'approvals' && styles.navPillActive]}>
+            <CheckCheck size={20} color={tab === 'approvals' ? palette.lime : palette.muted} />
+            {pendingApprovals.length > 0 && (
+              <View style={styles.navBadge}>
+                <Text style={styles.navBadgeText}>{pendingApprovals.length}</Text>
+              </View>
+            )}
+          </View>
+          <Text style={[styles.navText, tab === 'approvals' && styles.navTextActive]}>Approvals</Text>
         </Pressable>
+
         <Pressable
           accessibilityLabel="tab-more"
           testID="tab-more"
           style={styles.navItem}
           onPress={() => setTab('more')}
         >
+          <View style={[styles.navPill, tab === 'more' && styles.navPillActive]}>
+            <Menu size={20} color={tab === 'more' ? palette.lime : palette.muted} />
+          </View>
           <Text style={[styles.navText, tab === 'more' && styles.navTextActive]}>More</Text>
         </Pressable>
       </View>
 
       <VoiceOverlay
-        visible={voiceOpen}
+        visible={voiceActive && voiceExpanded}
         voiceState={voiceState}
         nativeBacked={bridges.nativeBacked}
+        businessName={session?.businessName ?? 'Not connected'}
+        voiceLanguage={voiceLanguage}
         transcript={voiceTranscript}
         response={voiceResponse}
-        onClose={() => setVoiceOpen(false)}
+        elapsedSec={voiceElapsed}
+        onMinimize={() => setVoiceExpanded(false)}
+        onEnd={handleEndVoice}
         onCycleVoice={handleTestVoice}
         onQuickPrompt={handleVoicePrompt}
+        onOpenBusiness={() => {
+          setVoiceExpanded(false);
+          openModuleSheet('business');
+        }}
+        onOpenLanguage={() => {
+          setVoiceExpanded(false);
+          openModuleSheet('language');
+        }}
+        onOpenSession={() => {
+          setVoiceExpanded(false);
+          openModuleSheet('session');
+        }}
       />
 
       <ModuleSheets
@@ -903,179 +1482,462 @@ export function App({
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: palette.bg },
-  topHeader: {
+  flex1: { flex: 1 },
+  disabled: { opacity: 0.55 },
+  appBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 32) + 10 : 12,
-    paddingBottom: 8,
+    paddingHorizontal: 14,
+    paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 32) + 8 : 10,
+    paddingBottom: 6,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoDot: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+  brandGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  logoMark: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     backgroundColor: palette.lime,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
-  title: { color: palette.text, fontSize: 19, fontWeight: '700' },
-  subtitle: { color: palette.muted, fontSize: 11 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  alertPill: {
-    backgroundColor: palette.surface2,
-    borderColor: palette.line,
+  logoMarkText: { color: palette.limeInk, fontSize: 16, fontWeight: '800' },
+  brandTitle: { color: palette.text, fontSize: 16, fontWeight: '700', letterSpacing: -0.3 },
+  androidPill: {
+    backgroundColor: palette.limeSoft,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderColor: palette.limeBorder,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: 999,
   },
-  alertText: { color: palette.text, fontSize: 11, fontWeight: '600' },
-  currencyPill: {
-    backgroundColor: palette.surface2,
-    borderColor: palette.lime,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
+  androidPillText: { color: palette.lime, fontSize: 9, fontWeight: '700', letterSpacing: 0.8 },
+  appBarRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  currencyText: { color: palette.lime, fontSize: 11, fontWeight: '700' },
-  statusPill: {
-    marginHorizontal: 16,
+  notifDot: {
+    position: 'absolute',
+    top: 9,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: palette.lime,
+    borderWidth: 1.5,
+    borderColor: palette.bg,
+  },
+  avatarBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: palette.avatarBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: palette.avatarInk, fontSize: 12, fontWeight: '700' },
+  telemetryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginHorizontal: 14,
     marginBottom: 8,
-    borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 5,
+    borderRadius: 999,
     borderWidth: 1,
   },
-  statusOk: { backgroundColor: palette.limeSoft, borderColor: palette.lime },
-  statusErr: { backgroundColor: palette.redSoft, borderColor: palette.red },
-  statusPending: { backgroundColor: palette.surface, borderColor: palette.line },
-  statusText: { color: palette.text, fontSize: 11, fontWeight: '600' },
+  telemetryOk: { backgroundColor: palette.aiSurface, borderColor: palette.limeBorder },
+  telemetryErr: { backgroundColor: palette.redSoft, borderColor: palette.redBorder },
+  telemetryPending: { backgroundColor: palette.surface, borderColor: palette.lineSoft },
+  telemetryDot: { width: 6, height: 6, borderRadius: 3 },
+  telemetryText: { color: palette.muted, fontSize: 10, fontWeight: '600', letterSpacing: 0.3 },
   toastBox: {
-    marginHorizontal: 16,
+    marginHorizontal: 14,
     marginBottom: 6,
-    borderRadius: 10,
-    backgroundColor: palette.greenSoft,
+    borderRadius: 14,
+    backgroundColor: palette.surface,
     borderWidth: 1,
     borderColor: palette.green,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
   },
   toastText: { color: palette.green, fontSize: 12, fontWeight: '600' },
-  scrollBody: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
-  modeRow: { flexDirection: 'row', gap: 8 },
-  modePill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+  scroll: { flex: 1 },
+  scrollBody: { paddingHorizontal: 14, paddingBottom: 28, gap: 14 },
+  bizCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: palette.lineSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  bizIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: palette.limeSoft,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bizCardName: { color: palette.text, fontSize: 14, fontWeight: '700' },
+  bizCardSub: { color: palette.muted, fontSize: 11.5, marginTop: 1 },
+  heroWrap: { marginTop: 2 },
+  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  syncDot: { width: 7, height: 7, borderRadius: 4 },
+  syncText: { color: palette.muted, fontSize: 12, fontWeight: '500' },
+  heroGreeting: {
+    color: palette.text,
+    fontSize: 29,
+    fontWeight: '700',
+    lineHeight: 33,
+    letterSpacing: -0.9,
+    marginTop: 6,
+  },
+  connectCard: {
+    backgroundColor: palette.aiSurface,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    borderRadius: 20,
+    padding: 16,
+    gap: 10,
+  },
+  connectHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  connectEyebrow: { color: palette.lime, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  connectTitle: { color: palette.text, fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  adaptiveWrap: { gap: 8 },
+  adaptiveHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  monoLabel: { color: palette.faint, fontSize: 10, fontWeight: '600', letterSpacing: 1.1 },
+  customizeBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4, paddingVertical: 2 },
+  customizeText: { color: palette.lime, fontSize: 11.5, fontWeight: '600' },
+  segmentedWell: {
+    flexDirection: 'row',
     backgroundColor: palette.surface,
     borderWidth: 1,
     borderColor: palette.lineSoft,
-  },
-  modePillActive: { backgroundColor: palette.limeSoft, borderColor: palette.lime },
-  modePillText: { color: palette.muted, fontSize: 12, fontWeight: '600' },
-  modePillTextActive: { color: palette.lime },
-  heroCard: {
-    backgroundColor: palette.surface,
-    borderColor: palette.lime,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 8,
-  },
-  heroEyebrow: { color: palette.lime, fontSize: 10, fontWeight: '700' },
-  heroTitle: { color: palette.text, fontSize: 15, fontWeight: '700' },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpiCard: {
-    width: '48%',
-    backgroundColor: palette.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: palette.lineSoft,
-    padding: 12,
+    borderRadius: 16,
+    padding: 4,
     gap: 4,
   },
-  kpiLabel: { color: palette.muted, fontSize: 11 },
-  kpiValue: { color: palette.text, fontSize: 20, fontWeight: '700' },
-  kpiMetaPos: { color: palette.green, fontSize: 11 },
-  kpiMetaWarn: { color: palette.amber, fontSize: 11 },
-  kpiMetaInfo: { color: palette.blue, fontSize: 11 },
-  card: {
+  segBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segBtnActive: { backgroundColor: palette.surface2 },
+  segText: { color: palette.muted, fontSize: 12, fontWeight: '600' },
+  segTextActive: { color: palette.lime },
+  modeDetail: { color: palette.muted, fontSize: 11.5 },
+  briefingCard: {
+    backgroundColor: palette.aiSurface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    padding: 16,
+    gap: 12,
+    overflow: 'hidden',
+  },
+  briefingBar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3.5,
+    backgroundColor: palette.lime,
+  },
+  briefingTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sparkBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: palette.limeSoft,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  briefingEyebrow: { color: palette.lime, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  priorityPill: {
+    marginLeft: 'auto',
+    backgroundColor: palette.limeSoft,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  priorityPillText: { color: palette.lime, fontSize: 10, fontWeight: '700' },
+  briefingBody: { color: palette.muted, fontSize: 13.5, lineHeight: 21 },
+  briefingStrong: { color: palette.text, fontWeight: '700' },
+  briefingBtns: { flexDirection: 'row', gap: 10 },
+  primaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: palette.lime,
+    borderRadius: 15,
+    minHeight: 46,
+    paddingHorizontal: 14,
+  },
+  primaryBtnText: { color: palette.limeInk, fontSize: 13, fontWeight: '700' },
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: palette.surface2,
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderRadius: 15,
+    minHeight: 46,
+    paddingHorizontal: 14,
+  },
+  secondaryBtnText: { color: palette.text, fontSize: 12.5, fontWeight: '600' },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  kpiCard: {
+    width: '48.4%',
     backgroundColor: palette.surface,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: palette.lineSoft,
     padding: 14,
-    gap: 8,
+    gap: 4,
   },
-  cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { color: palette.text, fontSize: 15, fontWeight: '700' },
-  quickGrid: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  kpiHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  kpiLabel: { color: palette.muted, fontSize: 12 },
+  kpiValue: { color: palette.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.6, marginTop: 6, fontVariant: ['tabular-nums'] },
+  kpiDeltaPos: { color: palette.green, fontSize: 11, fontWeight: '600', marginTop: 2 },
+  kpiDeltaWarn: { color: palette.amber, fontSize: 11, fontWeight: '600', marginTop: 2 },
+  sectionBlock: { gap: 10 },
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  sectionTitle: { color: palette.text, fontSize: 16.5, fontWeight: '700', letterSpacing: -0.3 },
+  sectionSub: { color: palette.muted, fontSize: 11.5, marginTop: 1 },
+  linkBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 },
+  linkText: { color: palette.lime, fontSize: 12, fontWeight: '600' },
+  quickRow: { flexDirection: 'row', gap: 8 },
   quickTile: {
     flex: 1,
-    backgroundColor: palette.surface2,
-    borderRadius: 12,
+    backgroundColor: palette.surface,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: palette.lineSoft,
     paddingVertical: 12,
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
   },
-  quickDot: { width: 14, height: 14, borderRadius: 7 },
+  quickIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   quickLabel: { color: palette.text, fontSize: 11, fontWeight: '600' },
-  barRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 84, gap: 6 },
-  barCol: { flex: 1, alignItems: 'center', gap: 4 },
-  barTrack: { width: '100%', height: 64, justifyContent: 'flex-end', backgroundColor: palette.surface2, borderRadius: 6, overflow: 'hidden' },
-  barFill: { width: '100%', backgroundColor: palette.lime, borderRadius: 6 },
-  barLabel: { color: palette.faint, fontSize: 10 },
-  listRow: {
+  pulseCard: {
+    backgroundColor: palette.surface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: palette.lineSoft,
+    paddingTop: 14,
+    paddingBottom: 6,
+    overflow: 'hidden',
+  },
+  pulseHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: palette.lineSoft,
+    paddingHorizontal: 14,
+    marginBottom: 4,
   },
-  amountPos: { color: palette.green, fontSize: 13, fontWeight: '700' },
-  amountNeg: { color: palette.red, fontSize: 13, fontWeight: '700' },
-  approvalItem: {
-    backgroundColor: palette.surface2,
-    borderRadius: 10,
-    padding: 10,
-    gap: 6,
+  cardHeading: { color: palette.text, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2 },
+  groupCard: {
+    backgroundColor: palette.surface,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: palette.lineSoft,
+    overflow: 'hidden',
   },
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: palette.lineSoft },
+  custInitials: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: palette.surface2,
+    borderWidth: 1,
+    borderColor: palette.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  custInitialsText: { color: palette.muted, fontSize: 12, fontWeight: '700' },
+  nameDotRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  warnDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.amber },
+  rowTitle: { color: palette.text, fontSize: 13.5, fontWeight: '600' },
+  rowSub: { color: palette.muted, fontSize: 11.5, marginTop: 1 },
+  rowSubMono: { color: palette.faint, fontSize: 10.5, fontVariant: ['tabular-nums'], marginTop: 1 },
+  rightCol: { alignItems: 'flex-end' },
+  rowAmount: { color: palette.text, fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  amountPos: { color: palette.green, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  amountNeg: { color: palette.red, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  approvalPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: palette.lineSoft,
+    padding: 13,
+  },
+  approvalIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: palette.amberSoft,
+    borderWidth: 1,
+    borderColor: palette.amberBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  warnIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: palette.amberSoft,
+    borderWidth: 1,
+    borderColor: palette.amberBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saleIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: palette.limeSoft,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  workspaceCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: palette.aiSurface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    padding: 15,
+  },
+  workspaceCtaIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: palette.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  workspaceCtaTitle: { color: palette.text, fontSize: 14.5, fontWeight: '700' },
+  footerNote: { color: palette.faint, fontSize: 10, textAlign: 'center', lineHeight: 15, marginTop: 4 },
+  pageHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
+  pageEyebrow: { color: palette.lime, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
+  pageTitle: { color: palette.text, fontSize: 23, fontWeight: '700', letterSpacing: -0.5, marginTop: 2 },
+  bluePill: {
+    backgroundColor: palette.blueSoft,
+    borderWidth: 1,
+    borderColor: palette.blueBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  bluePillText: { color: palette.blue, fontSize: 11, fontWeight: '700' },
+  amberPill: {
+    backgroundColor: palette.amberSoft,
+    borderWidth: 1,
+    borderColor: palette.amberBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  amberPillText: { color: palette.amber, fontSize: 11, fontWeight: '700' },
+  approvalCard: {
+    backgroundColor: palette.surface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: palette.lineSoft,
+    padding: 15,
+    gap: 12,
+  },
+  approvalTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  neutralTag: {
+    alignSelf: 'flex-start',
+    backgroundColor: palette.surface2,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  neutralTagText: { color: palette.muted, fontSize: 10, fontWeight: '700' },
   badgeWarn: { color: palette.amber, fontSize: 10, fontWeight: '700' },
   badgeOk: { color: palette.green, fontSize: 10, fontWeight: '700' },
-  rowText: { color: palette.text, fontSize: 13 },
-  rowMuted: { color: palette.muted, fontSize: 12 },
-  highlightText: { color: palette.lime, fontSize: 13, fontWeight: '700' },
-  buttonRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  secondaryButton: {
-    flex: 1,
-    backgroundColor: palette.surface2,
-    borderColor: palette.line,
+  emptyBox: { padding: 18, alignItems: 'center' },
+  emptyCenter: { paddingVertical: 48, alignItems: 'center', gap: 6 },
+  moduleGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  moduleTile: {
+    width: '48.4%',
+    minHeight: 98,
+    backgroundColor: palette.surface,
+    borderRadius: 20,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 11,
-    alignItems: 'center',
+    borderColor: palette.lineSoft,
+    padding: 14,
+    justifyContent: 'space-between',
   },
-  secondaryButtonText: { color: palette.text, fontSize: 12, fontWeight: '600' },
-  primaryButton: {
-    backgroundColor: palette.lime,
-    borderRadius: 10,
-    paddingVertical: 13,
+  moduleIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: palette.surface2,
+    borderWidth: 1,
+    borderColor: palette.lineSoft,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  buttonDisabled: { opacity: 0.6 },
-  primaryButtonText: { color: palette.limeInk, fontSize: 13, fontWeight: '700' },
+  moduleFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  moduleLabel: { color: palette.text, fontSize: 12.5, fontWeight: '600' },
+  diagCard: {
+    backgroundColor: palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: palette.lineSoft,
+    padding: 14,
+    gap: 8,
+  },
+  diagText: { color: palette.text, fontSize: 12.5 },
+  highlightText: { color: palette.lime, fontSize: 12.5, fontWeight: '700' },
+  buttonRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
   resultBoxOk: {
     padding: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: palette.limeSoft,
     borderWidth: 1,
     borderColor: palette.lime,
@@ -1083,7 +1945,7 @@ const styles = StyleSheet.create({
   resultTextOk: { color: palette.lime, fontSize: 11, fontWeight: '600' },
   resultBoxErr: {
     padding: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: palette.redSoft,
     borderWidth: 1,
     borderColor: palette.red,
@@ -1091,7 +1953,7 @@ const styles = StyleSheet.create({
   resultTextErr: { color: palette.red, fontSize: 11 },
   actionList: {
     backgroundColor: '#111519',
-    borderRadius: 8,
+    borderRadius: 10,
     padding: 8,
     borderWidth: 1,
     borderColor: palette.lineSoft,
@@ -1099,31 +1961,89 @@ const styles = StyleSheet.create({
   },
   actionOk: { color: palette.green, fontSize: 10, fontFamily: 'monospace' },
   actionFail: { color: palette.red, fontSize: 10, fontFamily: 'monospace' },
-  bottomNav: {
+  dockWrap: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginHorizontal: 12,
+    marginBottom: 8,
+    padding: 10,
+    borderRadius: 22,
+    backgroundColor: palette.aiSurface,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    gap: 8,
+  },
+  dockLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  dockIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: palette.limeSoft,
+    borderWidth: 1,
+    borderColor: palette.limeBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dockTitle: { color: palette.text, fontSize: 12.5, fontWeight: '700' },
+  dockClose: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  bottomNav: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     justifyContent: 'space-around',
-    height: Platform.OS === 'android' ? 84 : 70,
+    height: Platform.OS === 'android' ? 86 : 74,
     backgroundColor: palette.surface,
     borderTopWidth: 1,
     borderTopColor: palette.line,
-    paddingHorizontal: 4,
-    paddingBottom: Platform.OS === 'android' ? 14 : 0,
+    paddingTop: 8,
+    paddingHorizontal: 6,
+    paddingBottom: Platform.OS === 'android' ? 14 : 6,
   },
-  navItem: { flex: 1, alignItems: 'center', paddingVertical: 10 },
-  navText: { color: palette.muted, fontSize: 11, fontWeight: '600' },
-  navTextActive: { color: palette.lime },
-  orbSlot: { width: 72, alignItems: 'center', marginTop: -22 },
+  navItem: { flex: 1, alignItems: 'center', gap: 3 },
+  navPill: {
+    width: 48,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navPillActive: { backgroundColor: palette.limeSoft },
+  navBadge: {
+    position: 'absolute',
+    top: -3,
+    right: 3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: palette.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  navBadgeText: { color: palette.bg, fontSize: 9, fontWeight: '800' },
+  navText: { color: palette.muted, fontSize: 10.5, fontWeight: '500' },
+  navTextActive: { color: palette.lime, fontWeight: '700' },
+  orbSlot: { width: 72, alignItems: 'center' },
   voiceOrb: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    marginTop: -26,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: palette.lime,
-    borderWidth: 3,
+    borderWidth: 4,
     borderColor: palette.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  voiceOrbText: { color: palette.limeInk, fontSize: 12, fontWeight: '800' },
+  orbActiveDot: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: palette.green,
+    borderWidth: 2,
+    borderColor: palette.bg,
+  },
   voiceOrbLabel: { color: palette.lime, fontSize: 10, fontWeight: '600', marginTop: 2 },
 });
