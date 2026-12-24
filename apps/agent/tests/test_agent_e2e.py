@@ -70,3 +70,23 @@ def test_runtime_environment_has_zero_db_write_credentials(monkeypatch) -> None:
 
     monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@localhost/db")
     assert has_db_write_credentials(dict(os.environ)) is True
+
+
+def test_route_intent_classifies_english_and_hinglish_read_only() -> None:
+    client = TestClient(app)
+    for text, expected in [
+        ("Show overdue customers", "customers"),
+        ("Kitna udhar baki hai", "customers"),
+        ("Low stock alert", "stock"),
+        ("Pending approvals", "approvals"),
+        ("Aaj ka kharcha", "expenses"),
+        ("Review supplier invoice", "invoices"),
+        ("Show trial balance", "accounting"),
+        ("Today's sales", "sales"),
+    ]:
+        res = client.post("/internal/v1/route-intent", json={"text": text})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["intent"] == expected
+        assert body["readOnly"] is True
+        assert body["hasDbWriteCredentials"] is False

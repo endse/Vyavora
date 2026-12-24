@@ -10,6 +10,7 @@ import { InMemoryOfflineStore } from '../src/native/offline-store';
 describe('Mobile app shell E2E command and error envelope flow', () => {
   it('parses standard ApiErrorEnvelope responses into typed VyavoraApiError', async () => {
     const errorPayload = {
+      success: false,
       error: {
         code: 'STEP_UP_REQUIRED',
         message: 'Biometric step-up required for period reopen',

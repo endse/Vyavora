@@ -18,11 +18,14 @@ export async function checkApiHealth(
     if (!response.ok) {
       return { status: 'degraded' };
     }
-    const data = (await response.json()) as {
+    const raw = (await response.json()) as {
+      success?: unknown;
+      data?: { status?: unknown; db?: unknown; redis?: unknown };
       status?: unknown;
       db?: unknown;
       redis?: unknown;
     };
+    const data = raw.success === true && raw.data ? raw.data : raw;
     const isOk = data.status === 'ok';
     const result: ApiHealthResult = {
       status: isOk ? 'ok' : 'degraded',

@@ -86,16 +86,23 @@ async function waitForText(pattern, timeoutMs = 15_000, label = String(pattern))
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}.\nSnippet: ${lastXml.slice(0, 1200)}`);
 }
 
-async function tapButton(contentDesc, textFallback) {
-  const xml = dumpUiXml();
-  const target =
-    findNodeCenter(xml, (tag) => tag.includes(`content-desc="${contentDesc}"`)) ||
-    findNodeCenter(xml, (tag) => tag.includes(`text="${textFallback}"`));
-  if (!target) {
-    throw new Error(`Could not locate button content-desc="${contentDesc}" or text="${textFallback}"`);
+async function tapButton(contentDesc, textFallback, maxScrolls = 4) {
+  for (let attempt = 0; attempt <= maxScrolls; attempt++) {
+    const xml = dumpUiXml();
+    const target =
+      findNodeCenter(xml, (tag) => tag.includes(`content-desc="${contentDesc}"`)) ||
+      findNodeCenter(xml, (tag) => tag.includes(`text="${textFallback}"`));
+    if (target) {
+      console.log(`[android-e2e] tapping ${contentDesc} at (${target.x}, ${target.y})`);
+      adb('shell', 'input', 'tap', String(target.x), String(target.y));
+      return;
+    }
+    if (attempt < maxScrolls) {
+      adb('shell', 'input', 'swipe', '540', '1900', '540', '600', '350');
+      await sleep(500);
+    }
   }
-  console.log(`[android-e2e] tapping ${contentDesc} at (${target.x}, ${target.y})`);
-  adb('shell', 'input', 'tap', String(target.x), String(target.y));
+  throw new Error(`Could not locate button content-desc="${contentDesc}" or text="${textFallback}"`);
 }
 
 async function main() {
@@ -123,14 +130,23 @@ async function main() {
   const launchOut = adb('shell', 'am', 'start', '-W', '-S', '-n', ACTIVITY);
   console.log(`[android-e2e] launch: ${launchOut.trim().replace(/\r?\n/g, ' | ')}`);
 
-  console.log('[android-e2e] waiting for Vyavora Mobile + API OK + KOTLIN NATIVE...');
+  console.log('[android-e2e] waiting for Vyavora Mobile + API OK...');
   let xml = await waitForText(/Vyavora Mobile/, 20_000, 'Vyavora Mobile title');
   xml = await waitForText(/API:\s*OK\s*\|\s*DB:\s*UP\s*\|\s*REDIS:\s*UP/i, 15_000, 'API: OK | DB: UP | REDIS: UP');
+  saveScreenshot('android-e2e-launch.png');
+
+  console.log('[android-e2e] 0/4 connecting live PostgreSQL store on Home tab...');
+  await tapButton('btn-connect-store', 'Launch Live Store', 1);
+  await waitForText(/Sharma General Store/i, 20_000, 'Sharma General Store');
+  await sleep(1200);
+  saveScreenshot('android-e2e-home-live.png');
+
+  console.log('[android-e2e] navigating to More tab for native Kotlin + Phase 1/2 E2E...');
+  await tapButton('tab-more', 'More', 0);
   xml = await waitForText(/KOTLIN NATIVE/i, 10_000, 'KOTLIN NATIVE bridge');
   if (!/CPH2467/i.test(xml)) {
     console.warn('[android-e2e] WARN: CPH2467 device model text not visible in initial dump');
   }
-  saveScreenshot('android-e2e-launch.png');
 
   console.log('[android-e2e] 1/3 testing native Kotlin VoiceStateMachine...');
   await tapButton('btn-test-voice', 'Test Voice Kotlin');
@@ -140,13 +156,28 @@ async function main() {
   await tapButton('btn-queue-offline', 'Queue Offline Kotlin');
   await waitForText(/Pending Offline:\s*1/i, 10_000, 'Pending Offline: 1');
 
-  console.log('[android-e2e] 3/3 running live Phase 1 API + PostgreSQL E2E flow from phone...');
+  console.log('[android-e2e] 3/4 running live Phase 1 API + PostgreSQL E2E flow from phone...');
   await tapButton('btn-run-e2e', 'Run Live Phase 1 E2E');
   xml = await waitForText(/E2E PASS:/i, 20_000, 'E2E PASS');
   if (!/CoA=21/i.test(xml) || !/TB Balanced/i.test(xml)) {
     throw new Error(`E2E PASS did not include CoA=21 and TB Balanced`);
   }
   saveScreenshot('android-e2e-verified.png');
+
+  console.log('[android-e2e] 4/4 running live Phase 2 Commerce Core E2E (all 30 actions) from phone...');
+  await tapButton('btn-run-phase2-e2e', 'Run Live Phase 2 E2E (30 Actions)');
+  xml = await waitForText(/PHASE 2 PASS:\s*30\/30|PHASE 2 FAIL:/i, 45_000, 'PHASE 2 PASS: 30/30');
+  if (/PHASE 2 FAIL:/i.test(xml)) {
+    const snippet = xml.match(/PHASE 2 FAIL:[^"]*/i)?.[0] ?? 'Unknown failure';
+    saveScreenshot('android-e2e-phase2-fail.png');
+    throw new Error(snippet);
+  }
+  if (!/GRNI=0p/i.test(xml) || !/TB=OK/i.test(xml) || !/BS=OK/i.test(xml)) {
+    throw new Error('PHASE 2 PASS missing GRNI=0p, TB=OK, or BS=OK');
+  }
+  adb('shell', 'input', 'swipe', '540', '1900', '540', '600', '350');
+  await sleep(600);
+  saveScreenshot('android-e2e-phase2.png');
 
   console.log('[android-e2e] checking logcat for fatal errors...');
   const logErrors = adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ReactNativeJS:E');

@@ -16,17 +16,18 @@ export class HealthController {
   @ApiOperation({ summary: 'Service health check for PostgreSQL and Redis' })
   @ApiResponse({ status: 200, description: 'Service is healthy' })
   @ApiResponse({ status: 503, description: 'One or more dependencies are unavailable' })
-  async check(@Res() res: Response): Promise<void> {
+  async check(@Res({ passthrough: true }) res: Response) {
     const [dbUp, redisUp] = await Promise.all([
       this.db.ping(),
       this.outboxWorker.pingRedis(),
     ]);
 
     const ok = dbUp && redisUp;
-    res.status(ok ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).json({
+    res.status(ok ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    return {
       status: ok ? 'ok' : 'degraded',
       db: dbUp ? 'up' : 'down',
       redis: redisUp ? 'up' : 'down',
-    });
+    };
   }
 }

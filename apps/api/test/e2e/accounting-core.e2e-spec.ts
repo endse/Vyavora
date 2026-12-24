@@ -112,8 +112,8 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         password: 'StrongPassword#123',
       })
       .expect(201);
-    actorAId = regA.body.user.id as string;
-    tokenA = regA.body.accessToken as string;
+    actorAId = regA.body.data.user.id as string;
+    tokenA = regA.body.data.accessToken as string;
 
     const regB = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
@@ -123,15 +123,15 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         password: 'StrongPassword#123',
       })
       .expect(201);
-    actorBId = regB.body.user.id as string;
-    tokenB = regB.body.accessToken as string;
+    actorBId = regB.body.data.user.id as string;
+    tokenB = regB.body.data.accessToken as string;
 
     // Enroll TOTP MFA for User A so period reopen tests real step-up tokens
     const setupRes = await request(app.getHttpServer())
       .post('/api/v1/auth/mfa/totp/setup')
       .set('authorization', `Bearer ${tokenA}`)
       .expect(201);
-    totpSecretA = setupRes.body.secret as string;
+    totpSecretA = setupRes.body.data.secret as string;
     await request(app.getHttpServer())
       .post('/api/v1/auth/mfa/totp/verify')
       .set('authorization', `Bearer ${tokenA}`)
@@ -149,7 +149,7 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         fiscalYearStartMonth: 4,
       })
       .expect(201);
-    bizAId = bizARes.body.business.id as string;
+    bizAId = bizARes.body.data.business.id as string;
 
     const bizBRes = await request(app.getHttpServer())
       .post('/api/v1/businesses')
@@ -161,7 +161,7 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         fiscalYearStartMonth: 4,
       })
       .expect(201);
-    bizBId = bizBRes.body.business.id as string;
+    bizBId = bizBRes.body.data.business.id as string;
   });
 
   afterAll(async () => {
@@ -330,9 +330,9 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       })
       .expect(201);
 
-    expect(res1.body.entryNumber).toBe('JRN/2026-27/000001');
-    expect(res1.body.status).toBe('POSTED');
-    expect(res1.body.lines).toHaveLength(2);
+    expect(res1.body.data.entryNumber).toBe('JRN/2026-27/000001');
+    expect(res1.body.data.status).toBe('POSTED');
+    expect(res1.body.data.lines).toHaveLength(2);
 
     const res2 = await request(app.getHttpServer())
       .post('/api/v1/accounting/journals')
@@ -348,17 +348,17 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       })
       .expect(201);
 
-    expect(res2.body.entryNumber).toBe('JRN/2026-27/000002');
+    expect(res2.body.data.entryNumber).toBe('JRN/2026-27/000002');
 
     const { outbox, audit } = await db.withTenant(bizAId, async (tx) => {
       const ob = await tx
         .select()
         .from(outboxEvents)
-        .where(eq(outboxEvents.aggregateId, res1.body.id));
+        .where(eq(outboxEvents.aggregateId, res1.body.data.id));
       const au = await tx
         .select()
         .from(auditEvents)
-        .where(eq(auditEvents.entityId, res1.body.id));
+        .where(eq(auditEvents.entityId, res1.body.data.id));
       return { outbox: ob, audit: au };
     });
 
@@ -391,14 +391,14 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .send(payload)
       .expect(201);
 
-    expect(second.body.id).toBe(first.body.id);
-    expect(second.body.entryNumber).toBe(first.body.entryNumber);
+    expect(second.body.data.id).toBe(first.body.data.id);
+    expect(second.body.data.entryNumber).toBe(first.body.data.entryNumber);
 
     const obCount = await db.withTenant(bizAId, async (tx) => {
       const rows = await tx
         .select()
         .from(outboxEvents)
-        .where(eq(outboxEvents.aggregateId, first.body.id));
+        .where(eq(outboxEvents.aggregateId, first.body.data.id));
       return rows.length;
     });
     expect(obCount).toBe(1);
@@ -431,28 +431,28 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .expect(201);
 
     const rev = await request(app.getHttpServer())
-      .post(`/api/v1/accounting/journals/${orig.body.id}/reverse`)
+      .post(`/api/v1/accounting/journals/${orig.body.data.id}/reverse`)
       .set(authHeaders())
       .send({ reason: 'Posted in error' })
       .expect(201);
 
-    expect(rev.body.reversalJournal.reversalOfEntryId).toBe(orig.body.id);
-    expect(rev.body.originalJournal.status).toBe('REVERSED');
-    expect(rev.body.originalJournal.reversedByEntryId).toBe(rev.body.reversalJournal.id);
+    expect(rev.body.data.reversalJournal.reversalOfEntryId).toBe(orig.body.data.id);
+    expect(rev.body.data.originalJournal.status).toBe('REVERSED');
+    expect(rev.body.data.originalJournal.reversedByEntryId).toBe(rev.body.data.reversalJournal.id);
 
     // Check outbox event
     const ob = await db.withTenant(bizAId, async (tx) =>
       tx
         .select()
         .from(outboxEvents)
-        .where(eq(outboxEvents.aggregateId, rev.body.reversalJournal.id)),
+        .where(eq(outboxEvents.aggregateId, rev.body.data.reversalJournal.id)),
     );
     expect(ob).toHaveLength(1);
     expect(ob[0]?.eventType).toBe('accounting.journal.reversed.v1');
 
     // Reversing already-reversed entry -> 409 CONFLICT
     const doubleRev = await request(app.getHttpServer())
-      .post(`/api/v1/accounting/journals/${orig.body.id}/reverse`)
+      .post(`/api/v1/accounting/journals/${orig.body.data.id}/reverse`)
       .set(authHeaders())
       .send({ reason: 'Duplicate reversal attempt' })
       .expect(409);
@@ -464,7 +464,7 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .get(`/api/v1/reports/general-ledger?accountId=${accountsByCodeA['5200']}&from=2026-12-04&to=2026-12-04`)
       .set(authHeaders())
       .expect(200);
-    expect(glRes.body.closingBalancePaise - glRes.body.openingBalancePaise).toBe(0);
+    expect(glRes.body.data.closingBalancePaise - glRes.body.data.openingBalancePaise).toBe(0);
   });
 
   it('8. Period close blocks posting; reopen requires step-up (403 STEP_UP_REQUIRED) and logs audit + outbox', async () => {
@@ -517,7 +517,7 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         credential: generateTotp(totpSecretA),
       })
       .expect(200);
-    const stepUpToken = stepUpRes.body.stepUpToken as string;
+    const stepUpToken = stepUpRes.body.data.stepUpToken as string;
 
     // Reopen with real TOTP step-up token + reason -> 200
     await request(app.getHttpServer())
@@ -558,8 +558,8 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       })
       .expect(201);
 
-    cashBankAccountIdA = bankRes.body.id;
-    expect(bankRes.body.accountKind).toBe('BANK');
+    cashBankAccountIdA = bankRes.body.data.id;
+    expect(bankRes.body.data.accountKind).toBe('BANK');
 
     await request(app.getHttpServer())
       .post('/api/v1/accounting/cash-bank-accounts')
@@ -598,8 +598,8 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       })
       .expect(201);
 
-    expect(invRes.body.document.totalPaise).toBe(118000);
-    expect(invRes.body.document.remainingPaise).toBe(118000);
+    expect(invRes.body.data.document.totalPaise).toBe(118000);
+    expect(invRes.body.data.document.remainingPaise).toBe(118000);
 
     // Partial receipt of ₹500
     const rcptRes = await request(app.getHttpServer())
@@ -610,20 +610,20 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         cashBankAccountId: cashBankAccountIdA,
         amountPaise: 50000,
         receiptDate: '2026-12-05',
-        allocations: [{ invoiceId: invRes.body.document.id, amountPaise: 50000 }],
+        allocations: [{ invoiceId: invRes.body.data.document.id, amountPaise: 50000 }],
         reference: 'UPI-12345',
       })
       .expect(201);
 
-    expect(rcptRes.body.advanceDocument).toBeNull();
+    expect(rcptRes.body.data.advanceDocument).toBeNull();
 
     const docCheck = await request(app.getHttpServer())
-      .get(`/api/v1/accounting/subledger/documents/${invRes.body.document.id}`)
+      .get(`/api/v1/accounting/subledger/documents/${invRes.body.data.document.id}`)
       .set(authHeaders())
       .expect(200);
 
-    expect(docCheck.body.allocatedPaise).toBe(50000);
-    expect(docCheck.body.remainingPaise).toBe(68000);
+    expect(docCheck.body.data.allocatedPaise).toBe(50000);
+    expect(docCheck.body.data.remainingPaise).toBe(68000);
   });
 
   it('10. Customer overpayment (150000 vs 100000 AR) credits 2200 Customer Advances (NOT revenue), then applies advance to later invoice', async () => {
@@ -651,22 +651,22 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         cashBankAccountId: cashBankAccountIdA,
         amountPaise: 150000,
         receiptDate: '2026-12-07',
-        allocations: [{ invoiceId: inv1.body.document.id, amountPaise: 100000 }],
+        allocations: [{ invoiceId: inv1.body.data.document.id, amountPaise: 100000 }],
         reference: 'NEFT-OVERPAY',
       })
       .expect(201);
 
-    expect(overpayRes.body.advanceDocument).toBeTruthy();
-    expect(overpayRes.body.advanceDocument.docType).toBe('ADVANCE');
-    expect(overpayRes.body.advanceDocument.totalPaise).toBe(50000);
+    expect(overpayRes.body.data.advanceDocument).toBeTruthy();
+    expect(overpayRes.body.data.advanceDocument.docType).toBe('ADVANCE');
+    expect(overpayRes.body.data.advanceDocument.totalPaise).toBe(50000);
 
     // Check 2200 Customer Advances journal line was credited 50000 paise
-    const advLine = overpayRes.body.journal.lines.find(
+    const advLine = overpayRes.body.data.journal.lines.find(
       (l: { accountId: string; creditPaise: number }) => l.accountId === accountsByCodeA['2200'],
     );
     expect(advLine?.creditPaise).toBe(50000);
     // Ensure 4100 Sales Revenue was NOT touched on receipt
-    const revLine = overpayRes.body.journal.lines.find(
+    const revLine = overpayRes.body.data.journal.lines.find(
       (l: { accountId: string }) => l.accountId === accountsByCodeA['4100'],
     );
     expect(revLine).toBeUndefined();
@@ -692,20 +692,20 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .set(authHeaders())
       .send({
         customerId: cust2,
-        invoiceId: inv2.body.document.id,
+        invoiceId: inv2.body.data.document.id,
         amountPaise: 50000,
         appliedDate: '2026-12-09',
       })
       .expect(201);
 
-    expect(applyRes.body.appliedPaise).toBe(50000);
-    expect(applyRes.body.invoiceRemainingPaise).toBe(30000);
+    expect(applyRes.body.data.appliedPaise).toBe(50000);
+    expect(applyRes.body.data.invoiceRemainingPaise).toBe(30000);
 
     // Verify Dr 2200 / Cr 1100
-    const drAdv = applyRes.body.journal.lines.find(
+    const drAdv = applyRes.body.data.journal.lines.find(
       (l: { accountId: string; debitPaise: number }) => l.accountId === accountsByCodeA['2200'],
     );
-    const crAr = applyRes.body.journal.lines.find(
+    const crAr = applyRes.body.data.journal.lines.find(
       (l: { accountId: string; creditPaise: number }) => l.accountId === accountsByCodeA['1100'],
     );
     expect(drAdv?.debitPaise).toBe(50000);
@@ -743,18 +743,18 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         cashBankAccountId: cashBankAccountIdA,
         amountPaise: 25000,
         paymentDate: '2026-12-10',
-        allocations: [{ invoiceId: billRes.body.document.id, amountPaise: 25000 }],
+        allocations: [{ invoiceId: billRes.body.data.document.id, amountPaise: 25000 }],
         reference: 'IMPS-9988',
       })
       .expect(201);
 
     const checkBill = await request(app.getHttpServer())
-      .get(`/api/v1/accounting/subledger/documents/${billRes.body.document.id}`)
+      .get(`/api/v1/accounting/subledger/documents/${billRes.body.data.document.id}`)
       .set(authHeaders())
       .expect(200);
 
-    expect(checkBill.body.allocatedPaise).toBe(25000);
-    expect(checkBill.body.remainingPaise).toBe(34000);
+    expect(checkBill.body.data.allocatedPaise).toBe(25000);
+    expect(checkBill.body.data.remainingPaise).toBe(34000);
   });
 
   it('13. All reports include freshness metadata and reconcile mathematically', async () => {
@@ -765,21 +765,21 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .get(`/api/v1/reports/trial-balance?asOf=${asOf}`)
       .set(authHeaders())
       .expect(200);
-    expect(tb.body.businessId).toBe(bizAId);
-    expect(tb.body.currency).toBe('INR');
-    expect(tb.body.asOf).toBe(asOf);
-    expect(tb.body.generatedAt).toBeTruthy();
-    expect(tb.body.ledgerSequenceWatermark).toBeGreaterThan(0);
-    expect(tb.body.totalDebitsPaise).toBe(tb.body.totalCreditsPaise);
-    expect(tb.body.isBalanced).toBe(true);
+    expect(tb.body.data.businessId).toBe(bizAId);
+    expect(tb.body.data.currency).toBe('INR');
+    expect(tb.body.data.asOf).toBe(asOf);
+    expect(tb.body.data.generatedAt).toBeTruthy();
+    expect(tb.body.data.ledgerSequenceWatermark).toBeGreaterThan(0);
+    expect(tb.body.data.totalDebitsPaise).toBe(tb.body.data.totalCreditsPaise);
+    expect(tb.body.data.isBalanced).toBe(true);
 
     // Balance sheet
     const bs = await request(app.getHttpServer())
       .get(`/api/v1/reports/balance-sheet?asOf=${asOf}`)
       .set(authHeaders())
       .expect(200);
-    expect(bs.body.totalAssetsPaise).toBe(bs.body.totalLiabilitiesPaise + bs.body.totalEquityWithNetProfitPaise);
-    expect(bs.body.isBalanced).toBe(true);
+    expect(bs.body.data.totalAssetsPaise).toBe(bs.body.data.totalLiabilitiesPaise + bs.body.data.totalEquityWithNetProfitPaise);
+    expect(bs.body.data.isBalanced).toBe(true);
 
     // Profit & Loss: ACCRUAL vs CASH
     const plAccrual = await request(app.getHttpServer())
@@ -790,22 +790,22 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .get('/api/v1/reports/profit-loss?from=2026-04-01&to=2026-12-31&basis=CASH')
       .set(authHeaders())
       .expect(200);
-    expect(plAccrual.body.basis).toBe('ACCRUAL');
-    expect(plCash.body.basis).toBe('CASH');
-    expect(plAccrual.body.netProfitPaise).not.toBe(plCash.body.netProfitPaise);
+    expect(plAccrual.body.data.basis).toBe('ACCRUAL');
+    expect(plCash.body.data.basis).toBe('CASH');
+    expect(plAccrual.body.data.netProfitPaise).not.toBe(plCash.body.data.netProfitPaise);
 
     // Cash flow
     const cf = await request(app.getHttpServer())
       .get('/api/v1/reports/cash-flow?from=2026-04-01&to=2026-12-31')
       .set(authHeaders())
       .expect(200);
-    expect(cf.body.closingCashPaise - cf.body.openingCashPaise).toBe(cf.body.netChangeInCashPaise);
-    expect(cf.body.operatingCashPaise + cf.body.investingCashPaise + cf.body.financingCashPaise).toBe(
-      cf.body.netChangeInCashPaise,
+    expect(cf.body.data.closingCashPaise - cf.body.data.openingCashPaise).toBe(cf.body.data.netChangeInCashPaise);
+    expect(cf.body.data.operatingCashPaise + cf.body.data.investingCashPaise + cf.body.data.financingCashPaise).toBe(
+      cf.body.data.netChangeInCashPaise,
     );
     // Cash P&L reconciles to net cash movement
-    expect(plCash.body.netProfitPaise + plCash.body.reconciliation.nonOperatingCashPaise).toBe(
-      cf.body.netChangeInCashPaise,
+    expect(plCash.body.data.netProfitPaise + plCash.body.data.reconciliation.nonOperatingCashPaise).toBe(
+      cf.body.data.netChangeInCashPaise,
     );
 
     // General ledger running balance
@@ -813,32 +813,32 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .get(`/api/v1/reports/general-ledger?accountId=${accountsByCodeA['1020']}&from=2026-12-01&to=2026-12-31`)
       .set(authHeaders())
       .expect(200);
-    expect(gl.body.entries.length).toBeGreaterThan(0);
-    const lastEntry = gl.body.entries[gl.body.entries.length - 1];
-    expect(lastEntry.runningBalancePaise).toBe(gl.body.closingBalancePaise);
+    expect(gl.body.data.entries.length).toBeGreaterThan(0);
+    const lastEntry = gl.body.data.entries[gl.body.data.entries.length - 1];
+    expect(lastEntry.runningBalancePaise).toBe(gl.body.data.closingBalancePaise);
 
     // Ageing AR & AP
     const arAgeing = await request(app.getHttpServer())
       .get(`/api/v1/reports/ageing?type=AR&asOf=${asOf}`)
       .set(authHeaders())
       .expect(200);
-    expect(arAgeing.body.totalOutstandingPaise).toBe(68000 + 30000);
-    expect(arAgeing.body.buckets['0-30'] + arAgeing.body.buckets['31-60'] + arAgeing.body.buckets['61-90'] + arAgeing.body.buckets['90+']).toBe(
-      arAgeing.body.totalOutstandingPaise,
+    expect(arAgeing.body.data.totalOutstandingPaise).toBe(68000 + 30000);
+    expect(arAgeing.body.data.buckets['0-30'] + arAgeing.body.data.buckets['31-60'] + arAgeing.body.data.buckets['61-90'] + arAgeing.body.data.buckets['90+']).toBe(
+      arAgeing.body.data.totalOutstandingPaise,
     );
 
     const apAgeing = await request(app.getHttpServer())
       .get(`/api/v1/reports/ageing?type=AP&asOf=${asOf}`)
       .set(authHeaders())
       .expect(200);
-    expect(apAgeing.body.totalOutstandingPaise).toBe(34000);
-    expect(apAgeing.body.buckets['61-90']).toBe(34000);
+    expect(apAgeing.body.data.totalOutstandingPaise).toBe(34000);
+    expect(apAgeing.body.data.buckets['61-90']).toBe(34000);
 
     // Owner summary helper
     const summary = await reportsService.getBusinessSummary(bizAId, asOf);
     expect(summary.businessId).toBe(bizAId);
     expect(summary.currency).toBe('INR');
-    expect(summary.netProfitPaise).toBe(plAccrual.body.netProfitPaise);
+    expect(summary.netProfitPaise).toBe(plAccrual.body.data.netProfitPaise);
     expect(summary.receivablesPaise).toBe(98000);
     expect(summary.payablesPaise).toBe(34000);
   });
@@ -853,13 +853,13 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
         password: 'StrongPassword#123',
       })
       .expect(201);
-    const cashierToken = cashierReg.body.accessToken as string;
+    const cashierToken = cashierReg.body.data.accessToken as string;
 
     const rolesRes = await request(app.getHttpServer())
       .get(`/api/v1/businesses/${bizAId}/roles`)
       .set('authorization', `Bearer ${tokenA}`)
       .expect(200);
-    const cashierRole = (rolesRes.body.roles as Array<{ id: string; name: string }>).find(
+    const cashierRole = (rolesRes.body.data.roles as Array<{ id: string; name: string }>).find(
       (r) => r.name === 'CASHIER',
     );
     expect(cashierRole).toBeDefined();
@@ -892,11 +892,11 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       .set('authorization', `Bearer ${tokenA}`)
       .expect(200);
 
-    expect(consolidated.body.businesses).toHaveLength(1);
-    expect(consolidated.body.businesses[0].businessId).toBe(bizAId);
-    expect(consolidated.body.businesses[0].metricsAvailable).toBe(true);
-    expect(consolidated.body.businesses[0].metrics.receivablesPaise).toBe(98000);
-    expect(consolidated.body.businesses[0].metrics.payablesPaise).toBe(34000);
+    expect(consolidated.body.data.businesses).toHaveLength(1);
+    expect(consolidated.body.data.businesses[0].businessId).toBe(bizAId);
+    expect(consolidated.body.data.businesses[0].metricsAvailable).toBe(true);
+    expect(consolidated.body.data.businesses[0].metrics.receivablesPaise).toBe(98000);
+    expect(consolidated.body.data.businesses[0].metrics.payablesPaise).toBe(34000);
 
     // Rejects requesting unauthorized Business B
     const forbidden = await request(app.getHttpServer())

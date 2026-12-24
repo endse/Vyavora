@@ -47,6 +47,7 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
     }
 
     res.status(status).json({
+      success: false,
       error: {
         code,
         message,

@@ -1,0 +1,133 @@
+import { z } from 'zod';
+import { NonNegativePaiseSchema } from './money.js';
+import { NonNegativeQuantityDecimalSchema } from './commerce.js';
+
+// --- Attachments (RustFS S3 / Production S3) ---
+
+export const ATTACHMENT_ENTITY_TYPES = [
+  'SALE',
+  'SUPPLIER_BILL',
+  'EXPENSE',
+  'GRN',
+] as const;
+export const AttachmentEntityTypeSchema = z.enum(ATTACHMENT_ENTITY_TYPES);
+export type AttachmentEntityType = z.infer<typeof AttachmentEntityTypeSchema>;
+
+export const ATTACHMENT_KINDS = ['image', 'pdf', 'document'] as const;
+export const AttachmentKindSchema = z.enum(ATTACHMENT_KINDS);
+export type AttachmentKind = z.infer<typeof AttachmentKindSchema>;
+
+export const CreateAttachmentBase64Schema = z.object({
+  entityType: AttachmentEntityTypeSchema,
+  entityId: z.string().uuid(),
+  fileName: z.string().trim().min(1).max(240),
+  mimeType: z.string().trim().min(3).max(120),
+  contentBase64: z.string().min(1),
+});
+export type CreateAttachmentBase64Dto = z.infer<typeof CreateAttachmentBase64Schema>;
+
+// --- Supplier Bill Review Status ---
+
+export const SUPPLIER_BILL_REVIEW_STATUSES = ['REVIEW', 'APPROVED', 'CORRECTION'] as const;
+export const SupplierBillReviewStatusSchema = z.enum(SUPPLIER_BILL_REVIEW_STATUSES);
+export type SupplierBillReviewStatus = z.infer<typeof SupplierBillReviewStatusSchema>;
+
+export const UpdateSupplierBillReviewSchema = z.object({
+  reviewStatus: SupplierBillReviewStatusSchema,
+  notes: z.string().trim().max(500).optional(),
+});
+export type UpdateSupplierBillReviewDto = z.infer<typeof UpdateSupplierBillReviewSchema>;
+
+// --- Product & Counterparty Partial Updates ---
+
+export const UpdateProductSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    description: z.string().trim().max(500).optional(),
+    hsnSac: z.string().trim().max(20).optional(),
+    taxRatePercent: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/).optional(),
+    reorderLevel: NonNegativeQuantityDecimalSchema.optional(),
+    isPublished: z.boolean().optional(),
+    status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });
+export type UpdateProductDto = z.infer<typeof UpdateProductSchema>;
+
+export const UpdateCustomerSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(160).optional(),
+    phone: z.string().trim().max(32).optional(),
+    email: z.string().trim().email().max(160).optional(),
+    gstin: z.string().trim().max(20).optional(),
+    creditLimitPaise: NonNegativePaiseSchema.optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });
+export type UpdateCustomerDto = z.infer<typeof UpdateCustomerSchema>;
+
+export const UpdateSupplierSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(160).optional(),
+    phone: z.string().trim().max(32).optional(),
+    email: z.string().trim().email().max(160).optional(),
+    gstin: z.string().trim().max(20).optional(),
+    creditTermsDays: z.number().int().min(0).max(365).optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });
+export type UpdateSupplierDto = z.infer<typeof UpdateSupplierSchema>;
+
+// --- Unified Approvals ---
+
+export const APPROVAL_KINDS = ['STOCKTAKE', 'SHORTAGE', 'INVOICE_REVIEW'] as const;
+export const ApprovalKindSchema = z.enum(APPROVAL_KINDS);
+export type ApprovalKind = z.infer<typeof ApprovalKindSchema>;
+
+export const ResolveApprovalSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  notes: z.string().trim().max(500).optional(),
+});
+export type ResolveApprovalDto = z.infer<typeof ResolveApprovalSchema>;
+
+// --- Assistant / Voice (Read-only AG-UI Registry per ADR-002) ---
+
+export const ASSISTANT_COMPONENT_IDS = [
+  'BusinessKPI',
+  'AIInsightCard',
+  'AgentActivityTimeline',
+  'CustomerLedger',
+  'CustomerProfile',
+  'PaymentConfirmation',
+  'InventoryTable',
+  'StockAlert',
+  'InvoiceReview',
+  'PurchaseOrderDraft',
+  'SupplierProfile',
+  'SalesChart',
+  'ExpenseSummary',
+  'ApprovalCard',
+  'BusinessScopeSelector',
+  'VoiceOrb',
+  'VoiceWaveform',
+  'AgentComposer',
+] as const;
+export const AssistantComponentIdSchema = z.enum(ASSISTANT_COMPONENT_IDS);
+export type AssistantComponentId = z.infer<typeof AssistantComponentIdSchema>;
+
+export const AssistantMessageRequestSchema = z.object({
+  text: z.string().trim().min(1).max(1000),
+  threadId: z.string().uuid().optional(),
+  channel: z.enum(['WEB', 'MOBILE', 'VOICE']).default('WEB'),
+  language: z.string().trim().max(40).default('English (India)'),
+});
+export type AssistantMessageRequestDto = z.infer<typeof AssistantMessageRequestSchema>;
+
+// --- User Preferences ---
+
+export const UpdateUserPreferencesSchema = z.object({
+  theme: z.enum(['dark', 'light']).optional(),
+  voiceLanguage: z.string().trim().min(1).max(60).optional(),
+  dashboardMode: z.enum(['priority', 'performance', 'operations']).optional(),
+  keepVoiceContext: z.boolean().optional(),
+});
+export type UpdateUserPreferencesDto = z.infer<typeof UpdateUserPreferencesSchema>;

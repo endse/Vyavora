@@ -39,20 +39,24 @@ services:
     networks:
       - vyavora_internal
 
-  # Optional S3-compatible object storage (enable with --profile storage)
-  # Phase 1 (M0 + M1) does not upload files; Phase 2 uses this for invoice/receipt attachments.
-  # Note: minio/minio was deprecated from anonymous Docker Hub pulls; SeaweedFS provides S3 API locally.
-  object-storage:
-    profiles: ["storage"]
-    image: chrislusf/seaweedfs:latest
-    container_name: vyavora-object-storage
+  # RustFS S3-compatible object storage for invoice/sale/expense/GRN attachments.
+  # Swappable to AWS S3 / Cloudflare R2 in production purely via S3_* env vars.
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: vyavora-rustfs
     restart: unless-stopped
-    command: "server -s3 -s3.port=9000 -dir=/data"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-vyavora_rustfs_key}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-vyavora_rustfs_secret_dev}
     ports:
       - "9000:9000"
-      - "9333:9333"
+      - "9001:9001"
     volumes:
-      - vyavora_obj_data:/data
+      - vyavora_rustfs_data:/data
     networks:
       - vyavora_internal
 
@@ -71,7 +75,7 @@ services:
 volumes:
   vyavora_pg_data:
   vyavora_redis_data:
-  vyavora_obj_data:
+  vyavora_rustfs_data:
 
 networks:
   vyavora_internal:

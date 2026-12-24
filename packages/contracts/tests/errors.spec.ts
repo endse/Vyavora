@@ -34,6 +34,7 @@ describe('error contracts', () => {
 
   it('validates a standard API error envelope without details', () => {
     const parsed = ApiErrorEnvelopeSchema.parse({
+      success: false,
       error: {
         code: 'UNBALANCED_JOURNAL',
         message: 'Debits must equal credits in INR paise.',
@@ -42,6 +43,7 @@ describe('error contracts', () => {
       },
     });
 
+    expect(parsed.success).toBe(false);
     expect(parsed.error.code).toBe('UNBALANCED_JOURNAL');
     expect(parsed.error.retryable).toBe(false);
     expect(parsed.error.correlationId).toBe('corr-12345');
@@ -49,6 +51,7 @@ describe('error contracts', () => {
 
   it('validates a standard API error envelope with details', () => {
     const parsed = ApiErrorEnvelopeSchema.parse({
+      success: false,
       error: {
         code: 'IDEMPOTENCY_CONFLICT',
         message: 'Idempotency key reused with a different request payload.',

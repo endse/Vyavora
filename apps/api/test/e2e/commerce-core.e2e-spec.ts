@@ -81,41 +81,41 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .post('/api/v1/auth/register')
       .send({ email: `m2-owner-a-${nonce}@vyavora.test`, fullName: 'Owner A', password: 'StrongPassword#123' })
       .expect(201);
-    tokenA = regA.body.accessToken as string;
+    tokenA = regA.body.data.accessToken as string;
 
     const regB = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
       .send({ email: `m2-owner-b-${nonce}@vyavora.test`, fullName: 'Owner B', password: 'StrongPassword#123' })
       .expect(201);
-    tokenB = regB.body.accessToken as string;
+    tokenB = regB.body.data.accessToken as string;
 
     const cashierEmail = `m2-cashier-${nonce}@vyavora.test`;
     const regC = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
       .send({ email: cashierEmail, fullName: 'Cashier A', password: 'StrongPassword#123' })
       .expect(201);
-    cashierToken = regC.body.accessToken as string;
+    cashierToken = regC.body.data.accessToken as string;
 
     const bizARes = await request(app.getHttpServer())
       .post('/api/v1/businesses')
       .set('authorization', `Bearer ${tokenA}`)
       .send({ legalName: 'Kirana Mart Pvt Ltd', displayName: 'Kirana Mart', timezone: 'Asia/Kolkata', fiscalYearStartMonth: 4 })
       .expect(201);
-    bizAId = bizARes.body.business.id as string;
+    bizAId = bizARes.body.data.business.id as string;
 
     const bizBRes = await request(app.getHttpServer())
       .post('/api/v1/businesses')
       .set('authorization', `Bearer ${tokenB}`)
       .send({ legalName: 'Other Shop LLP', displayName: 'Other Shop', timezone: 'Asia/Kolkata', fiscalYearStartMonth: 4 })
       .expect(201);
-    bizBId = bizBRes.body.business.id as string;
+    bizBId = bizBRes.body.data.business.id as string;
 
     // Invite Cashier to Business A
     const rolesRes = await request(app.getHttpServer())
       .get(`/api/v1/businesses/${bizAId}/roles`)
       .set('authorization', `Bearer ${tokenA}`)
       .expect(200);
-    const cashierRole = (rolesRes.body.roles as Array<{ id: string; name: string }>).find((r) => r.name === 'CASHIER');
+    const cashierRole = (rolesRes.body.data.roles as Array<{ id: string; name: string }>).find((r) => r.name === 'CASHIER');
     await request(app.getHttpServer())
       .post(`/api/v1/businesses/${bizAId}/members/invite`)
       .set('authorization', `Bearer ${tokenA}`)
@@ -135,14 +135,14 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA())
       .send({ code: 'PCS', name: 'Pieces', dimension: 'COUNT', isBase: true })
       .expect(201);
-    pcsUomId = pcs.body.id as string;
+    pcsUomId = pcs.body.data.id as string;
 
     const box = await request(app.getHttpServer())
       .post('/api/v1/commerce/uoms')
       .set(authA())
       .send({ code: 'BOX', name: 'Box of 12', dimension: 'COUNT', isBase: false })
       .expect(201);
-    boxUomId = box.body.id as string;
+    boxUomId = box.body.data.id as string;
 
     await request(app.getHttpServer())
       .post('/api/v1/commerce/uoms/conversions')
@@ -173,22 +173,22 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       })
       .expect(201);
 
-    productId = prod.body.id as string;
-    variantId = prod.body.variants[0].id as string;
-    expect(prod.body.isPublished).toBe(false);
+    productId = prod.body.data.id as string;
+    variantId = prod.body.data.variants[0].id as string;
+    expect(prod.body.data.isPublished).toBe(false);
 
     const lookup = await request(app.getHttpServer())
       .get(`/api/v1/commerce/variants/by-barcode/${barcode}`)
       .set(authA())
       .expect(200);
-    expect(lookup.body.id).toBe(variantId);
+    expect(lookup.body.data.id).toBe(variantId);
 
     const loc = await request(app.getHttpServer())
       .get('/api/v1/commerce/locations')
       .set(authA())
       .expect(200);
-    expect(loc.body.locations).toHaveLength(1);
-    expect(loc.body.locations[0].isDefault).toBe(true);
+    expect(loc.body.data.locations).toHaveLength(1);
+    expect(loc.body.data.locations[0].isDefault).toBe(true);
   });
 
   it('2. Creates global-UUID customer/supplier with strict tenant isolation between Business A and B', async () => {
@@ -197,35 +197,35 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA())
       .send({ displayName: 'Sita General Store', phone: '+919876543210', creditLimitPaise: 500000 })
       .expect(201);
-    customerId = cust.body.id as string;
-    expect(cust.body.customerAccountId).toBeTruthy();
+    customerId = cust.body.data.id as string;
+    expect(cust.body.data.customerAccountId).toBeTruthy();
 
     const found = await request(app.getHttpServer())
       .get('/api/v1/commerce/customers/lookup?phone=%2B919876543210')
       .set(authA())
       .expect(200);
-    expect(found.body.id).toBe(customerId);
+    expect(found.body.data.id).toBe(customerId);
 
     const sup = await request(app.getHttpServer())
       .post('/api/v1/commerce/suppliers')
       .set(authA())
       .send({ displayName: 'Bharat Oil Mills', gstin: '27AAPFU0939F1ZV', creditTermsDays: 30 })
       .expect(201);
-    supplierId = sup.body.id as string;
-    expect(sup.body.supplierAccountId).toBeTruthy();
+    supplierId = sup.body.data.id as string;
+    expect(sup.body.data.supplierAccountId).toBeTruthy();
 
     // Business B MUST NOT see Business A's product, customer, or supplier
     const listB = await request(app.getHttpServer())
       .get('/api/v1/commerce/products')
       .set(authB())
       .expect(200);
-    expect(listB.body.products).toHaveLength(0);
+    expect(listB.body.data.products).toHaveLength(0);
 
     const custB = await request(app.getHttpServer())
       .get('/api/v1/commerce/customers')
       .set(authB())
       .expect(200);
-    expect(custB.body.customers).toHaveLength(0);
+    expect(custB.body.data.customers).toHaveLength(0);
   });
 
   it('3. PO -> Partial GRN #1 (10 PCS @ ₹100) + Partial GRN #2 (10 PCS @ ₹120) creates FIFO layers & posts Dr Inventory / Cr GRNI', async () => {
@@ -238,9 +238,9 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         lines: [{ variantId, quantity: '20.000000', unitCostPaise: 10000 }],
       })
       .expect(201);
-    poId = po.body.id as string;
-    poLineId = po.body.lines[0].id as string;
-    expect(po.body.status).toBe('OPEN');
+    poId = po.body.data.id as string;
+    poLineId = po.body.data.lines[0].id as string;
+    expect(po.body.data.status).toBe('OPEN');
 
     const grn1 = await request(app.getHttpServer())
       .post('/api/v1/commerce/goods-receipts')
@@ -252,8 +252,8 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         lines: [{ poLineId, variantId, quantity: '10.000000', unitCostPaise: 10000, batchCode: 'B1' }],
       })
       .expect(201);
-    grn1Id = grn1.body.id as string;
-    expect(grn1.body.totalCostPaise).toBe(100000);
+    grn1Id = grn1.body.data.id as string;
+    expect(grn1.body.data.totalCostPaise).toBe(100000);
 
     const grn2 = await request(app.getHttpServer())
       .post('/api/v1/commerce/goods-receipts')
@@ -265,15 +265,15 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         lines: [{ poLineId, variantId, quantity: '10.000000', unitCostPaise: 12000, batchCode: 'B2' }],
       })
       .expect(201);
-    grn2Id = grn2.body.id as string;
-    expect(grn2.body.totalCostPaise).toBe(120000);
+    grn2Id = grn2.body.data.id as string;
+    expect(grn2.body.data.totalCostPaise).toBe(120000);
 
     // Valuation should be 20 PCS = 220000 paise (₹2,200)
     const val = await request(app.getHttpServer())
       .get('/api/v1/commerce/inventory/valuation')
       .set(authA())
       .expect(200);
-    expect(val.body.totalValuePaise).toBe(220000);
+    expect(val.body.data.totalValuePaise).toBe(220000);
   });
 
   it('4. Supplier Bills clear 2150 GRNI to 0, post Input CGST/SGST, reject duplicates, and create AP payables', async () => {
@@ -290,8 +290,8 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         taxPaise: 18000,
       })
       .expect(201);
-    billId = bill1.body.id as string;
-    expect(bill1.body.totalPaise).toBe(118000);
+    billId = bill1.body.data.id as string;
+    expect(bill1.body.data.totalPaise).toBe(118000);
 
     // Duplicate supplier invoice number -> 409 CONFLICT
     const dup = await request(app.getHttpServer())
@@ -328,10 +328,10 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA())
       .expect(200);
     const grniRow = (
-      tb.body.accounts as Array<{ code: string; debitBalancePaise: number; creditBalancePaise: number }>
+      tb.body.data.accounts as Array<{ code: string; debitBalancePaise: number; creditBalancePaise: number }>
     ).find((r) => r.code === '2150');
     expect((grniRow?.debitBalancePaise ?? 0) - (grniRow?.creditBalancePaise ?? 0)).toBe(0);
-    expect(tb.body.isBalanced).toBe(true);
+    expect(tb.body.data.isBalanced).toBe(true);
   });
 
   it('5. Enforces discount threshold for CASHIER and posts FIFO split-tender POS sale (15 PCS -> COGS ₹1,600)', async () => {
@@ -364,14 +364,14 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       })
       .expect(201);
 
-    saleId = saleRes.body.id as string;
-    saleLineId = saleRes.body.lines[0].id as string;
-    expect(saleRes.body.totalPaise).toBe(354000);
-    expect(saleRes.body.cgstPaise).toBe(27000);
-    expect(saleRes.body.sgstPaise).toBe(27000);
-    expect(saleRes.body.cogsPaise).toBe(160000);
-    expect(saleRes.body.paidPaise).toBe(154000);
-    expect(saleRes.body.creditPaise).toBe(200000);
+    saleId = saleRes.body.data.id as string;
+    saleLineId = saleRes.body.data.lines[0].id as string;
+    expect(saleRes.body.data.totalPaise).toBe(354000);
+    expect(saleRes.body.data.cgstPaise).toBe(27000);
+    expect(saleRes.body.data.sgstPaise).toBe(27000);
+    expect(saleRes.body.data.cogsPaise).toBe(160000);
+    expect(saleRes.body.data.paidPaise).toBe(154000);
+    expect(saleRes.body.data.creditPaise).toBe(200000);
 
     // Idempotent replay returns EXACT same sale without deducting stock again
     const replay = await request(app.getHttpServer())
@@ -388,14 +388,14 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         ],
       })
       .expect(201);
-    expect(replay.body.id).toBe(saleId);
+    expect(replay.body.data.id).toBe(saleId);
 
     // Remaining inventory: 5 PCS @ ₹120 = 60000 paise
     const val = await request(app.getHttpServer())
       .get('/api/v1/commerce/inventory/valuation')
       .set(authA())
       .expect(200);
-    expect(val.body.totalValuePaise).toBe(60000);
+    expect(val.body.data.totalValuePaise).toBe(60000);
   });
 
   it('6. Oversell preserves sale and records OPEN inventory shortage (does not silently invent cost)', async () => {
@@ -411,15 +411,15 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       })
       .expect(201);
 
-    expect(oversell.body.cogsPaise).toBe(60000);
+    expect(oversell.body.data.cogsPaise).toBe(60000);
 
     const shortages = await request(app.getHttpServer())
       .get('/api/v1/commerce/inventory/shortages')
       .set(authA())
       .expect(200);
-    expect(shortages.body.shortages.length).toBeGreaterThanOrEqual(1);
-    expect(Number(shortages.body.shortages[0].shortageQty)).toBe(3);
-    expect(shortages.body.shortages[0].status).toBe('OPEN');
+    expect(shortages.body.data.shortages.length).toBeGreaterThanOrEqual(1);
+    expect(Number(shortages.body.data.shortages[0].shortageQty)).toBe(3);
+    expect(shortages.body.data.shortages[0].status).toBe('OPEN');
   });
 
   it('7. Sales return restores stock & posts compensating journal; purchase return reduces FIFO layer', async () => {
@@ -433,8 +433,8 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         lines: [{ saleLineId, quantity: '2.000000' }],
       })
       .expect(201);
-    expect(ret.body.totalPaise).toBe(47200);
-    expect(ret.body.cogsReversedPaise).toBeGreaterThan(0);
+    expect(ret.body.data.totalPaise).toBe(47200);
+    expect(ret.body.data.cogsReversedPaise).toBeGreaterThan(0);
 
     // Purchase return 1 PCS back to supplier
     const pr = await request(app.getHttpServer())
@@ -453,7 +453,7 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
     // Original GRN layers were fully consumed in tests 5 & 6; this consumes 1 PCS from the
     // 2 PCS sales-return layer restored at proportional COGS 21333p (10666.5p/unit -> 10667p),
     // leaving 10666p in the layer so GL 1200 stays reconciled to the exact paisa.
-    expect(pr.body.totalCostPaise).toBe(10667);
+    expect(pr.body.data.totalCostPaise).toBe(10667);
   });
 
   it('8. Stocktake blind count -> CASHIER blocked (403) -> OWNER approves variance & posts shrinkage journal', async () => {
@@ -462,9 +462,9 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA())
       .send({ stocktakeDate: '2026-12-20', blindCount: true, variantIds: [variantId] })
       .expect(201);
-    const stId = st.body.id as string;
+    const stId = st.body.data.id as string;
     // Blind count hides systemQty on creation
-    expect(st.body.lines[0].systemQty).toBeUndefined();
+    expect(st.body.data.lines[0].systemQty).toBeUndefined();
 
     // Record count = 0 PCS (creates shrinkage variance)
     await request(app.getHttpServer())
@@ -485,8 +485,8 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA({ 'idempotency-key': 'm2-st-approve' }))
       .send({ notes: 'Manager verified shrinkage' })
       .expect(200);
-    expect(approved.body.status).toBe('APPROVED');
-    expect(approved.body.adjustmentJournalId).toBeTruthy();
+    expect(approved.body.data.status).toBe('APPROVED');
+    expect(approved.body.data.adjustmentJournalId).toBeTruthy();
   });
 
   it('9. Posts PAID & UNPAID expenses with Input GST ITC and reconciles Trial Balance + Balance Sheet + Inventory GL', async () => {
@@ -495,7 +495,7 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA())
       .send({ code: 'UTIL', name: 'Utilities' })
       .expect(201);
-    expenseCategoryId = cat.body.id as string;
+    expenseCategoryId = cat.body.data.id as string;
 
     await request(app.getHttpServer())
       .post('/api/v1/commerce/expenses')
@@ -532,14 +532,14 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .get('/api/v1/reports/trial-balance?asOf=2026-12-20')
       .set(authA())
       .expect(200);
-    expect(tb.body.isBalanced).toBe(true);
-    expect(tb.body.totalDebitsPaise).toBe(tb.body.totalCreditsPaise);
+    expect(tb.body.data.isBalanced).toBe(true);
+    expect(tb.body.data.totalDebitsPaise).toBe(tb.body.data.totalCreditsPaise);
 
     const bs = await request(app.getHttpServer())
       .get('/api/v1/reports/balance-sheet?asOf=2026-12-20')
       .set(authA())
       .expect(200);
-    expect(bs.body.isBalanced).toBe(true);
+    expect(bs.body.data.isBalanced).toBe(true);
 
     // Verify FIFO valuation matches GL 1200 Inventory balance (both 0 after stocktake count 0!)
     const val = await request(app.getHttpServer())
@@ -547,10 +547,10 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
       .set(authA())
       .expect(200);
     const invGlRow = (
-      tb.body.accounts as Array<{ code: string; debitBalancePaise: number; creditBalancePaise: number }>
+      tb.body.data.accounts as Array<{ code: string; debitBalancePaise: number; creditBalancePaise: number }>
     ).find((r) => r.code === '1200');
     expect((invGlRow?.debitBalancePaise ?? 0) - (invGlRow?.creditBalancePaise ?? 0)).toBe(
-      val.body.totalValuePaise,
+      val.body.data.totalValuePaise,
     );
 
     // Verify inventory_movements is strictly immutable under vyavora_app!
@@ -565,5 +565,40 @@ describe('Commerce Core M2 E2E (Catalog, FIFO Inventory, POS Sales, Procurement,
         await tx.execute(sql`DELETE FROM inventory_movements WHERE business_id = ${bizAId}`);
       }),
     ).rejects.toThrow();
+
+    // Verify dashboard & read-model endpoints return live PostgreSQL aggregates
+    const dash = await request(app.getHttpServer())
+      .get('/api/v1/commerce/dashboard')
+      .set(authA())
+      .expect(200);
+    expect(dash.body.data.currency).toBe('INR');
+    expect(dash.body.data.kpis.salesCount).toBeGreaterThanOrEqual(2);
+    expect(dash.body.data.kpis.customerCount).toBe(1);
+    expect(dash.body.data.kpis.supplierCount).toBe(1);
+    expect(dash.body.data.dailyTrend).toHaveLength(7);
+
+    const bills = await request(app.getHttpServer())
+      .get('/api/v1/commerce/supplier-bills')
+      .set(authA())
+      .expect(200);
+    expect(bills.body.data.bills.length).toBe(2);
+
+    const grns = await request(app.getHttpServer())
+      .get('/api/v1/commerce/goods-receipts')
+      .set(authA())
+      .expect(200);
+    expect(grns.body.data.goodsReceipts.length).toBe(2);
+
+    const sts = await request(app.getHttpServer())
+      .get('/api/v1/commerce/stocktakes')
+      .set(authA())
+      .expect(200);
+    expect(sts.body.data.stocktakes.length).toBe(1);
+
+    const apps = await request(app.getHttpServer())
+      .get('/api/v1/commerce/approvals')
+      .set(authA())
+      .expect(200);
+    expect(apps.body.data.approvals.length).toBeGreaterThanOrEqual(2);
   });
 });

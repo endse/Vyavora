@@ -33,6 +33,7 @@ export const ApiErrorBodySchema = z.object({
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
 
 export const ApiErrorEnvelopeSchema = z.object({
+  success: z.literal(false),
   error: ApiErrorBodySchema,
 });
 export type ApiErrorEnvelope = z.infer<typeof ApiErrorEnvelopeSchema>;

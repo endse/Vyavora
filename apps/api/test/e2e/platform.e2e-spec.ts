@@ -156,7 +156,8 @@ describe('API Platform E2E (PostgreSQL 17 + RLS + Triggers + Redis 7 BullMQ)', (
 
   it('GET /api/v1/health returns 200 ok with db/redis up and X-Correlation-Id', async () => {
     const generated = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
-    expect(generated.body).toEqual({
+    expect(generated.body.success).toBe(true);
+    expect(generated.body.data).toEqual({
       status: 'ok',
       db: 'up',
       redis: 'up',
@@ -442,10 +443,17 @@ describe('API Platform E2E (PostgreSQL 17 + RLS + Triggers + Redis 7 BullMQ)', (
       });
     });
 
-    const deliveredCount = await outboxWorker.processPendingBatch(50);
+    // Drain pending outbox batches until our committed event is delivered (handles
+    // accumulated PENDING rows left in shared vyavora_test by earlier E2E suites).
+    let deliveredCount = 0;
+    let job = await domainEventsQueue.getJob(committedEventId);
+    for (let i = 0; i < 40 && !job; i += 1) {
+      const count = await outboxWorker.processPendingBatch(100);
+      deliveredCount += count;
+      job = await domainEventsQueue.getJob(committedEventId);
+      if (count === 0) break;
+    }
     expect(deliveredCount).toBeGreaterThanOrEqual(1);
-
-    const job = await domainEventsQueue.getJob(committedEventId);
     expect(job).toBeDefined();
     expect(job?.id).toBe(committedEventId);
     expect(job?.data).toMatchObject({

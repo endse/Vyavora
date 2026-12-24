@@ -1,8 +1,21 @@
-import { defineConfig } from 'vite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const srcRoot = path.resolve(__dirname, 'src');
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [tailwindcss(), react()],
+  resolve: {
+    alias: {
+      '@': srcRoot,
+      'next/link': path.resolve(srcRoot, 'lib/next-link-shim.tsx'),
+      'next/navigation': path.resolve(srcRoot, 'lib/next-navigation-shim.tsx'),
+    },
+  },
   server: {
     port: 5173,
     proxy: {

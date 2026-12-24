@@ -1,16 +1,20 @@
 import { Module } from '@nestjs/common';
 import { AccountingModule } from '../accounting/accounting.module';
+import { BusinessModule } from '../business/business.module';
 import { CatalogService } from './catalog.service';
 import { CommerceController } from './commerce.controller';
 import { CounterpartiesService } from './counterparties.service';
+import { DashboardService } from './dashboard.service';
+import { DevSeederController } from './dev-seeder.controller';
 import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
+import { ParityService } from './parity.service';
 import { ProcurementService } from './procurement.service';
 import { SalesService } from './sales.service';
 
 @Module({
-  imports: [AccountingModule],
-  controllers: [CommerceController],
+  imports: [AccountingModule, BusinessModule],
+  controllers: [CommerceController, DevSeederController],
   providers: [
     CounterpartiesService,
     CatalogService,
@@ -18,6 +22,8 @@ import { SalesService } from './sales.service';
     SalesService,
     ProcurementService,
     ExpensesService,
+    DashboardService,
+    ParityService,
   ],
   exports: [
     CounterpartiesService,
@@ -26,6 +32,8 @@ import { SalesService } from './sales.service';
     SalesService,
     ProcurementService,
     ExpensesService,
+    DashboardService,
+    ParityService,
   ],
 })
 export class CommerceModule {}

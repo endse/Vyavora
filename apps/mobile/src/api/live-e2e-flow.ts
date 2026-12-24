@@ -15,6 +15,19 @@ export interface HealthSnapshot {
   redis: string;
 }
 
+export function unwrapApiData<T>(payload: unknown): T {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    'success' in payload &&
+    (payload as { success?: unknown }).success === true &&
+    'data' in payload
+  ) {
+    return (payload as { data: T }).data;
+  }
+  return payload as T;
+}
+
 function makeUuidLike(): string {
   const hex = '0123456789abcdef';
   const seg = (len: number) =>
@@ -38,7 +51,7 @@ export async function fetchApiHealth(
   if (!res.ok) {
     throw new Error(`Health check failed with HTTP ${res.status}`);
   }
-  const body = (await res.json()) as Partial<HealthSnapshot>;
+  const body = unwrapApiData<Partial<HealthSnapshot>>(await res.json());
   return {
     status: String(body.status ?? 'unknown'),
     db: String(body.db ?? 'unknown'),
@@ -54,13 +67,11 @@ export async function runLiveApiSmokeFlow(
   const root = baseUrl.replace(/\/$/, '');
   const nonce = makeUuidLike().slice(0, 8);
 
-  // 1. Health check
   const health = await fetchApiHealth(root, fetchImpl);
   if (health.status !== 'ok') {
     throw new Error(`API unhealthy: ${JSON.stringify(health)}`);
   }
 
-  // 2. Register user (Argon2id + JWT)
   const regRes = await fetchImpl(`${root}/api/v1/auth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -73,19 +84,19 @@ export async function runLiveApiSmokeFlow(
   if (!regRes.ok) {
     throw new Error(`Register failed (${regRes.status}): ${await regRes.text()}`);
   }
-  const regBody = (await regRes.json()) as { accessToken?: string };
+  const regBody = unwrapApiData<{ accessToken?: string }>(await regRes.json());
   if (!regBody.accessToken) {
     throw new Error('Register response missing accessToken');
   }
   const authHeader = { authorization: `Bearer ${regBody.accessToken}` };
 
-  // 3. Create business (auto-seeds Indian Starter CoA + FY Apr-Mar periods + sequences)
   const bizRes = await fetchImpl(`${root}/api/v1/businesses`, {
     method: 'POST',
     headers: { ...authHeader, 'content-type': 'application/json' },
     body: JSON.stringify({
       legalName: `OnePlus Shop ${nonce} Pvt Ltd`,
       displayName: `OnePlus Shop ${nonce}`,
+      baseCurrency: 'INR',
       timezone: 'Asia/Kolkata',
       fiscalYearStartMonth: 4,
     }),
@@ -93,22 +104,21 @@ export async function runLiveApiSmokeFlow(
   if (!bizRes.ok) {
     throw new Error(`Create business failed (${bizRes.status}): ${await bizRes.text()}`);
   }
-  const bizBody = (await bizRes.json()) as { business?: { id?: string } };
+  const bizBody = unwrapApiData<{ business?: { id?: string } }>(await bizRes.json());
   const businessId = bizBody.business?.id;
   if (!businessId) {
     throw new Error('Create business response missing business.id');
   }
 
-  // 4. Fetch starter CoA (expect 21 accounts including 1100 AR, 4100 Revenue, 2150 GRNI, 2200 Advances)
   const coaRes = await fetchImpl(`${root}/api/v1/accounting/accounts`, {
     headers: { ...authHeader, 'x-business-id': businessId },
   });
   if (!coaRes.ok) {
     throw new Error(`Fetch accounts failed (${coaRes.status}): ${await coaRes.text()}`);
   }
-  const coaBody = (await coaRes.json()) as
-    | Array<{ id: string; code: string }>
-    | { accounts?: Array<{ id: string; code: string }> };
+  const coaBody = unwrapApiData<
+    Array<{ id: string; code: string }> | { accounts?: Array<{ id: string; code: string }> }
+  >(await coaRes.json());
   const accounts = Array.isArray(coaBody) ? coaBody : (coaBody.accounts ?? []);
   const arAccount = accounts.find((a) => a.code === '1100');
   const revAccount = accounts.find((a) => a.code === '4100');
@@ -116,7 +126,6 @@ export async function runLiveApiSmokeFlow(
     throw new Error(`Starter CoA missing 1100 or 4100 (found ${accounts.length} accounts)`);
   }
 
-  // 5. Post balanced double-entry journal (₹1,180.00 = 118000 paise) with Idempotency-Key
   const entryDate = todayIsoDate();
   const jrnRes = await fetchImpl(`${root}/api/v1/accounting/journals`, {
     method: 'POST',
@@ -139,28 +148,19 @@ export async function runLiveApiSmokeFlow(
   if (!jrnRes.ok) {
     throw new Error(`Post journal failed (${jrnRes.status}): ${await jrnRes.text()}`);
   }
-  const jrnBody = (await jrnRes.json()) as {
-    entryNumber?: string;
-    totalDebitPaise?: number;
-  };
+  const jrnBody = unwrapApiData<{ entryNumber?: string }>(await jrnRes.json());
   if (!jrnBody.entryNumber) {
     throw new Error('Journal response missing entryNumber');
   }
 
-  // 6. Verify balanced Trial Balance
   const tbRes = await fetchImpl(
     `${root}/api/v1/reports/trial-balance?asOf=${encodeURIComponent(entryDate)}`,
-    {
-      headers: { ...authHeader, 'x-business-id': businessId },
-    },
+    { headers: { ...authHeader, 'x-business-id': businessId } },
   );
   if (!tbRes.ok) {
     throw new Error(`Trial balance failed (${tbRes.status}): ${await tbRes.text()}`);
   }
-  const tbBody = (await tbRes.json()) as {
-    isBalanced?: boolean;
-    totalDebitsPaise?: number;
-  };
+  const tbBody = unwrapApiData<{ isBalanced?: boolean; totalDebitsPaise?: number }>(await tbRes.json());
   if (!tbBody.isBalanced || tbBody.totalDebitsPaise !== 118000) {
     throw new Error(`Trial balance check failed: ${JSON.stringify(tbBody)}`);
   }

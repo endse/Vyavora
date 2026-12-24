@@ -6,7 +6,9 @@ import {
   HttpStatus,
   Inject,
   Param,
+  Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -20,8 +22,10 @@ import {
 } from '../identity/guards';
 import { CatalogService } from './catalog.service';
 import { CounterpartiesService } from './counterparties.service';
+import { DashboardService } from './dashboard.service';
 import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
+import { ParityService } from './parity.service';
 import { ProcurementService } from './procurement.service';
 import { SalesService } from './sales.service';
 
@@ -35,6 +39,8 @@ export class CommerceController {
     @Inject(SalesService) private readonly sales: SalesService,
     @Inject(ProcurementService) private readonly procurement: ProcurementService,
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
+    @Inject(DashboardService) private readonly dashboard: DashboardService,
+    @Inject(ParityService) private readonly parity: ParityService,
   ) {}
 
   private ctx(req: IdentityRequest) {
@@ -280,5 +286,157 @@ export class CommerceController {
   @RequirePermissions('commerce.expenses.read')
   listExpenses(@Req() req: IdentityRequest) {
     return this.expenses.listExpenses(this.ctx(req).businessId);
+  }
+
+  // --- Read Models: Dashboard, Lists & Unified Approvals ---
+  @Get('dashboard')
+  @RequirePermissions('commerce.catalog.read')
+  getDashboard(@Req() req: IdentityRequest) {
+    return this.dashboard.getDashboard(this.ctx(req).businessId);
+  }
+
+  @Get('supplier-bills')
+  @RequirePermissions('commerce.procurement.read')
+  listSupplierBills(@Req() req: IdentityRequest) {
+    return this.dashboard.listSupplierBills(this.ctx(req).businessId);
+  }
+
+  @Get('goods-receipts')
+  @RequirePermissions('commerce.procurement.read')
+  listGoodsReceipts(@Req() req: IdentityRequest) {
+    return this.dashboard.listGoodsReceipts(this.ctx(req).businessId);
+  }
+
+  @Get('stocktakes')
+  @RequirePermissions('commerce.inventory.read')
+  listStocktakes(@Req() req: IdentityRequest) {
+    return this.dashboard.listStocktakes(this.ctx(req).businessId);
+  }
+
+  @Get('approvals')
+  @RequirePermissions('commerce.inventory.read')
+  listApprovals(@Req() req: IdentityRequest) {
+    return this.dashboard.listApprovals(this.ctx(req).businessId);
+  }
+
+  @Post('approvals/:kind/:entityId/resolve')
+  @RequirePermissions('commerce.stocktake.approve')
+  @HttpCode(HttpStatus.OK)
+  resolveApproval(
+    @Req() req: IdentityRequest,
+    @Param('kind') kind: string,
+    @Param('entityId') entityId: string,
+    @Body() body: unknown,
+  ) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.parity.resolveApproval(businessId, kind, entityId, userId, correlationId, body);
+  }
+
+  // --- Detail & Partial Update Parity Endpoints (REST /api-patterns) ---
+  @Get('customers/paginated')
+  @RequirePermissions('commerce.catalog.read')
+  listCustomersPaginated(
+    @Req() req: IdentityRequest,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+    @Query('q') q?: string,
+  ) {
+    return this.parity.listCustomersPaginated(this.ctx(req).businessId, { limit, cursor, q });
+  }
+
+  @Get('customers/:customerId')
+  @RequirePermissions('commerce.catalog.read')
+  getCustomerDetail(@Req() req: IdentityRequest, @Param('customerId') customerId: string) {
+    return this.parity.getCustomerDetail(this.ctx(req).businessId, customerId);
+  }
+
+  @Patch('customers/:customerId')
+  @RequirePermissions('commerce.catalog.write')
+  updateCustomer(
+    @Req() req: IdentityRequest,
+    @Param('customerId') customerId: string,
+    @Body() body: unknown,
+  ) {
+    return this.parity.updateCustomer(this.ctx(req).businessId, customerId, body);
+  }
+
+  @Get('suppliers/:supplierId')
+  @RequirePermissions('commerce.catalog.read')
+  getSupplierDetail(@Req() req: IdentityRequest, @Param('supplierId') supplierId: string) {
+    return this.parity.getSupplierDetail(this.ctx(req).businessId, supplierId);
+  }
+
+  @Patch('suppliers/:supplierId')
+  @RequirePermissions('commerce.catalog.write')
+  updateSupplier(
+    @Req() req: IdentityRequest,
+    @Param('supplierId') supplierId: string,
+    @Body() body: unknown,
+  ) {
+    return this.parity.updateSupplier(this.ctx(req).businessId, supplierId, body);
+  }
+
+  @Get('products/:productId')
+  @RequirePermissions('commerce.catalog.read')
+  getProductDetail(@Req() req: IdentityRequest, @Param('productId') productId: string) {
+    return this.parity.getProductDetail(this.ctx(req).businessId, productId);
+  }
+
+  @Patch('products/:productId')
+  @RequirePermissions('commerce.catalog.write')
+  updateProduct(
+    @Req() req: IdentityRequest,
+    @Param('productId') productId: string,
+    @Body() body: unknown,
+  ) {
+    return this.parity.updateProduct(this.ctx(req).businessId, productId, body);
+  }
+
+  @Get('sales/:saleId')
+  @RequirePermissions('commerce.sales.read')
+  getSaleDetail(@Req() req: IdentityRequest, @Param('saleId') saleId: string) {
+    return this.parity.getSaleDetail(this.ctx(req).businessId, saleId);
+  }
+
+  @Get('supplier-bills/:billId')
+  @RequirePermissions('commerce.procurement.read')
+  getSupplierBillDetail(@Req() req: IdentityRequest, @Param('billId') billId: string) {
+    return this.parity.getSupplierBillDetail(this.ctx(req).businessId, billId);
+  }
+
+  @Patch('supplier-bills/:billId/review-status')
+  @RequirePermissions('commerce.procurement.write')
+  updateSupplierBillReview(
+    @Req() req: IdentityRequest,
+    @Param('billId') billId: string,
+    @Body() body: unknown,
+  ) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.parity.updateSupplierBillReview(businessId, billId, userId, correlationId, body);
+  }
+
+  @Get('expenses/paginated')
+  @RequirePermissions('commerce.expenses.read')
+  listExpensesPaginated(
+    @Req() req: IdentityRequest,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.parity.listExpensesPaginated(this.ctx(req).businessId, { limit, cursor });
+  }
+
+  // --- User Preferences (Theme, Voice Language, Dashboard Arrangement) ---
+  @Get('preferences')
+  @RequirePermissions('commerce.catalog.read')
+  getPreferences(@Req() req: IdentityRequest) {
+    const { businessId, userId } = this.ctx(req);
+    return this.parity.getPreferences(businessId, userId);
+  }
+
+  @Put('preferences')
+  @RequirePermissions('commerce.catalog.read')
+  updatePreferences(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, userId } = this.ctx(req);
+    return this.parity.updatePreferences(businessId, userId, body);
   }
 }

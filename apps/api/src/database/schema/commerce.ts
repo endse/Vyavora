@@ -156,6 +156,7 @@ export const products = pgTable(
     pickingPolicy: text('picking_policy').notNull().default('FIFO'),
     trackBatch: boolean('track_batch').notNull().default(false),
     trackExpiry: boolean('track_expiry').notNull().default(false),
+    reorderLevel: numeric('reorder_level', { precision: 20, scale: 6 }).notNull().default('5.000000'),
     isPublished: boolean('is_published').notNull().default(false),
     status: text('status').notNull().default('ACTIVE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -187,6 +188,7 @@ export const productVariants = pgTable(
     maxDiscountPercent: numeric('max_discount_percent', { precision: 7, scale: 4 })
       .notNull()
       .default('10.0000'),
+    reorderLevel: numeric('reorder_level', { precision: 20, scale: 6 }),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -341,6 +343,7 @@ export const sales = pgTable(
     creditPaise: bigint('credit_paise', { mode: 'bigint' }).notNull().default(0n),
     cogsPaise: bigint('cogs_paise', { mode: 'bigint' }).notNull().default(0n),
     status: text('status').notNull().default('POSTED'),
+    description: text('description'),
     notes: text('notes'),
     journalEntryId: uuid('journal_entry_id').notNull(),
     cogsJournalEntryId: uuid('cogs_journal_entry_id'),
@@ -543,6 +546,7 @@ export const supplierBills = pgTable(
     sgstPaise: bigint('sgst_paise', { mode: 'bigint' }).notNull().default(0n),
     igstPaise: bigint('igst_paise', { mode: 'bigint' }).notNull().default(0n),
     totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
+    reviewStatus: text('review_status').notNull().default('REVIEW'),
     notes: text('notes'),
     journalEntryId: uuid('journal_entry_id').notNull(),
     apDocumentId: uuid('ap_document_id').notNull(),

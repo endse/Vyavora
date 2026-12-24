@@ -63,6 +63,7 @@ export class VyavoraMobileApiClient {
       }
 
       const fallbackEnvelope: ApiErrorEnvelope = parsedEnvelope ?? {
+        success: false,
         error: {
           code: 'CONFLICT',
           message: `HTTP ${response.status} error from Vyavora API`,

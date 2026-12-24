@@ -4,7 +4,14 @@
   "compilerOptions": {
     "noEmit": true,
     "rootDir": "src",
-    "baseUrl": "."
+    "baseUrl": ".",
+    "exactOptionalPropertyTypes": false,
+    "noUncheckedIndexedAccess": false,
+    "paths": {
+      "@/*": ["src/*"],
+      "next/link": ["src/lib/next-link-shim.tsx"],
+      "next/navigation": ["src/lib/next-navigation-shim.tsx"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["node_modules", "dist"]

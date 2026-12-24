@@ -114,17 +114,17 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       })
       .expect(201);
 
-    expect(res.body.user).toBeDefined();
-    expect(res.body.user.email).toBe(userAEmail);
-    expect(res.body.user.passwordHash).toBeUndefined();
-    expect(res.body.user.password_hash).toBeUndefined();
-    expect(res.body.passwordHash).toBeUndefined();
-    expect(typeof res.body.sessionId).toBe('string');
-    expect(typeof res.body.accessToken).toBe('string');
-    expect(typeof res.body.refreshToken).toBe('string');
-    expect(res.body.expiresInSeconds).toBeGreaterThan(0);
+    expect(res.body.data.user).toBeDefined();
+    expect(res.body.data.user.email).toBe(userAEmail);
+    expect(res.body.data.user.passwordHash).toBeUndefined();
+    expect(res.body.data.user.password_hash).toBeUndefined();
+    expect(res.body.data.passwordHash).toBeUndefined();
+    expect(typeof res.body.data.sessionId).toBe('string');
+    expect(typeof res.body.data.accessToken).toBe('string');
+    expect(typeof res.body.data.refreshToken).toBe('string');
+    expect(res.body.data.expiresInSeconds).toBeGreaterThan(0);
 
-    userA = res.body as AuthPayload;
+    userA = res.body.data as AuthPayload;
 
     // Verify stored hash is Argon2id in PostgreSQL
     const dbUser = await db.withSystemTx(async (tx) => {
@@ -155,7 +155,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         fullName: 'Bhavna Shah',
       })
       .expect(201);
-    userB = resB.body as AuthPayload;
+    userB = resB.body.data as AuthPayload;
 
     const resC = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
@@ -165,7 +165,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         fullName: 'Chetan Verma',
       })
       .expect(201);
-    userC = resC.body as AuthPayload;
+    userC = resC.body.data as AuthPayload;
   });
 
   it('POST /api/v1/auth/login rejects bad password with 401 UNAUTHORIZED and succeeds with valid password', async () => {
@@ -185,10 +185,10 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         password,
       })
       .expect(200);
-    expect(ok.body.user.id).toBe(userA.user.id);
-    expect(ok.body.user.passwordHash).toBeUndefined();
-    expect(typeof ok.body.accessToken).toBe('string');
-    expect(typeof ok.body.refreshToken).toBe('string');
+    expect(ok.body.data.user.id).toBe(userA.user.id);
+    expect(ok.body.data.user.passwordHash).toBeUndefined();
+    expect(typeof ok.body.data.accessToken).toBe('string');
+    expect(typeof ok.body.data.refreshToken).toBe('string');
   });
 
   it('POST /api/v1/auth/refresh rotates token; reusing rotated token revokes entire session family', async () => {
@@ -197,14 +197,14 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .send({ email: userAEmail, password })
       .expect(200);
 
-    const token1 = loginRes.body.refreshToken as string;
+    const token1 = loginRes.body.data.refreshToken as string;
 
     // First rotation: token1 -> token2
     const rot1 = await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .send({ refreshToken: token1 })
       .expect(200);
-    const token2 = rot1.body.refreshToken as string;
+    const token2 = rot1.body.data.refreshToken as string;
     expect(token2).not.toBe(token1);
 
     // Second rotation: token2 -> token3
@@ -212,7 +212,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .post('/api/v1/auth/refresh')
       .send({ refreshToken: token2 })
       .expect(200);
-    const token3 = rot2.body.refreshToken as string;
+    const token3 = rot2.body.data.refreshToken as string;
     expect(token3).not.toBe(token2);
 
     // Reuse already-rotated token1 -> 401 UNAUTHORIZED AND revokes entire family
@@ -232,7 +232,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
     // Access token from revoked session family must also be rejected
     await request(app.getHttpServer())
       .get('/api/v1/auth/sessions')
-      .set('Authorization', `Bearer ${rot2.body.accessToken as string}`)
+      .set('Authorization', `Bearer ${rot2.body.data.accessToken as string}`)
       .expect(401);
   });
 
@@ -251,30 +251,30 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
 
-    const ids = (listRes.body.sessions as Array<{ id: string }>).map((s) => s.id);
-    expect(ids).toContain(login1.body.sessionId);
-    expect(ids).toContain(login2.body.sessionId);
+    const ids = (listRes.body.data.sessions as Array<{ id: string }>).map((s) => s.id);
+    expect(ids).toContain(login1.body.data.sessionId);
+    expect(ids).toContain(login2.body.data.sessionId);
 
     // Revoke login1 session
     await request(app.getHttpServer())
-      .delete(`/api/v1/auth/sessions/${login1.body.sessionId as string}`)
+      .delete(`/api/v1/auth/sessions/${login1.body.data.sessionId as string}`)
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: login1.body.refreshToken })
+      .send({ refreshToken: login1.body.data.refreshToken })
       .expect(401);
 
     // Logout login2 session
     await request(app.getHttpServer())
       .post('/api/v1/auth/logout')
-      .set('Authorization', `Bearer ${login2.body.accessToken as string}`)
+      .set('Authorization', `Bearer ${login2.body.data.accessToken as string}`)
       .expect(200);
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: login2.body.refreshToken })
+      .send({ refreshToken: login2.body.data.refreshToken })
       .expect(401);
   });
 
@@ -284,15 +284,15 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(201);
 
-    expect(typeof setupRes.body.factorId).toBe('string');
-    expect(typeof setupRes.body.otpauthUri).toBe('string');
-    expect(typeof setupRes.body.secret).toBe('string');
-    totpSecretBase32 = setupRes.body.secret as string;
+    expect(typeof setupRes.body.data.factorId).toBe('string');
+    expect(typeof setupRes.body.data.otpauthUri).toBe('string');
+    expect(typeof setupRes.body.data.secret).toBe('string');
+    totpSecretBase32 = setupRes.body.data.secret as string;
 
     // Secret must be encrypted at rest (never stored plaintext!)
     const factorRow = await db.withSystemTx(async (tx) => {
       const r = await tx.execute<{ secret_encrypted: string; verified_at: Date | null }>(sql`
-        SELECT secret_encrypted, verified_at FROM mfa_factors WHERE id = ${setupRes.body.factorId}
+        SELECT secret_encrypted, verified_at FROM mfa_factors WHERE id = ${setupRes.body.data.factorId}
       `);
       return r.rows[0];
     });
@@ -320,7 +320,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .send({ code: validCode })
       .expect(200);
-    expect(verifyRes.body.verified).toBe(true);
+    expect(verifyRes.body.data.verified).toBe(true);
 
     // Step-up rejects bad TOTP code
     await request(app.getHttpServer())
@@ -344,12 +344,12 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       })
       .expect(200);
 
-    expect(typeof stepUpRes.body.stepUpToken).toBe('string');
-    expect(stepUpRes.body.actionScope).toBe('accounting.periods.reopen');
-    expect(stepUpRes.body.expiresInSeconds).toBe(300);
+    expect(typeof stepUpRes.body.data.stepUpToken).toBe('string');
+    expect(stepUpRes.body.data.actionScope).toBe('accounting.periods.reopen');
+    expect(stepUpRes.body.data.expiresInSeconds).toBe(300);
 
     const decoded = jwt.verify(
-      stepUpRes.body.stepUpToken as string,
+      stepUpRes.body.data.stepUpToken as string,
       TEST_STEP_UP_SECRET,
     ) as jwt.JwtPayload;
     expect(decoded.sub).toBe(userA.user.id);
@@ -391,18 +391,18 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
 
     expect(() =>
       stepUpGuard.canActivate(
-        makeCtx(stepUpRes.body.stepUpToken as string, userA.user.id, 'other.action').ctx,
+        makeCtx(stepUpRes.body.data.stepUpToken as string, userA.user.id, 'other.action').ctx,
       ),
     ).toThrow(/scope|match/i);
 
     expect(() =>
       stepUpGuard.canActivate(
-        makeCtx(stepUpRes.body.stepUpToken as string, userB.user.id, 'accounting.periods.reopen').ctx,
+        makeCtx(stepUpRes.body.data.stepUpToken as string, userB.user.id, 'accounting.periods.reopen').ctx,
       ),
     ).toThrow(/user|match/i);
 
     const validCase = makeCtx(
-      stepUpRes.body.stepUpToken as string,
+      stepUpRes.body.data.stepUpToken as string,
       userA.user.id,
       'accounting.periods.reopen',
     );
@@ -424,9 +424,9 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       })
       .expect(201);
 
-    businessAId = createA.body.business.id as string;
-    expect(createA.body.business.baseCurrency).toBe('INR');
-    expect(createA.body.membership.status).toBe('ACTIVE');
+    businessAId = createA.body.data.business.id as string;
+    expect(createA.body.data.business.baseCurrency).toBe('INR');
+    expect(createA.body.data.membership.status).toBe('ACTIVE');
 
     // Create a second business for User A (to test separate consolidated summary slots)
     const createA2 = await request(app.getHttpServer())
@@ -437,7 +437,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         displayName: 'Vyavora Hardware',
       })
       .expect(201);
-    businessA2Id = createA2.body.business.id as string;
+    businessA2Id = createA2.body.data.business.id as string;
 
     // Create Business B for User B
     const createB = await request(app.getHttpServer())
@@ -448,14 +448,14 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         displayName: 'Beta Distributors',
       })
       .expect(201);
-    businessBId = createB.body.business.id as string;
+    businessBId = createB.body.data.business.id as string;
 
     // Verify predefined roles exist in Business A
     const rolesRes = await request(app.getHttpServer())
       .get(`/api/v1/businesses/${businessAId}/roles`)
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
-    const roleNames = (rolesRes.body.roles as Array<{ name: string }>).map((r) => r.name);
+    const roleNames = (rolesRes.body.data.roles as Array<{ name: string }>).map((r) => r.name);
     expect(roleNames).toEqual(
       expect.arrayContaining(['OWNER', 'MANAGER', 'ACCOUNTANT', 'CASHIER', 'VIEWER']),
     );
@@ -478,7 +478,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
 
-    const idsA = (listA.body.businesses as Array<{ id: string }>).map((b) => b.id);
+    const idsA = (listA.body.data.businesses as Array<{ id: string }>).map((b) => b.id);
     expect(idsA).toContain(businessAId);
     expect(idsA).toContain(businessA2Id);
     expect(idsA).not.toContain(businessBId);
@@ -512,7 +512,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('X-Business-Id', businessAId)
       .send({ displayName: 'Vyavora Kirana Main' })
       .expect(200);
-    expect(patchOk.body.business.displayName).toBe('Vyavora Kirana Main');
+    expect(patchOk.body.data.business.displayName).toBe('Vyavora Kirana Main');
   });
 
   it('supports custom roles, member invite, role update, and immediate revocation', async () => {
@@ -526,9 +526,9 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         permissions: ['business.read', 'accounting.accounts.read', 'accounting.reports.read'],
       })
       .expect(201);
-    customRoleId = roleRes.body.role.id as string;
-    expect(roleRes.body.role.isSystem).toBe(false);
-    expect(roleRes.body.role.permissions).toEqual(
+    customRoleId = roleRes.body.data.role.id as string;
+    expect(roleRes.body.data.role.isSystem).toBe(false);
+    expect(roleRes.body.data.role.permissions).toEqual(
       expect.arrayContaining(['business.read', 'accounting.reports.read']),
     );
 
@@ -541,14 +541,14 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         roleId: customRoleId,
       })
       .expect(201);
-    memberCMembershipId = inviteRes.body.membership.id as string;
+    memberCMembershipId = inviteRes.body.data.membership.id as string;
 
     // List members
     const membersRes = await request(app.getHttpServer())
       .get(`/api/v1/businesses/${businessAId}/members`)
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
-    const memberEmails = (membersRes.body.members as Array<{ email: string }>).map((m) => m.email);
+    const memberEmails = (membersRes.body.data.members as Array<{ email: string }>).map((m) => m.email);
     expect(memberEmails).toEqual(expect.arrayContaining([userAEmail, userCEmail]));
 
     // User C can read Business A, but CANNOT update Business A (lacks business.manage)
@@ -568,7 +568,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .get(`/api/v1/businesses/${businessAId}/roles`)
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
-    const viewerRole = (rolesRes.body.roles as Array<{ id: string; name: string }>).find(
+    const viewerRole = (rolesRes.body.data.roles as Array<{ id: string; name: string }>).find(
       (r) => r.name === 'VIEWER',
     );
     expect(viewerRole).toBeDefined();
@@ -598,7 +598,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .get('/api/v1/businesses')
       .set('Authorization', `Bearer ${userC.accessToken}`)
       .expect(200);
-    expect((listC.body.businesses as Array<{ id: string }>).map((b) => b.id)).not.toContain(
+    expect((listC.body.data.businesses as Array<{ id: string }>).map((b) => b.id)).not.toContain(
       businessAId,
     );
   });
@@ -612,8 +612,8 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         value: { allowDays: 7, requireStepUpBeyondDays: 30 },
       })
       .expect(200);
-    expect(v1.body.policy.version).toBe(1);
-    expect(v1.body.policy.isActive).toBe(true);
+    expect(v1.body.data.policy.version).toBe(1);
+    expect(v1.body.data.policy.isActive).toBe(true);
 
     const v2 = await request(app.getHttpServer())
       .put(`/api/v1/businesses/${businessAId}/policies`)
@@ -623,15 +623,15 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
         value: { allowDays: 3, requireStepUpBeyondDays: 14 },
       })
       .expect(200);
-    expect(v2.body.policy.version).toBe(2);
-    expect(v2.body.policy.isActive).toBe(true);
+    expect(v2.body.data.policy.version).toBe(2);
+    expect(v2.body.data.policy.isActive).toBe(true);
 
     // Default GET returns only active version
     const activeRes = await request(app.getHttpServer())
       .get(`/api/v1/businesses/${businessAId}/policies`)
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
-    const activePolicies = activeRes.body.policies as Array<{
+    const activePolicies = activeRes.body.data.policies as Array<{
       policyKey: string;
       version: number;
       isActive: boolean;
@@ -647,7 +647,7 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
     const history = (
-      historyRes.body.policies as Array<{ policyKey: string; version: number; isActive: boolean }>
+      historyRes.body.data.policies as Array<{ policyKey: string; version: number; isActive: boolean }>
     ).filter((p) => p.policyKey === 'accounting.backdating');
     expect(history).toHaveLength(2);
     const row1 = history.find((p) => p.version === 1);
@@ -662,10 +662,10 @@ describe('Identity, MFA Step-Up, Multi-Tenancy, RBAC & Policies E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(200);
 
-    expect(okRes.body.consolidatedMode).toBe('SEPARATE_PER_BUSINESS');
-    expect(okRes.body.currency).toBe('INR');
-    expect(okRes.body.businesses).toHaveLength(2);
-    const summaryIds = (okRes.body.businesses as Array<{ businessId: string }>).map(
+    expect(okRes.body.data.consolidatedMode).toBe('SEPARATE_PER_BUSINESS');
+    expect(okRes.body.data.currency).toBe('INR');
+    expect(okRes.body.data.businesses).toHaveLength(2);
+    const summaryIds = (okRes.body.data.businesses as Array<{ businessId: string }>).map(
       (b) => b.businessId,
     );
     expect(summaryIds).toEqual(expect.arrayContaining([businessAId, businessA2Id]));

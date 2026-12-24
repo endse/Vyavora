@@ -140,6 +140,7 @@ describe('contracts end-to-end round-trip pipeline', () => {
     expect(Phase1DomainEventSchema.safeParse(floatEvent).success).toBe(false);
 
     const errorWire = roundTripJson({
+      success: false,
       error: {
         code: 'UNBALANCED_JOURNAL',
         message: 'Journal rejected because debits do not equal credits.',
