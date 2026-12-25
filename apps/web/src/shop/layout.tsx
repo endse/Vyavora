@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, LayoutGrid, Menu, Package, Plus, ReceiptText, Settings, ShoppingCart, Sparkles, Truck, Users, Warehouse, X } from 'lucide-react';
+import { BarChart3, CalendarCheck, Home, Landmark, LayoutGrid, Menu, Package, Plus, ReceiptText, Settings, ShoppingCart, Sparkles, Truck, Users, WalletCards, Warehouse, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -14,6 +14,10 @@ const PLACES = [
   { href: '/suppliers', label: 'Suppliers', icon: Truck },
   { href: '/products', label: 'Products', icon: Package },
   { href: '/stock', label: 'Stock', icon: Warehouse },
+  { href: '/expenses', label: 'Expenses', icon: WalletCards },
+  { href: '/money', label: 'Cash and bank', icon: Landmark },
+  { href: '/day-end', label: 'Day end', icon: CalendarCheck },
+  { href: '/reports', label: 'Reports', icon: BarChart3 },
   { href: '/workspace', label: 'Assistant', icon: Sparkles },
   { href: '/more', label: 'More', icon: LayoutGrid },
   { href: '/settings', label: 'Settings', icon: Settings },

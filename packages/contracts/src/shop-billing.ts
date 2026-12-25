@@ -135,11 +135,12 @@ export function searchItems(items: readonly ShopItem[], query: string, limit = 5
 
 // --- The bill being made ---
 
-export const PAY_MODES = ['CASH', 'UPI', 'CARD', 'CREDIT', 'SPLIT'] as const;
+/** The shop has no card machine. Old bills paid by card still show it. */
+export const PAY_MODES = ['CASH', 'UPI', 'CREDIT', 'SPLIT'] as const;
 export type PayMode = (typeof PAY_MODES)[number];
-export const SPLIT_MODES = ['CASH', 'UPI', 'CARD', 'CREDIT'] as const;
+export const SPLIT_MODES = ['CASH', 'UPI', 'CREDIT'] as const;
 export type SplitMode = (typeof SPLIT_MODES)[number];
-export const PAY_LABELS: Record<PayMode | 'BANK', string> = {
+export const PAY_LABELS: Record<PayMode | 'CARD' | 'BANK', string> = {
   CASH: 'Cash', UPI: 'UPI', CARD: 'Card', CREDIT: 'Credit', SPLIT: 'Split', BANK: 'Bank',
 };
 
@@ -180,7 +181,7 @@ export function newBill(key: string): BillDraft {
     customer: null,
     lines: [],
     payMode: 'CASH',
-    split: { CASH: '', UPI: '', CARD: '', CREDIT: '' },
+    split: { CASH: '', UPI: '', CREDIT: '' },
     creditReason: '',
   };
 }

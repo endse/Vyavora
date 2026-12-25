@@ -1,5 +1,28 @@
 /** The owner's reports: what the server sends, and how both apps and the Excel file word them. */
 
+// --- The days a report covers ---
+
+export const PERIODS = ['TODAY', 'MONTH', 'LAST_MONTH', 'YEAR', 'OTHER'] as const;
+export type Period = (typeof PERIODS)[number];
+export const PERIOD_LABELS: Record<Period, string> = {
+  TODAY: 'Today', MONTH: 'This month', LAST_MONTH: 'Last month', YEAR: 'Since April', OTHER: 'Other dates',
+};
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
+/** The accounting year starts on 1 April. */
+export function periodDates(period: Exclude<Period, 'OTHER'>, today: string): DateRange {
+  const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  if (period === 'TODAY') return { from: today, to: today };
+  if (period === 'MONTH') return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (period === 'YEAR') return { from: `${month < 4 ? year - 1 : year}-04-01`, to: today };
+  // Day 0 of a month is the last day of the one before.
+  const to = new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10);
+  return { from: `${to.slice(0, 7)}-01`, to };
+}
+
 // --- Dues ---
 
 export const DUE_AGES = ['0-30', '31-60', '61-90', '90+'] as const;

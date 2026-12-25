@@ -12,15 +12,19 @@ import { VyavoraProvider, useVyavora } from './components/vyavora-provider';
 import { showDemo } from './lib/demo';
 import { usePathname } from './lib/next-navigation-shim';
 import { BillPage, BillsPage } from './shop/bills';
+import { DayEndPage } from './shop/day-end';
 import { HomePage } from './shop/home';
 import { ImportProductsPage } from './shop/import-products';
 import { ShopLayout } from './shop/layout';
+import { ExpensesPage, MoneyPage, MoveMoneyPage, NewExpensePage } from './shop/money';
 import { NewBillPage } from './shop/new-bill';
+import { OpeningPage } from './shop/opening';
 import { PartiesPage, PartyPage } from './shop/parties';
 import { NewPurchasePage, type PurchaseSource } from './shop/new-purchase';
 import { PaymentPage } from './shop/payments';
 import { NewProductPage, ProductsPage } from './shop/products';
 import { OrderPage, PurchasePage, PurchasesPage } from './shop/purchases';
+import { ReportsPage } from './shop/reports';
 import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
 import { MorePage, SettingsPage } from './shop/settings';
 import { CountPage, CountsPage, StockPage } from './shop/stock';
@@ -92,6 +96,16 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return id !== 'count' ? <StockPage /> : sub ? <CountPage key={sub} id={sub} /> : <CountsPage />;
     case 'products':
       return id === 'import' ? <ImportProductsPage /> : id === 'new' ? <NewProductPage /> : <ProductsPage />;
+    case 'expenses':
+      return id === 'new' ? <NewExpensePage /> : <ExpensesPage />;
+    case 'money':
+      return id === 'move' ? <MoveMoneyPage /> : <MoneyPage />;
+    case 'opening':
+      return <OpeningPage />;
+    case 'day-end':
+      return <DayEndPage key={pathname} date={id && /^\d{4}-\d{2}-\d{2}$/.test(id) ? id : undefined} />;
+    case 'reports':
+      return <ReportsPage key={pathname} report={id} />;
     case 'more':
       return <MorePage />;
     case 'settings':

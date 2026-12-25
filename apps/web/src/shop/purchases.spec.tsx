@@ -1,14 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { App } from '../App';
-import { saveWebSession } from '../lib/api-client';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { button, fakeServer, open, pickSupplier, ready, type } from './testing';
 
-const session = { accessToken: 't', refreshToken: 'r', userEmail: 'o@example.test', userName: 'Owner', businessId: 'b1', businessName: 'Test Hardware' };
-interface Call { method: string; path: string; body: any; key?: string }
-let calls: Call[];
-let replies: Record<string, (body: any) => unknown>;
-
-const ok = (data: unknown) => new Response(JSON.stringify({ success: true, data, meta: {} }));
 const product = (n: number, name: string, purchasePricePaise: number) => ({
   id: `p${n}`, name, hsnSac: '7318', taxRatePercent: '18.0000', unitCode: 'PCS', reviewNote: null, status: 'ACTIVE',
   variants: [{ id: `v${n}`, sku: `P-${n}`, barcode: null, name: 'Standard', sellingPricePaise: 9650, purchasePricePaise, priceIncludesTax: true, isActive: true, onHandQty: '5.000000' }],
@@ -37,52 +30,17 @@ function quote(body: any) {
   return { subtotalPaise: lines.reduce((t: number, l: any) => t + l.taxablePaise, 0), taxPaise: lines.reduce((t: number, l: any) => t + l.taxPaise, 0), itemsTotalPaise: items, roundOffPaise: small ? gap : 0, totalPaise: items + (small ? gap : 0), differencePaise: small ? 0 : gap, lines };
 }
 
-beforeEach(() => {
-  calls = [];
-  replies = {
-    'GET /health': () => ({ status: 'ok' }),
-    'GET /commerce/suppliers': () => ({ suppliers }),
-    'GET /commerce/customers': () => ({ customers: [{ id: 'c1', displayName: 'Ramesh', phone: '9876543210', gstin: null, address: null, outstandingPaise: 45000 }] }),
-    'GET /commerce/products': () => ({ products: [product(1, 'Hammer', 10000), product(2, 'Nail box', 0)] }),
-    'POST /commerce/purchases/quote': quote,
-    'POST /commerce/purchases': () => ({ id: 'pb1' }),
-    'GET /commerce/purchases/pb1': () => bill,
-    'GET /commerce/purchases': () => ({ bills: [], waitingForBill: [], orders: [] }),
-  };
-  const kept = new Map<string, string>();
-  Object.defineProperty(window, 'localStorage', {
-    configurable: true,
-    value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) },
-  });
-  window.scrollTo = () => {};
-  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
-    const path = url.replace('/api/v1', '');
-    const method = init.method ?? 'GET';
-    const body = init.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ method, path, body, key: (init.headers as Record<string, string>)['idempotency-key'] });
-    const reply = replies[`${method} ${path}`];
-    if (reply) return ok(await reply(body));
-    return new Response(JSON.stringify({ success: false, error: { code: 'NOT_FOUND', message: `no stub for ${method} ${path}`, correlationId: 'c', retryable: false } }), { status: 404 });
-  });
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+const server = fakeServer(() => ({
+  'GET /commerce/suppliers': () => ({ suppliers }),
+  'GET /commerce/customers': () => ({ customers: [{ id: 'c1', displayName: 'Ramesh', phone: '9876543210', gstin: null, address: null, outstandingPaise: 45000 }] }),
+  'GET /commerce/products': () => ({ products: [product(1, 'Hammer', 10000), product(2, 'Nail box', 0)] }),
+  'POST /commerce/purchases/quote': quote,
+  'POST /commerce/purchases': () => ({ id: 'pb1' }),
+  'GET /commerce/purchases/pb1': () => bill,
+  'GET /commerce/purchases': () => ({ bills: [], waitingForBill: [], orders: [] }),
+}));
+const { sent } = server;
 
-function open(path: string) {
-  window.history.replaceState(null, '', path);
-  saveWebSession(session);
-  return render(<App />);
-}
-const sent = (path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
-const button = (name: RegExp | string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-const type = (label: RegExp | string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const ready = (name: string) => waitFor(() => expect(button(name).disabled).toBe(false));
-async function pickSupplier(name: string) {
-  fireEvent.change(await screen.findByLabelText('Search supplier by name or phone'), { target: { value: name } });
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }));
-}
 async function addItem(name: string) {
   const search = await screen.findByLabelText('Search item to add');
   await waitFor(() => {
@@ -127,7 +85,7 @@ it('claims no GST from a supplier without a GST number', async () => {
 });
 
 it('keeps a purchase when the reply is lost, and saves it once', async () => {
-  replies['POST /commerce/purchases'] = () => Promise.reject(new TypeError('Failed to fetch'));
+  server.replies['POST /commerce/purchases'] = () => Promise.reject(new TypeError('Failed to fetch'));
   const page = open('/purchases/new');
   await pickSupplier('Pipe Agency');
   await addItem('hammer');
@@ -136,7 +94,7 @@ it('keeps a purchase when the reply is lost, and saves it once', async () => {
   fireEvent.click(button('Save purchase'));
   expect((await screen.findByRole('alert')).textContent).toMatch(/will not be saved twice/);
   page.unmount();
-  replies['POST /commerce/purchases'] = () => ({ id: 'pb1' });
+  server.replies['POST /commerce/purchases'] = () => ({ id: 'pb1' });
   open('/purchases/new');
   await ready('Save purchase');
   fireEvent.click(button('Save purchase'));
@@ -147,7 +105,7 @@ it('keeps a purchase when the reply is lost, and saves it once', async () => {
 });
 
 it('starts the bill for goods that came earlier from what arrived', async () => {
-  replies['GET /commerce/purchases/receipts/g1'] = () => ({ id: 'g1', supplierId: 's1', lines: [{ variantId: 'v1', quantity: '3.000000', pricePaise: 9000 }] });
+  server.replies['GET /commerce/purchases/receipts/g1'] = () => ({ id: 'g1', supplierId: 's1', lines: [{ variantId: 'v1', quantity: '3.000000', pricePaise: 9000 }] });
   open('/purchases/new/grn/g1');
   const quantity = (await screen.findByLabelText('Quantity of Hammer')) as HTMLInputElement;
   expect([quantity.value, quantity.disabled]).toEqual(['3', true]);
@@ -161,11 +119,11 @@ it('starts the bill for goods that came earlier from what arrived', async () => 
 });
 
 it('takes only what is still to come from an order', async () => {
-  replies['GET /commerce/purchase-orders/o1'] = () => ({ supplierId: 's1', lines: [
+  server.replies['GET /commerce/purchase-orders/o1'] = () => ({ supplierId: 's1', lines: [
     { id: 'ol1', variantId: 'v1', orderedBaseQty: '10.000000', receivedBaseQty: '4.000000', unitCostPaise: 9000 },
     { id: 'ol2', variantId: 'v2', orderedBaseQty: '2.000000', receivedBaseQty: '2.000000', unitCostPaise: 500 },
   ] });
-  replies['POST /commerce/purchases/receive'] = () => ({ id: 'g2' });
+  server.replies['POST /commerce/purchases/receive'] = () => ({ id: 'g2' });
   open('/purchases/new/po-goods/o1');
   expect(((await screen.findByLabelText('Quantity of Hammer')) as HTMLInputElement).value).toBe('6');
   expect(screen.queryByLabelText('Quantity of Nail box')).toBeNull();
@@ -176,8 +134,8 @@ it('takes only what is still to come from an order', async () => {
 });
 
 it('sends items back and shows the credit first', async () => {
-  replies['POST /commerce/purchases/pb1/returns/preview'] = () => ({ totalPaise: 11800, taxPaise: 1800, billDuePaise: 11800 });
-  replies['POST /commerce/purchases/pb1/returns'] = () => ({ debitNoteNumber: 'DN-1', totalPaise: 11800 });
+  server.replies['POST /commerce/purchases/pb1/returns/preview'] = () => ({ totalPaise: 11800, taxPaise: 1800, billDuePaise: 11800 });
+  server.replies['POST /commerce/purchases/pb1/returns'] = () => ({ debitNoteNumber: 'DN-1', totalPaise: 11800 });
   open('/purchases/pb1/return');
   type(await screen.findByLabelText('Quantity of Hammer going back').then(() => 'Quantity of Hammer going back'), '3');
   type('Reason', 'Broken');
@@ -191,8 +149,8 @@ it('sends items back and shows the credit first', async () => {
 });
 
 it('takes items back from a customer and tells how much to give', async () => {
-  replies['GET /commerce/sales/s9'] = () => ({ id: 's9', invoiceNumber: 'INV-9', buyerName: null, customerId: null, saleDate: '2026-12-25', lines: [{ id: 'sl1', description: 'Hammer', unitCode: 'PCS', quantity: '2.000000', returnedBaseQty: '1.000000' }], tenders: [], returns: [] });
-  replies['POST /commerce/sales/s9/returns/preview'] = () => ({ creditNoteNumber: 'CN-1', totalPaise: 9650, arAppliedPaise: 0, refundPaise: 9650 });
+  server.replies['GET /commerce/sales/s9'] = () => ({ id: 's9', invoiceNumber: 'INV-9', buyerName: null, customerId: null, saleDate: '2026-12-25', lines: [{ id: 'sl1', description: 'Hammer', unitCode: 'PCS', quantity: '2.000000', returnedBaseQty: '1.000000' }], tenders: [], returns: [] });
+  server.replies['POST /commerce/sales/s9/returns/preview'] = () => ({ creditNoteNumber: 'CN-1', totalPaise: 9650, arAppliedPaise: 0, refundPaise: 9650 });
   open('/bills/s9/return');
   fireEvent.click(await screen.findByRole('button', { name: 'All' }));
   expect(screen.queryByRole('button', { name: 'Keep as advance' })).toBeNull();
@@ -208,7 +166,7 @@ it('takes items back from a customer and tells how much to give', async () => {
 });
 
 it('receives a payment and warns when it is more than they owe', async () => {
-  replies['POST /commerce/payments/received'] = () => ({ number: 'RCT-1', outstandingPaise: 0 });
+  server.replies['POST /commerce/payments/received'] = () => ({ number: 'RCT-1', outstandingPaise: 0 });
   open('/payments/receive/c1');
   await screen.findByText(/Owes you ₹450.00/);
   fireEvent.click(button('Save payment'));
@@ -228,14 +186,14 @@ it('counts stock, asks why something is missing and only then updates', async ()
     { variantId: 'v1', countedQty: null as string | null, systemQty: '5.000000', varianceQty: null as string | null, varianceValuePaise: null as number | null },
     { variantId: 'v2', countedQty: null as string | null, systemQty: '5.000000', varianceQty: null as string | null, varianceValuePaise: null as number | null },
   ];
-  replies['GET /commerce/stocktakes/k1'] = () => ({ id: 'k1', stocktakeNumber: 'ST-1', stocktakeDate: '2026-12-25', status: 'DRAFT', lines });
-  replies['POST /commerce/stocktakes/k1/count'] = ({ lines: [{ variantId, countedQty }] }) => {
+  server.replies['GET /commerce/stocktakes/k1'] = () => ({ id: 'k1', stocktakeNumber: 'ST-1', stocktakeDate: '2026-12-25', status: 'DRAFT', lines });
+  server.replies['POST /commerce/stocktakes/k1/count'] = ({ lines: [{ variantId, countedQty }] }) => {
     const gap = Number(countedQty) - 5;
     Object.assign(lines.find((l) => l.variantId === variantId)!, { countedQty, varianceQty: gap.toFixed(6), varianceValuePaise: gap * 10000 });
     return {};
   };
-  replies['POST /commerce/stocktakes/k1/approve'] = () => ({});
-  replies['GET /commerce/inventory/valuation'] = () => ({ totalValuePaise: 30000, positions: [] });
+  server.replies['POST /commerce/stocktakes/k1/approve'] = () => ({});
+  server.replies['GET /commerce/inventory/valuation'] = () => ({ totalValuePaise: 30000, positions: [] });
   open('/stock/count/k1');
   const hammer = await screen.findByLabelText('Counted Hammer');
   hammer.focus();

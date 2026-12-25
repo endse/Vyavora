@@ -343,9 +343,9 @@ export function readReturn(lines: readonly ReturnableLine[], draft: ReturnDraft,
   return { ok: true, reason: reason.trim(), lines: chosen };
 }
 
-export const REFUND_MODES = ['CASH', 'UPI', 'CARD', 'BANK', 'STORE_CREDIT'] as const;
+export const REFUND_MODES = ['CASH', 'UPI', 'BANK', 'STORE_CREDIT'] as const;
 export type RefundMode = (typeof REFUND_MODES)[number];
-export const REFUND_LABELS: Record<RefundMode, string> = {
+export const REFUND_LABELS: Record<RefundMode | 'CARD', string> = {
   CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK: 'Bank', STORE_CREDIT: 'Keep as advance',
 };
 

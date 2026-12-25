@@ -104,7 +104,7 @@ export function Pills<T extends string>({ label, options, value, onChange, class
           aria-pressed={value === key}
           onClick={() => onChange(key)}
           className={cn(
-            'focus-ring h-12 min-w-20 flex-1 rounded-xl border px-3 text-[16px] font-semibold',
+            'focus-ring h-12 min-w-max grow basis-20 rounded-xl border px-3 text-[16px] font-semibold',
             value === key ? 'border-lime bg-lime/12 text-lime' : 'border-line hover:bg-surface2',
           )}
         >

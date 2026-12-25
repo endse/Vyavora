@@ -159,7 +159,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
         <div className="grid gap-4 xl:sticky xl:top-6">
           <CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} />
           <Card title="Payment">
-            <div role="group" aria-label="How the customer pays" className="grid grid-cols-3 gap-2">
+            <div role="group" aria-label="How the customer pays" className="grid grid-cols-2 gap-2">
               {PAY_MODES.map((mode) => (
                 <button
                   key={mode}
