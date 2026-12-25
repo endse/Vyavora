@@ -205,7 +205,8 @@ export class DashboardService {
           (SELECT COUNT(*)::int FROM business_suppliers WHERE business_id = ${businessId}) AS supplier_count,
           (SELECT COUNT(*)::int FROM products WHERE business_id = ${businessId}) AS product_count,
           (SELECT COUNT(*)::int FROM inventory_shortages WHERE business_id = ${businessId} AND status = 'OPEN') AS open_shortage_count,
-          (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count
+          (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count,
+          (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count
       `);
       const k = (kpiRes.rows[0] ?? {}) as Record<string, string | number>;
 
@@ -275,6 +276,8 @@ export class DashboardService {
           productCount: Number(k.product_count ?? 0),
           openShortageCount: Number(k.open_shortage_count ?? 0),
           pendingStocktakeCount: Number(k.pending_stocktake_count ?? 0),
+          /** Photographed paper bills still to be typed in. */
+          photoBillsToCompleteCount: only(seeSales, Number(k.photo_bill_count ?? 0)),
         },
         /** Bills dated today as customers paid them: GST included, before any returns. */
         today: only(seeSales, {

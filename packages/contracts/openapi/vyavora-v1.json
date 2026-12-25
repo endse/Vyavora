@@ -1710,6 +1710,147 @@
         ]
       }
     },
+    "/api/v1/commerce/photo-bills": {
+      "post": {
+        "operationId": "CommerceController_createPhotoBill",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listPhotoBills",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills/{photoBillId}": {
+      "get": {
+        "operationId": "CommerceController_getPhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "patch": {
+        "operationId": "CommerceController_updatePhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills/{photoBillId}/discard": {
+      "post": {
+        "operationId": "CommerceController_discardPhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills/{photoBillId}/restore": {
+      "post": {
+        "operationId": "CommerceController_restorePhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/purchase-orders": {
       "post": {
         "operationId": "CommerceController_createPo",
@@ -2088,6 +2229,45 @@
         ]
       }
     },
+    "/api/v1/commerce/customers/{customerId}/history": {
+      "get": {
+        "operationId": "CommerceController_getCustomerHistory",
+        "parameters": [
+          {
+            "name": "customerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/suppliers/{supplierId}": {
       "get": {
         "operationId": "CommerceController_getSupplierDetail",
@@ -2179,6 +2359,29 @@
     "/api/v1/commerce/sales/{saleId}": {
       "get": {
         "operationId": "CommerceController_getSaleDetail",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/customer": {
+      "post": {
+        "operationId": "CommerceController_setSaleCustomer",
         "parameters": [
           {
             "name": "saleId",
@@ -2439,6 +2642,29 @@
     "/api/v1/attachments/{attachmentId}": {
       "delete": {
         "operationId": "AttachmentsController_remove",
+        "parameters": [
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Attachments"
+        ]
+      }
+    },
+    "/api/v1/attachments/{attachmentId}/restore": {
+      "post": {
+        "operationId": "AttachmentsController_restore",
         "parameters": [
           {
             "name": "attachmentId",

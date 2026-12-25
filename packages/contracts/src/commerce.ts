@@ -153,6 +153,8 @@ export const SaleTenderInputSchema = z.object({
 });
 export type SaleTenderInputDto = z.infer<typeof SaleTenderInputSchema>;
 
+export const PaperBillNumberSchema = z.string().trim().min(1).max(40);
+
 export const CreateSaleSchema = z.object({
   customerId: z.string().uuid().optional(),
   saleDate: IsoDateSchema,
@@ -165,6 +167,10 @@ export const CreateSaleSchema = z.object({
   buyerAddress: z.string().trim().min(1).max(500).optional(),
   description: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(500).optional(),
+  /** The number on the shop's handwritten bill for this sale. */
+  paperBillNumber: PaperBillNumberSchema.optional(),
+  /** The photographed bill this sale completes; its files move to the sale. */
+  photoBillId: z.string().uuid().optional(),
   /** Lets an authorised user exceed the customer's credit limit; recorded in the audit log. */
   creditOverrideReason: z.string().trim().min(3).max(300).optional(),
   lines: z.array(SaleLineInputSchema).min(1),
@@ -178,6 +184,73 @@ export type QuoteSaleDto = z.infer<typeof QuoteSaleSchema>;
 /** The only part of a posted sale that can change; amounts are corrected with a return. */
 export const UpdateSaleNotesSchema = z.object({ description: z.string().trim().max(500) });
 export type UpdateSaleNotesDto = z.infer<typeof UpdateSaleNotesSchema>;
+
+/** Names the customer of a walk-in sale afterwards, or corrects that. What was printed on the bill stays as it was. */
+export const SetSaleCustomerSchema = z.object({ customerId: z.string().uuid() });
+
+// --- Photographed paper bills waiting to be typed in ---
+
+export const PHOTO_BILL_STATUSES = ['PENDING', 'COMPLETED', 'DISCARDED'] as const;
+export const PhotoBillStatusSchema = z.enum(PHOTO_BILL_STATUSES);
+export type PhotoBillStatus = z.infer<typeof PhotoBillStatusSchema>;
+
+export const CreatePhotoBillSchema = z.object({
+  customerId: z.string().uuid().optional(),
+  billDate: IsoDateSchema.optional(),
+  paperBillNumber: PaperBillNumberSchema.optional(),
+  note: z.string().trim().min(1).max(500).optional(),
+});
+export type CreatePhotoBillDto = z.infer<typeof CreatePhotoBillSchema>;
+
+/** Null clears a detail. */
+export const UpdatePhotoBillSchema = z
+  .object({
+    customerId: z.string().uuid().nullable().optional(),
+    billDate: IsoDateSchema.nullable().optional(),
+    paperBillNumber: PaperBillNumberSchema.nullable().optional(),
+    note: z.string().trim().min(1).max(500).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Give at least one detail to change' });
+export type UpdatePhotoBillDto = z.infer<typeof UpdatePhotoBillSchema>;
+
+export interface PhotoBill {
+  id: string;
+  status: PhotoBillStatus;
+  customerId: string | null;
+  customerName: string | null;
+  billDate: string | null;
+  paperBillNumber: string | null;
+  note: string | null;
+  saleId: string | null;
+  fileCount: number;
+  createdAt: string;
+}
+
+// --- Customer history ---
+
+/** INVOICE and INVOICE_CANCELLED are amounts entered in the books without a bill, such as an opening balance. */
+export const CUSTOMER_HISTORY_TYPES = ['BILL', 'PAYMENT', 'RETURN', 'REFUND', 'INVOICE', 'INVOICE_CANCELLED'] as const;
+export type CustomerHistoryType = (typeof CUSTOMER_HISTORY_TYPES)[number];
+
+export interface CustomerHistoryEntry {
+  id: string;
+  type: CustomerHistoryType;
+  date: string;
+  number: string;
+  /** Always positive; the type says which way the money went. */
+  amountPaise: number;
+  /** What this added to the amount owed; negative when it took some off, 0 when it was settled in cash. */
+  dueChangePaise: number;
+  /** What the customer owed after this; negative when they had paid extra. */
+  balancePaise: number;
+  /** For a bill, what was paid when it was made. */
+  paidPaise: number | null;
+  /** For a bill or a return, the sale to open. */
+  saleId: string | null;
+  /** For a payment or refund, the cash or bank account used. */
+  account: string | null;
+  fileCount: number;
+}
 
 export const BillPaperSchema = z.enum(['A4', 'A5']);
 export type BillPaper = z.infer<typeof BillPaperSchema>;

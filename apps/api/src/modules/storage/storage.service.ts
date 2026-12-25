@@ -9,28 +9,51 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { CreateAttachmentBase64Schema } from '@vyavora/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import {
+  AttachmentEntityTypeSchema,
+  CreateAttachmentBase64Schema,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_DOCUMENT,
+  UploadAttachmentSchema,
+  type AttachmentEntityType,
+} from '@vyavora/contracts';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import { documentAttachments } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
+import { sniffFileType } from './file-type';
 
-const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
-const ALLOWED_MIME_PREFIXES = ['image/'];
-const ALLOWED_EXACT_MIMES = new Set([
-  'application/pdf',
-  'text/plain',
-  'text/csv',
-  'application/json',
-]);
+type Attachment = typeof documentAttachments.$inferSelect;
 
-function classifyKind(mimeType: string, fileName: string): 'image' | 'pdf' | 'document' {
-  if (mimeType.startsWith('image/')) return 'image';
-  if (mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf')) return 'pdf';
-  return 'document';
+/** Files are as private as the document they belong to. */
+const DOCUMENTS: Record<AttachmentEntityType, { table: string; read: string; write: string }> = {
+  SALE: { table: 'sales', read: 'commerce.sales.read', write: 'commerce.sales.write' },
+  PHOTO_BILL: { table: 'photo_bills', read: 'commerce.sales.read', write: 'commerce.sales.write' },
+  SUPPLIER_BILL: { table: 'supplier_bills', read: 'commerce.procurement.read', write: 'commerce.procurement.write' },
+  GRN: { table: 'goods_receipts', read: 'commerce.procurement.read', write: 'commerce.procurement.write' },
+  EXPENSE: { table: 'expenses', read: 'commerce.expenses.read', write: 'commerce.expenses.write' },
+};
+
+export interface FileCaller {
+  businessId: string;
+  actorId: string;
+  permissions: readonly string[];
+  correlationId: string;
+}
+
+const notFound = (message: string) => new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, message);
+const badFile = (message: string) => new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message);
+
+function requireAccess(caller: FileCaller, entityType: string, how: 'read' | 'write') {
+  const needed = DOCUMENTS[entityType as AttachmentEntityType][how];
+  if (!caller.permissions.includes(needed)) {
+    throw new ApiException(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, `Missing required permissions: ${needed}`, {
+      details: { missing: [needed] },
+    });
+  }
 }
 
 function sanitizeFileName(name: string): string {
@@ -76,114 +99,227 @@ export class StorageService {
     }
   }
 
-  private validateMimeAndSize(mimeType: string, sizeBytes: number): void {
-    const normalized = mimeType.toLowerCase().trim();
-    const okMime =
-      ALLOWED_MIME_PREFIXES.some((p) => normalized.startsWith(p)) ||
-      ALLOWED_EXACT_MIMES.has(normalized);
-    if (!okMime) {
-      throw new ApiException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCodes.VALIDATION_ERROR,
-        `Unsupported file type: ${mimeType}`,
-      );
-    }
-    if (sizeBytes <= 0 || sizeBytes > MAX_ATTACHMENT_BYTES) {
-      throw new ApiException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCodes.VALIDATION_ERROR,
-        `Attachment size must be between 1 byte and ${MAX_ATTACHMENT_BYTES} bytes`,
-      );
-    }
-  }
-
-  async uploadBase64(
-    businessId: string,
-    actorId: string,
-    correlationId: string,
-    rawBody: unknown,
-  ) {
+  async uploadBase64(caller: FileCaller, rawBody: unknown) {
     const dto = parseWithZod(CreateAttachmentBase64Schema, rawBody);
-    const buffer = Buffer.from(dto.contentBase64, 'base64');
-    return this.storeBuffer(businessId, actorId, correlationId, {
-      entityType: dto.entityType,
-      entityId: dto.entityId,
-      fileName: dto.fileName,
-      mimeType: dto.mimeType,
-      buffer,
-    });
+    return this.store(caller, { ...dto, bytes: Buffer.from(dto.contentBase64, 'base64') });
   }
 
-  async storeBuffer(
+  async uploadFile(caller: FileCaller, rawFields: unknown, file: { fileName: string; bytes: Buffer }) {
+    const fields = parseWithZod(UploadAttachmentSchema, rawFields);
+    return this.store(caller, { ...fields, ...file });
+  }
+
+  /**
+   * Checks that the document is this shop's and can take one more file, and holds it until the
+   * transaction ends. Gives back the file already there when the same one is sent twice.
+   */
+  private async openDocumentInTx(
+    tx: DbTransaction,
     businessId: string,
-    actorId: string,
-    correlationId: string,
-    input: {
-      entityType: 'SALE' | 'SUPPLIER_BILL' | 'EXPENSE' | 'GRN';
-      entityId: string;
-      fileName: string;
-      mimeType: string;
-      buffer: Buffer;
-    },
+    entityType: AttachmentEntityType,
+    entityId: string,
+    sha256Hex: string,
+  ): Promise<Attachment | null> {
+    const status = entityType === 'PHOTO_BILL' ? sql`status` : sql`NULL`;
+    const found = await tx.execute(sql`
+      SELECT ${status} AS status FROM ${sql.identifier(DOCUMENTS[entityType].table)}
+      WHERE business_id = ${businessId} AND id = ${entityId} FOR NO KEY UPDATE
+    `);
+    const document = found.rows[0] as { status: string | null } | undefined;
+    if (!document) throw notFound('The bill or document for this file was not found');
+    if (document.status && document.status !== 'PENDING') {
+      throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, 'This photo bill is already finished. Add the file to the saved bill instead');
+    }
+    const files = await tx
+      .select()
+      .from(documentAttachments)
+      .where(
+        and(
+          eq(documentAttachments.businessId, businessId),
+          eq(documentAttachments.entityType, entityType),
+          eq(documentAttachments.entityId, entityId),
+          isNull(documentAttachments.removedAt),
+        ),
+      );
+    const same = files.find((f) => f.sha256Hex === sha256Hex);
+    if (same) return same;
+    if (files.length >= MAX_ATTACHMENTS_PER_DOCUMENT) {
+      throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, `A bill can have up to ${MAX_ATTACHMENTS_PER_DOCUMENT} files`);
+    }
+    return null;
+  }
+
+  private async store(
+    caller: FileCaller,
+    input: { entityType: AttachmentEntityType; entityId: string; fileName: string; bytes: Buffer },
   ) {
-    this.validateMimeAndSize(input.mimeType, input.buffer.length);
+    const { businessId, actorId, correlationId } = caller;
+    const { entityType, entityId, bytes } = input;
+    requireAccess(caller, entityType, 'write');
+    if (bytes.length === 0) throw badFile('The file is empty');
+    if (bytes.length > MAX_ATTACHMENT_BYTES) throw badFile('The file is larger than 10 MB');
+    const mimeType = sniffFileType(bytes);
+    if (!mimeType) throw badFile('Only JPEG, PNG and WebP photos and PDF files can be added');
+    const fileName = input.fileName.trim().slice(0, 240) || 'file';
+    const sha256Hex = crypto.createHash('sha256').update(bytes).digest('hex');
+
+    // Asked before storing, so a refused file is never written, and again below under the lock.
+    const present = await this.db.withTenant(businessId, (tx) =>
+      this.openDocumentInTx(tx, businessId, entityType, entityId, sha256Hex),
+    );
+    if (present) return this.serialize(present);
+
     await this.ensureBucket();
-
-    const attachmentId = crypto.randomUUID();
-    const safeName = sanitizeFileName(input.fileName);
-    const storageKey = `${businessId}/${input.entityType.toLowerCase()}/${input.entityId}/${attachmentId}-${safeName}`;
-    const sha256Hex = crypto.createHash('sha256').update(input.buffer).digest('hex');
-    const kind = classifyKind(input.mimeType, input.fileName);
-
+    const id = crypto.randomUUID();
+    const storageKey = `${businessId}/${entityType.toLowerCase()}/${entityId}/${id}-${sanitizeFileName(fileName)}`;
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
         Key: storageKey,
-        Body: input.buffer,
-        ContentType: input.mimeType,
+        Body: bytes,
+        ContentType: mimeType,
         Metadata: { sha256: sha256Hex, businessId },
       }),
     );
 
-    const row = await this.db.withTenant(businessId, async (tx) => {
-      const [inserted] = await tx
-        .insert(documentAttachments)
-        .values({
-          id: attachmentId,
+    try {
+      const row = await this.db.withTenant(businessId, async (tx) => {
+        const twin = await this.openDocumentInTx(tx, businessId, entityType, entityId, sha256Hex);
+        if (twin) return twin;
+        const [inserted] = await tx
+          .insert(documentAttachments)
+          .values({
+            id,
+            businessId,
+            entityType,
+            entityId,
+            fileName,
+            mimeType,
+            kind: mimeType === 'application/pdf' ? 'pdf' : 'image',
+            sizeBytes: bytes.length,
+            storageBucket: this.bucket,
+            storageKey,
+            sha256Hex,
+            uploadedByActorId: actorId,
+          })
+          .returning();
+        await this.audit.record(tx, {
           businessId,
-          entityType: input.entityType,
-          entityId: input.entityId,
-          fileName: input.fileName,
-          mimeType: input.mimeType,
-          kind,
-          sizeBytes: input.buffer.length,
-          storageBucket: this.bucket,
-          storageKey,
-          sha256Hex,
-          uploadedByActorId: actorId,
-        })
-        .returning();
+          actorType: 'USER',
+          actorId,
+          action: 'ATTACHMENT_UPLOADED',
+          entityType: 'document_attachment',
+          entityId: id,
+          correlationId,
+          metadata: { parentEntityType: entityType, parentEntityId: entityId, mimeType, sizeBytes: bytes.length, sha256Hex },
+        });
+        return inserted!;
+      });
+      if (row.id !== id) await this.dropUnused(storageKey);
+      return await this.serialize(row);
+    } catch (error) {
+      // A 4xx means nothing was recorded. After any other failure it may have been, so the file stays.
+      if (error instanceof ApiException) await this.dropUnused(storageKey);
+      throw error;
+    }
+  }
 
+  /** Clears a stored file that no record points to. Leaving one behind does no harm. */
+  private async dropUnused(storageKey: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: storageKey })).catch(() => {});
+  }
+
+  async listByEntity(caller: FileCaller, rawType?: string, entityId?: string) {
+    const readable = AttachmentEntityTypeSchema.options.filter((t) => caller.permissions.includes(DOCUMENTS[t].read));
+    const entityType = rawType ? parseWithZod(AttachmentEntityTypeSchema, rawType) : undefined;
+    if (entityType) requireAccess(caller, entityType, 'read');
+    if (readable.length === 0) return { attachments: [] };
+    const rows = await this.db.withTenant(caller.businessId, (tx) =>
+      tx
+        .select()
+        .from(documentAttachments)
+        .where(
+          and(
+            eq(documentAttachments.businessId, caller.businessId),
+            isNull(documentAttachments.removedAt),
+            entityType ? eq(documentAttachments.entityType, entityType) : inArray(documentAttachments.entityType, readable),
+            entityId ? eq(documentAttachments.entityId, entityId) : undefined,
+          ),
+        )
+        .orderBy(desc(documentAttachments.createdAt))
+        .limit(100),
+    );
+    return { attachments: await Promise.all(rows.map((r) => this.serialize(r))) };
+  }
+
+  async getContent(caller: FileCaller, attachmentId: string) {
+    const [row] = await this.db.withTenant(caller.businessId, (tx) =>
+      tx
+        .select()
+        .from(documentAttachments)
+        .where(
+          and(
+            eq(documentAttachments.businessId, caller.businessId),
+            eq(documentAttachments.id, attachmentId),
+            isNull(documentAttachments.removedAt),
+          ),
+        ),
+    );
+    if (!row) throw notFound('File not found');
+    requireAccess(caller, row.entityType, 'read');
+    const obj = await this.client.send(new GetObjectCommand({ Bucket: row.storageBucket, Key: row.storageKey }));
+    return { fileName: row.fileName, mimeType: row.mimeType, buffer: Buffer.from(await obj.Body!.transformToByteArray()) };
+  }
+
+  /** Hides the file. It stays in storage, with who removed it and when, because bills are evidence. */
+  async remove(caller: FileCaller, attachmentId: string) {
+    await this.setRemoved(caller, attachmentId, true);
+    return { id: attachmentId, removed: true };
+  }
+
+  /** Brings a removed file back. */
+  async restore(caller: FileCaller, attachmentId: string) {
+    return this.serialize(await this.setRemoved(caller, attachmentId, false));
+  }
+
+  private async setRemoved(caller: FileCaller, attachmentId: string, removed: boolean): Promise<Attachment> {
+    const { businessId, actorId, correlationId } = caller;
+    return this.db.withTenant(businessId, async (tx) => {
+      const mine = and(
+        eq(documentAttachments.businessId, businessId),
+        eq(documentAttachments.id, attachmentId),
+        removed ? isNull(documentAttachments.removedAt) : isNotNull(documentAttachments.removedAt),
+      );
+      const [row] = await tx.select().from(documentAttachments).where(mine);
+      if (!row) throw notFound('File not found');
+      requireAccess(caller, row.entityType, 'write');
+      if (!removed) {
+        const twin = await this.openDocumentInTx(
+          tx, businessId, row.entityType as AttachmentEntityType, row.entityId, row.sha256Hex,
+        );
+        if (twin) return twin;
+      }
+      const [changed] = await tx
+        .update(documentAttachments)
+        .set({ removedAt: removed ? new Date() : null, removedByActorId: removed ? actorId : null })
+        .where(mine)
+        .returning();
+      if (!changed) throw notFound('File not found');
       await this.audit.record(tx, {
         businessId,
         actorType: 'USER',
         actorId,
-        action: 'ATTACHMENT_UPLOADED',
+        action: removed ? 'ATTACHMENT_REMOVED' : 'ATTACHMENT_RESTORED',
         entityType: 'document_attachment',
         entityId: attachmentId,
         correlationId,
-        metadata: {
-          parentEntityType: input.entityType,
-          parentEntityId: input.entityId,
-          mimeType: input.mimeType,
-          sizeBytes: input.buffer.length,
-          sha256Hex,
-        },
+        metadata: { parentEntityType: row.entityType, parentEntityId: row.entityId, sha256Hex: row.sha256Hex },
       });
-      return inserted!;
+      return changed;
     });
+  }
 
-    const downloadUrl = await this.presignDownload(row.storageBucket, row.storageKey);
+  private async serialize(row: Attachment) {
     return {
       id: row.id,
       entityType: row.entityType,
@@ -193,115 +329,9 @@ export class StorageService {
       kind: row.kind,
       sizeBytes: row.sizeBytes,
       sha256Hex: row.sha256Hex,
-      downloadUrl,
+      downloadUrl: await this.presignDownload(row.storageBucket, row.storageKey),
       createdAt: row.createdAt,
     };
-  }
-
-  async listByEntity(businessId: string, entityType?: string, entityId?: string) {
-    const rows = await this.db.withTenant(businessId, async (tx) => {
-      const conditions = [eq(documentAttachments.businessId, businessId)];
-      if (entityType) conditions.push(eq(documentAttachments.entityType, entityType));
-      if (entityId) conditions.push(eq(documentAttachments.entityId, entityId));
-      return tx
-        .select()
-        .from(documentAttachments)
-        .where(and(...conditions))
-        .orderBy(desc(documentAttachments.createdAt))
-        .limit(100);
-    });
-
-    const attachments = await Promise.all(
-      rows.map(async (r) => ({
-        id: r.id,
-        entityType: r.entityType,
-        entityId: r.entityId,
-        fileName: r.fileName,
-        mimeType: r.mimeType,
-        kind: r.kind,
-        sizeBytes: r.sizeBytes,
-        sha256Hex: r.sha256Hex,
-        downloadUrl: await this.presignDownload(r.storageBucket, r.storageKey),
-        createdAt: r.createdAt,
-      })),
-    );
-    return { attachments };
-  }
-
-  async getContent(businessId: string, attachmentId: string) {
-    const row = await this.db.withTenant(businessId, async (tx) => {
-      const found = await tx
-        .select()
-        .from(documentAttachments)
-        .where(
-          and(
-            eq(documentAttachments.businessId, businessId),
-            eq(documentAttachments.id, attachmentId),
-          ),
-        )
-        .limit(1);
-      return found[0];
-    });
-    if (!row) {
-      throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Attachment not found');
-    }
-    const obj = await this.client.send(
-      new GetObjectCommand({ Bucket: row.storageBucket, Key: row.storageKey }),
-    );
-    const bytes = await obj.Body!.transformToByteArray();
-    return {
-      fileName: row.fileName,
-      mimeType: row.mimeType,
-      buffer: Buffer.from(bytes),
-    };
-  }
-
-  async deleteAttachment(
-    businessId: string,
-    attachmentId: string,
-    actorId: string,
-    correlationId: string,
-  ) {
-    const deleted = await this.db.withTenant(businessId, async (tx) => {
-      const found = await tx
-        .select()
-        .from(documentAttachments)
-        .where(
-          and(
-            eq(documentAttachments.businessId, businessId),
-            eq(documentAttachments.id, attachmentId),
-          ),
-        )
-        .limit(1);
-      const row = found[0];
-      if (!row) {
-        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Attachment not found');
-      }
-      await tx
-        .delete(documentAttachments)
-        .where(
-          and(
-            eq(documentAttachments.businessId, businessId),
-            eq(documentAttachments.id, attachmentId),
-          ),
-        );
-      await this.audit.record(tx, {
-        businessId,
-        actorType: 'USER',
-        actorId,
-        action: 'ATTACHMENT_DELETED',
-        entityType: 'document_attachment',
-        entityId: attachmentId,
-        correlationId,
-        metadata: { storageKey: row.storageKey },
-      });
-      return row;
-    });
-
-    await this.client.send(
-      new DeleteObjectCommand({ Bucket: deleted.storageBucket, Key: deleted.storageKey }),
-    );
-    return { id: attachmentId, deleted: true };
   }
 
   private async presignDownload(bucket: string, key: string): Promise<string> {

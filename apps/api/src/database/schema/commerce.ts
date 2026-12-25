@@ -366,6 +366,9 @@ export const sales = pgTable(
     journalEntryId: uuid('journal_entry_id').notNull(),
     cogsJournalEntryId: uuid('cogs_journal_entry_id'),
     arDocumentId: uuid('ar_document_id'),
+    paperBillNumber: text('paper_bill_number'),
+    /** When a customer was added to this sale after it was made. */
+    customerSetAt: timestamp('customer_set_at', { withTimezone: true }),
     createdByActorId: uuid('created_by_actor_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -384,6 +387,23 @@ export const sales = pgTable(
     }),
   ],
 );
+
+/** A photographed paper bill waiting to be typed in as a sale. */
+export const photoBills = pgTable('photo_bills', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  status: text('status').notNull().default('PENDING'),
+  customerId: uuid('customer_id'),
+  billDate: date('bill_date'),
+  paperBillNumber: text('paper_bill_number'),
+  note: text('note'),
+  saleId: uuid('sale_id'),
+  createdByActorId: uuid('created_by_actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const saleLines = pgTable(
   'sale_lines',

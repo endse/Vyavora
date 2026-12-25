@@ -9,7 +9,7 @@ import {
   UpdateUserPreferencesSchema,
   type StandardUnitCode,
 } from '@vyavora/contracts';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
@@ -42,6 +42,7 @@ import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { CatalogService, GST_START_DATE } from './catalog.service';
 import { outstandingByPartyInTx, requirePriceListInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
+import { canChangeCustomerInTx } from './sales.service';
 
 @Injectable()
 export class ParityService {
@@ -493,15 +494,19 @@ export class ParityService {
   // --- Sales Detail ---
   async getSaleDetail(businessId: string, saleId: string) {
     return this.db.withTenant(businessId, async (tx) => {
-      const found = await tx
-        .select()
+      const [found] = await tx
+        .select({ s: sales, customerName: businessCustomers.displayName })
         .from(sales)
+        .leftJoin(
+          businessCustomers,
+          and(eq(businessCustomers.businessId, sales.businessId), eq(businessCustomers.id, sales.customerId)),
+        )
         .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)))
         .limit(1);
-      const s = found[0];
-      if (!s) {
+      if (!found) {
         throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
       }
+      const { s, customerName } = found;
       const lines = await tx
         .select({ line: saleLines, unitCode: unitsOfMeasure.code })
         .from(saleLines)
@@ -527,13 +532,18 @@ export class ParityService {
             eq(documentAttachments.businessId, businessId),
             eq(documentAttachments.entityType, 'SALE'),
             eq(documentAttachments.entityId, saleId),
+            isNull(documentAttachments.removedAt),
           ),
-        );
+        )
+        .orderBy(asc(documentAttachments.createdAt));
 
       return {
         id: s.id,
         invoiceNumber: s.invoiceNumber,
+        paperBillNumber: s.paperBillNumber,
         customerId: s.customerId,
+        customerName,
+        canChangeCustomer: await canChangeCustomerInTx(tx, s),
         buyerName: s.buyerName,
         buyerGstin: s.buyerGstin,
         buyerAddress: s.buyerAddress,
@@ -613,6 +623,7 @@ export class ParityService {
             eq(documentAttachments.businessId, businessId),
             eq(documentAttachments.entityType, 'SUPPLIER_BILL'),
             eq(documentAttachments.entityId, billId),
+            isNull(documentAttachments.removedAt),
           ),
         );
       return {

@@ -88,6 +88,7 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
 function statusToErrorCode(status: number): ErrorCode {
   switch (status) {
     case HttpStatus.BAD_REQUEST:
+    case HttpStatus.PAYLOAD_TOO_LARGE:
       return ErrorCodes.VALIDATION_ERROR;
     case HttpStatus.UNAUTHORIZED:
       return ErrorCodes.UNAUTHORIZED;
