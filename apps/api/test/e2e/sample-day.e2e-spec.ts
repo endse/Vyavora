@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import crypto from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
 import readExcelFile from 'read-excel-file/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -236,6 +237,9 @@ describe('Sample day', () => {
     expect(debit).toBe(credit);
     expect(file['Profit and loss']!.at(-1)).toEqual(['Loss', -1570]);
     expect(file['GST sales']![2]![0]).toEqual(new Date(`${DAY}T00:00:00Z`));
+    // Each total is also a formula. One that starts with "=" would make Excel offer to repair the file.
+    const sheet2 = strFromU8(unzipSync(new Uint8Array(res.body as Buffer))['xl/worksheets/sheet2.xml']!);
+    expect(sheet2).toContain('<f>SUM(F3:F6)</f><v>1800</v>');
     expect(JSON.stringify(file)).not.toMatch(/undefined|NaN|\[object/);
   });
 

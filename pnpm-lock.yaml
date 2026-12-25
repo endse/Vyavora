@@ -259,6 +259,9 @@ importers:
       drizzle-kit:
         specifier: ^0.30.2
         version: 0.30.6(supports-color@7.2.0)
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       read-excel-file:
         specifier: 9.0.0
         version: 9.0.0

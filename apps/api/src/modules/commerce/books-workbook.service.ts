@@ -43,7 +43,7 @@ function table(heading: string, columns: Column[], rows: Value[][], firstRow = 1
     if (!column.total) return { value: '', topBorderStyle: 'thin' };
     return {
       value: rows.reduce((sum, row) => sum + Number(row[i] ?? 0), 0) / 100,
-      formula: `=SUM(${letter(i)}${top}:${letter(i)}${last})`,
+      formula: `SUM(${letter(i)}${top}:${letter(i)}${last})`,
       type: Number, format: FORMATS.money, align: 'right', fontWeight: 'bold', topBorderStyle: 'thin',
     };
   });
