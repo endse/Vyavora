@@ -201,9 +201,10 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       '1310', '1320', '1330',
       '2100', '2150', '2200',
       '2310', '2320', '2330',
-      '3100', '3200',
+      '3100', '3150', '3200',
       '4100', '4200',
-      '5100', '5200', '5300',
+      '5100', '5200', '5300', '5400',
+      '5210', '5220', '5230', '5240', '5250', '5260', '5270', '5280', '5290',
     ];
 
     const list: Array<{ id: string; code: string; name: string; accountType: string; normalBalance: string }> =

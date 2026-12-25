@@ -22,13 +22,29 @@ export const STARTER_COA_CODES = {
   OUTPUT_SGST: '2320',
   OUTPUT_IGST: '2330',
   OWNERS_CAPITAL: '3100',
+  OWNERS_DRAWINGS: '3150',
   RETAINED_EARNINGS: '3200',
   SALES_REVENUE: '4100',
   SALES_RETURNS_DISCOUNTS: '4200',
   COGS: '5100',
   OPERATING_EXPENSES: '5200',
   INVENTORY_SHRINKAGE: '5300',
+  CASH_SHORT_AND_EXTRA: '5400',
 } as const;
+
+/** Kinds of expense every shop starts with. Each has its own account, so profit is shown by kind. */
+export const STARTER_EXPENSE_TYPES: ReadonlyArray<{ code: string; name: string }> = [
+  { code: '5210', name: 'Rent' },
+  { code: '5220', name: 'Electricity' },
+  { code: '5230', name: 'Wages' },
+  { code: '5240', name: 'Transport' },
+  { code: '5250', name: 'Tea and Snacks' },
+  { code: '5260', name: 'Repairs' },
+  { code: '5270', name: 'Phone and Internet' },
+  { code: '5280', name: 'Packing' },
+  { code: '5290', name: 'Bank Charges' },
+  { code: STARTER_COA_CODES.OPERATING_EXPENSES, name: 'Other' },
+];
 
 export const INDIAN_RETAIL_WHOLESALE_COA: ReadonlyArray<CoaTemplateAccount> = [
   // Assets
@@ -51,6 +67,7 @@ export const INDIAN_RETAIL_WHOLESALE_COA: ReadonlyArray<CoaTemplateAccount> = [
 
   // Equity
   { code: STARTER_COA_CODES.OWNERS_CAPITAL, name: "Owner's Capital", accountType: 'EQUITY', normalBalance: 'CREDIT', isSystem: true },
+  { code: STARTER_COA_CODES.OWNERS_DRAWINGS, name: "Owner's Drawings", accountType: 'EQUITY', normalBalance: 'DEBIT', isSystem: true },
   { code: STARTER_COA_CODES.RETAINED_EARNINGS, name: 'Retained Earnings', accountType: 'EQUITY', normalBalance: 'CREDIT', isSystem: true },
 
   // Income
@@ -61,6 +78,10 @@ export const INDIAN_RETAIL_WHOLESALE_COA: ReadonlyArray<CoaTemplateAccount> = [
   { code: STARTER_COA_CODES.COGS, name: 'Cost of Goods Sold', accountType: 'EXPENSE', normalBalance: 'DEBIT', isSystem: true },
   { code: STARTER_COA_CODES.OPERATING_EXPENSES, name: 'Operating Expenses', accountType: 'EXPENSE', normalBalance: 'DEBIT', isSystem: true },
   { code: STARTER_COA_CODES.INVENTORY_SHRINKAGE, name: 'Inventory Shrinkage & Adjustments', accountType: 'EXPENSE', normalBalance: 'DEBIT', isSystem: true },
+  { code: STARTER_COA_CODES.CASH_SHORT_AND_EXTRA, name: 'Cash Short and Extra', accountType: 'EXPENSE', normalBalance: 'DEBIT', isSystem: true },
+  ...STARTER_EXPENSE_TYPES.filter((t) => t.code !== STARTER_COA_CODES.OPERATING_EXPENSES).map(
+    (t): CoaTemplateAccount => ({ ...t, accountType: 'EXPENSE', normalBalance: 'DEBIT', isSystem: true }),
+  ),
 ];
 
 export const DEFAULT_DOCUMENT_TYPES = [

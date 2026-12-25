@@ -66,8 +66,8 @@ const BUYER_DETAILS_THRESHOLD_PAISE = 5_000_000;
 const TENDER_ACCOUNT = {
   CASH: STARTER_COA_CODES.CASH,
   BANK: STARTER_COA_CODES.BANK,
-  // Settled by the provider later, so it is not bank money yet.
-  UPI: STARTER_COA_CODES.PAYMENT_CLEARING,
+  // The shop's UPI code pays straight into its bank account. Card money comes later, from the provider.
+  UPI: STARTER_COA_CODES.BANK,
   CARD: STARTER_COA_CODES.PAYMENT_CLEARING,
   CREDIT: STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
   STORE_CREDIT: STARTER_COA_CODES.CUSTOMER_ADVANCES,

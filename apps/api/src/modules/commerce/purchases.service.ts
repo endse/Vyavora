@@ -32,10 +32,10 @@ import {
 import { AccountsService } from '../accounting/accounts.service';
 import { isPgUniqueViolation, parseWithZod } from '../accounting/accounting.types';
 import { STARTER_COA_CODES } from '../accounting/coa-template';
-import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { SubledgerService } from '../accounting/subledger.service';
 import { CatalogService } from './catalog.service';
 import { computeInclusiveLineTax, resolveTaxMode, takeShare, unitCostDecimal } from './commerce-rules';
+import { conflict, invalid, notFound, notInFuture } from './commerce-errors';
 import { outstandingByPartyInTx } from './counterparties.service';
 import {
   addDecimals,
@@ -52,31 +52,12 @@ import { StockService } from './stock.service';
 /** Bills are printed to the nearest rupee; a larger gap means something was typed wrongly. */
 const MAX_ROUND_OFF_PAISE = 100;
 
-/** UPI and card money from customers waits in clearing until the bank shows it, as on a sale. */
-const RECEIVED_INTO: Record<PaymentMode, string> = {
-  CASH: STARTER_COA_CODES.CASH,
-  UPI: STARTER_COA_CODES.PAYMENT_CLEARING,
-  BANK: STARTER_COA_CODES.BANK,
-};
-/** The shop's own UPI payments leave its bank account at once. */
-const PAID_FROM: Record<PaymentMode, string> = {
+/** UPI goes straight to and from the shop's bank account. */
+const MODE_ACCOUNT: Record<PaymentMode, string> = {
   CASH: STARTER_COA_CODES.CASH,
   UPI: STARTER_COA_CODES.BANK,
   BANK: STARTER_COA_CODES.BANK,
 };
-
-function conflict(message: string, details?: Record<string, unknown>) {
-  return new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, message, { details });
-}
-function invalid(message: string, details?: Record<string, unknown>) {
-  return new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message, { details });
-}
-function notFound(message: string) {
-  return new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, message);
-}
-function notInFuture(date: string) {
-  if (date > getCurrentIstDateString()) throw invalid('The date cannot be in the future');
-}
 
 /**
  * The shop's purchase screens. A supplier bill, its goods and the payment are one action here; the
@@ -180,7 +161,7 @@ export class PurchasesService {
             }
             await this.subledger.recordSupplierPaymentInTx(tx, actor, {
               supplierId: dto.supplierId,
-              cashBankAccountId: await this.accountId(tx, businessId, PAID_FROM[dto.payment.mode]),
+              cashBankAccountId: await this.accountId(tx, businessId, MODE_ACCOUNT[dto.payment.mode]),
               amountPaise: dto.payment.amountPaise,
               paymentDate: dto.billDate,
               allocations: [{ invoiceId: bill.apDocumentId, amountPaise: dto.payment.amountPaise }],
@@ -407,7 +388,7 @@ export class PurchasesService {
     return this.payment(actor, 'payment.received', dto, idempotencyKey, async (tx) => {
       const { receipt } = await this.subledger.recordReceiptInTx(tx, actor, {
         customerId: dto.customerId,
-        cashBankAccountId: await this.accountId(tx, actor.businessId, RECEIVED_INTO[dto.mode]),
+        cashBankAccountId: await this.accountId(tx, actor.businessId, MODE_ACCOUNT[dto.mode]),
         amountPaise: dto.amountPaise,
         receiptDate: dto.date,
         allocations: [],
@@ -427,7 +408,7 @@ export class PurchasesService {
     return this.payment(actor, 'payment.made', dto, idempotencyKey, async (tx) => {
       const { payment } = await this.subledger.recordSupplierPaymentInTx(tx, actor, {
         supplierId: dto.supplierId,
-        cashBankAccountId: await this.accountId(tx, actor.businessId, PAID_FROM[dto.mode]),
+        cashBankAccountId: await this.accountId(tx, actor.businessId, MODE_ACCOUNT[dto.mode]),
         amountPaise: dto.amountPaise,
         paymentDate: dto.date,
         allocations: [],
@@ -623,10 +604,12 @@ export class PurchasesService {
       .where(and(eq(purchaseReturns.businessId, businessId), eq(purchaseReturns.billId, billId)))
       .orderBy(asc(purchaseReturns.createdAt));
     const settled = await tx.execute(sql`
-      SELECT d.doc_type, d.doc_number, d.doc_date::text AS doc_date, a.amount_paise
+      SELECT d.doc_type, d.doc_number, d.doc_date::text AS doc_date, SUM(a.amount_paise) AS amount_paise
       FROM subledger_allocations a
       JOIN subledger_documents d ON d.business_id = a.business_id AND d.id = a.source_doc_id
       WHERE a.business_id = ${businessId} AND a.target_doc_id = ${bill.apDocumentId}
+      GROUP BY d.id, d.doc_type, d.doc_number, d.doc_date, d.created_at
+      HAVING SUM(a.amount_paise) > 0 -- A cancelled payment adds up to nothing.
       ORDER BY d.doc_date, d.created_at
     `);
     const taxPaise = bigintToPaise(bill.cgstPaise + bill.sgstPaise + bill.igstPaise);

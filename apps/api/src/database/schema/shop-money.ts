@@ -1,0 +1,26 @@
+import { bigint, date, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { businesses } from './identity';
+
+/** Money moved between the drawer, the bank and the owner. Cancelled when its journal is reversed. */
+export const moneyMoves = pgTable(
+  'money_moves',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    moveNumber: text('move_number').notNull(),
+    kind: text('kind').notNull(),
+    place: text('place'),
+    moveDate: date('move_date').notNull(),
+    amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
+    note: text('note'),
+    journalEntryId: uuid('journal_entry_id').notNull(),
+    createdByActorId: uuid('created_by_actor_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_money_moves_biz_id').on(t.businessId, t.id),
+    unique('uq_money_moves_biz_number').on(t.businessId, t.moveNumber),
+  ],
+);

@@ -12,3 +12,4 @@ export * from './agent.js';
 export * from './shop-billing.js';
 export * from './purchases.js';
 export * from './shop-purchasing.js';
+export * from './shop-money.js';

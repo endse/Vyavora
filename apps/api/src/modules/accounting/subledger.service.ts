@@ -1156,79 +1156,7 @@ export class SubledgerService {
     const dto = parseWithZod(ReverseSubledgerDocumentSchema, rawBody);
 
     const execute = async (tx: DbTransaction) => {
-      const [doc] = await tx
-        .select()
-        .from(subledgerDocuments)
-        .where(and(eq(subledgerDocuments.businessId, businessId), eq(subledgerDocuments.id, docId)))
-        .limit(1)
-        .for('update');
-      if (!doc) {
-        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Subledger document not found');
-      }
-      if (doc.docType !== 'INVOICE' && doc.docType !== 'BILL') {
-        throw new ApiException(
-          HttpStatus.CONFLICT,
-          ErrorCodes.CONFLICT,
-          `Only invoices and bills can be reversed here, not ${doc.docType}`,
-        );
-      }
-      if ((await this.getAllocatedTotalAsTargetInTx(tx, businessId, doc.id)) > 0n) {
-        throw new ApiException(
-          HttpStatus.CONFLICT,
-          ErrorCodes.CONFLICT,
-          `${doc.docNumber} already has settlements against it and cannot be reversed`,
-        );
-      }
-      const reversalDate = dto.reversalDate ?? doc.docDate;
-      if (reversalDate < doc.docDate) {
-        throw new ApiException(
-          HttpStatus.BAD_REQUEST,
-          ErrorCodes.VALIDATION_ERROR,
-          'reversalDate cannot be before the document date',
-        );
-      }
-
-      const { reversalJournal } = await this.journals.reverseJournalInTx(tx, {
-        businessId,
-        journalId: doc.journalEntryId,
-        actorId,
-        correlationId,
-        reason: dto.reason,
-        reversalDate,
-        allowedSourceTypes: ['AR_INVOICE', 'AP_BILL'],
-      });
-
-      const isInvoice = doc.docType === 'INVOICE';
-      const seqType = isInvoice ? 'CN' : 'DN';
-      const seq = await this.sequences.nextNumber(tx, businessId, seqType, reversalDate, seqType);
-      const [note] = await tx
-        .insert(subledgerDocuments)
-        .values({
-          businessId,
-          ledgerType: doc.ledgerType,
-          docType: isInvoice ? 'CREDIT_NOTE' : 'DEBIT_NOTE',
-          docNumber: seq.formatted,
-          partyType: doc.partyType,
-          partyId: doc.partyId,
-          journalEntryId: reversalJournal.id,
-          docDate: reversalDate,
-          dueDate: null,
-          totalPaise: doc.totalPaise,
-        })
-        .returning();
-      await tx.insert(subledgerAllocations).values({
-        businessId,
-        sourceDocId: note!.id,
-        targetDocId: doc.id,
-        amountPaise: doc.totalPaise,
-        journalEntryId: reversalJournal.id,
-      });
-
-      return {
-        document: this.serializeDoc(doc, doc.totalPaise),
-        note: this.serializeDoc(note!, doc.totalPaise),
-        reversalJournal,
-      };
+      return this.reverseDueInTx(tx, { businessId, actorId, correlationId }, docId, dto, ['AR_INVOICE', 'AP_BILL']);
     };
 
     if (idempotencyKey && idempotencyKey.trim().length > 0) {
@@ -1244,6 +1172,177 @@ export class SubledgerService {
     }
 
     return this.db.withTenant(businessId, execute);
+  }
+
+  async isSettledInTx(tx: DbTransaction, businessId: string, docId: string): Promise<boolean> {
+    return (await this.getAllocatedTotalAsTargetInTx(tx, businessId, docId)) !== 0n;
+  }
+
+  /** Takes back an invoice or bill that nothing has settled yet, with a note against it. */
+  async reverseDueInTx(
+    tx: DbTransaction,
+    actor: { businessId: string; actorId: string; correlationId: string },
+    docId: string,
+    dto: { reason: string; reversalDate?: string },
+    allowedSourceTypes: readonly string[],
+    /** The number series of the note. GST credit and debit notes keep their own unbroken series. */
+    noteSequence?: string,
+  ) {
+    const { businessId, actorId, correlationId } = actor;
+    const [doc] = await tx
+      .select()
+      .from(subledgerDocuments)
+      .where(and(eq(subledgerDocuments.businessId, businessId), eq(subledgerDocuments.id, docId)))
+      .limit(1)
+      .for('update');
+    if (!doc) {
+      throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Subledger document not found');
+    }
+    if (doc.docType !== 'INVOICE' && doc.docType !== 'BILL') {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `Only invoices and bills can be reversed here, not ${doc.docType}`,
+      );
+    }
+    if ((await this.getAllocatedTotalAsTargetInTx(tx, businessId, doc.id)) > 0n) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `${doc.docNumber} already has settlements against it and cannot be reversed`,
+      );
+    }
+    const reversalDate = dto.reversalDate ?? doc.docDate;
+    if (reversalDate < doc.docDate) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        'reversalDate cannot be before the document date',
+      );
+    }
+
+    const { reversalJournal } = await this.journals.reverseJournalInTx(tx, {
+      businessId,
+      journalId: doc.journalEntryId,
+      actorId,
+      correlationId,
+      reason: dto.reason,
+      reversalDate,
+      allowedSourceTypes,
+    });
+
+    const isInvoice = doc.docType === 'INVOICE';
+    const seqType = noteSequence ?? (isInvoice ? 'CN' : 'DN');
+    const seq = await this.sequences.nextNumber(tx, businessId, seqType, reversalDate, seqType);
+    const [note] = await tx
+      .insert(subledgerDocuments)
+      .values({
+        businessId,
+        ledgerType: doc.ledgerType,
+        docType: isInvoice ? 'CREDIT_NOTE' : 'DEBIT_NOTE',
+        docNumber: seq.formatted,
+        partyType: doc.partyType,
+        partyId: doc.partyId,
+        journalEntryId: reversalJournal.id,
+        docDate: reversalDate,
+        dueDate: null,
+        totalPaise: doc.totalPaise,
+      })
+      .returning();
+    await tx.insert(subledgerAllocations).values({
+      businessId,
+      sourceDocId: note!.id,
+      targetDocId: doc.id,
+      amountPaise: doc.totalPaise,
+      journalEntryId: reversalJournal.id,
+    });
+
+    return {
+      document: this.serializeDoc(doc, doc.totalPaise),
+      note: this.serializeDoc(note!, doc.totalPaise),
+      reversalJournal,
+    };
+  }
+
+  /**
+   * Takes back a customer's receipt or a payment to a supplier. Both stay on record: whatever the
+   * money settled is owed again, and the payment itself is used up by the cancellation.
+   */
+  async cancelSettlementInTx(
+    tx: DbTransaction,
+    actor: { businessId: string; actorId: string; correlationId: string },
+    journalId: string,
+    reason: string,
+  ) {
+    const { businessId } = actor;
+    const docs = await tx
+      .select()
+      .from(subledgerDocuments)
+      .where(and(eq(subledgerDocuments.businessId, businessId), eq(subledgerDocuments.journalEntryId, journalId)))
+      .orderBy(asc(subledgerDocuments.id))
+      .for('update');
+    const payment = docs.find((d) => d.docType === 'RECEIPT' || d.docType === 'PAYMENT');
+    if (!payment) {
+      throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Payment not found');
+    }
+    // What a customer paid beyond their bills is held in a document of its own.
+    const advance = docs.find((d) => d.docType === 'ADVANCE');
+    if (advance && (await this.getAllocatedTotalAsSourceInTx(tx, businessId, advance.id)) !== 0n) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `Part of ${payment.docNumber} was kept as an advance and has been used since, so it cannot be cancelled`,
+      );
+    }
+
+    const { reversalJournal } = await this.journals.reverseJournalInTx(tx, {
+      ...actor,
+      journalId,
+      reason,
+      allowedSourceTypes: ['AR_RECEIPT', 'AP_PAYMENT'],
+    });
+
+    const settled = await tx
+      .select()
+      .from(subledgerAllocations)
+      .where(and(eq(subledgerAllocations.businessId, businessId), eq(subledgerAllocations.sourceDocId, payment.id)));
+    const seq = await this.sequences.nextNumber(tx, businessId, 'CAN', payment.docDate, 'CAN');
+    const [cancellation] = await tx
+      .insert(subledgerDocuments)
+      .values({
+        businessId,
+        ledgerType: payment.ledgerType,
+        docType: 'CANCELLATION',
+        docNumber: seq.formatted,
+        partyType: payment.partyType,
+        partyId: payment.partyId,
+        journalEntryId: reversalJournal.id,
+        docDate: payment.docDate,
+        dueDate: null,
+        totalPaise: payment.totalPaise,
+      })
+      .returning();
+    const usedUp = (sourceDocId: string, amountPaise: bigint) => ({
+      businessId,
+      sourceDocId,
+      targetDocId: cancellation!.id,
+      amountPaise,
+      journalEntryId: reversalJournal.id,
+    });
+    const held = advance?.totalPaise ?? 0n;
+    await tx.insert(subledgerAllocations).values([
+      // Same date as what it takes back, so a report for any day in between still adds up.
+      ...settled.map((a) => ({
+        businessId,
+        sourceDocId: a.sourceDocId,
+        targetDocId: a.targetDocId,
+        amountPaise: -a.amountPaise,
+        journalEntryId: a.journalEntryId,
+      })),
+      ...(payment.totalPaise > held ? [usedUp(payment.id, payment.totalPaise - held)] : []),
+      ...(advance ? [usedUp(advance.id, held)] : []),
+    ]);
+    return { cancellation: this.serializeDoc(cancellation!, payment.totalPaise), reversalJournal };
   }
 
   async listDocuments(

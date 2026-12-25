@@ -723,6 +723,7 @@ export const expenses = pgTable(
     cgstPaise: bigint('cgst_paise', { mode: 'bigint' }).notNull().default(0n),
     sgstPaise: bigint('sgst_paise', { mode: 'bigint' }).notNull().default(0n),
     igstPaise: bigint('igst_paise', { mode: 'bigint' }).notNull().default(0n),
+    taxRatePercent: numeric('tax_rate_percent', { precision: 7, scale: 4 }),
     totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
     paymentStatus: text('payment_status').notNull(),
     paymentMode: text('payment_mode'),

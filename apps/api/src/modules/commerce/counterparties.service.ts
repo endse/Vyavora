@@ -76,7 +76,7 @@ export async function outstandingByPartyInTx(tx: DbTransaction, businessId: stri
       END)::bigint AS outstanding
     FROM subledger_documents d
     WHERE d.business_id = ${businessId} AND d.ledger_type = ${ledger}
-      AND d.doc_type NOT IN ('RECEIPT', 'REFUND')
+      AND d.doc_type NOT IN ('RECEIPT', 'REFUND', 'CANCELLATION')
     GROUP BY d.party_id
   `);
   return new Map(

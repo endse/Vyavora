@@ -3,7 +3,6 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { bigintToPaise } from '../../common/money';
 import { DatabaseService } from '../../database/database.service';
 import {
-  expenses,
   goodsReceipts,
   inventoryShortages,
   stocktakes,
@@ -12,6 +11,10 @@ import {
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { outstandingByPartyInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
+
+/** Expenses that still count: cancelling one reverses its journal. */
+const liveExpenses = sql`(SELECT x.* FROM expenses x
+  JOIN journal_entries j ON j.business_id = x.business_id AND j.id = x.journal_entry_id AND j.status = 'POSTED') e`;
 
 @Injectable()
 export class DashboardService {
@@ -150,11 +153,11 @@ export class DashboardService {
               WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to})
             - (SELECT COALESCE(SUM(cogs_reversed_paise), 0) FROM sales_returns
               WHERE business_id = ${businessId} AND return_date BETWEEN ${from} AND ${to}) AS cogs_paise,
-          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM expenses
+          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM ${liveExpenses}
               WHERE business_id = ${businessId} AND expense_date BETWEEN ${from} AND ${to}) AS expenses_paise,
           (SELECT COUNT(*)::int FROM sales
               WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to}) AS sales_count,
-          (SELECT COUNT(*)::int FROM expenses
+          (SELECT COUNT(*)::int FROM ${liveExpenses}
               WHERE business_id = ${businessId} AND expense_date BETWEEN ${from} AND ${to}) AS expense_count
       `);
       const r = (res.rows[0] ?? {}) as Record<string, string | number>;
@@ -192,7 +195,7 @@ export class DashboardService {
           (SELECT COALESCE(SUM(cogs_paise), 0) FROM sales WHERE business_id = ${businessId})
             - (SELECT COALESCE(SUM(cogs_reversed_paise), 0) FROM sales_returns WHERE business_id = ${businessId}) AS net_cogs_paise,
           (SELECT COUNT(*)::int FROM sales WHERE business_id = ${businessId}) AS sales_count,
-          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM expenses WHERE business_id = ${businessId}) AS total_expenses_paise,
+          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM ${liveExpenses} WHERE business_id = ${businessId}) AS total_expenses_paise,
           (SELECT COALESCE(SUM(d.total_paise - COALESCE((
               SELECT SUM(a.amount_paise) FROM subledger_allocations a
               WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
@@ -237,7 +240,7 @@ export class DashboardService {
               WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)
             - COALESCE((SELECT SUM(r.total_paise - r.tax_paise) FROM sales_returns r
               WHERE r.business_id = ${businessId} AND r.return_date = d.day), 0) AS sales_paise,
-          COALESCE((SELECT SUM(e.subtotal_paise) FROM expenses e
+          COALESCE((SELECT SUM(e.subtotal_paise) FROM ${liveExpenses}
               WHERE e.business_id = ${businessId} AND e.expense_date = d.day), 0) AS expenses_paise,
           COALESCE((SELECT SUM(s.cogs_paise) FROM sales s
               WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)
@@ -253,10 +256,7 @@ export class DashboardService {
       const estimatedProfitPaise = totalSalesPaise - totalCogsPaise - totalExpensesPaise;
 
       // Also include expense count cleanly
-      const expCountRes = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(expenses)
-        .where(eq(expenses.businessId, businessId));
+      const expCountRes = await tx.execute(sql`SELECT COUNT(*)::int AS count FROM ${liveExpenses} WHERE business_id = ${businessId}`);
 
       return {
         businessId,
@@ -270,7 +270,7 @@ export class DashboardService {
           payablesPaise: only(seeFinancials, bigintToPaise(BigInt(k.payables_paise ?? 0))),
           inventoryValuePaise: only(seeStock, valuation.totalValuePaise),
           salesCount: only(seeSales, Number(k.sales_count ?? 0)),
-          expenseCount: only(seeExpenses, Number(expCountRes[0]?.count ?? 0)),
+          expenseCount: only(seeExpenses, Number((expCountRes.rows[0] as { count: number }).count)),
           customerCount: Number(k.customer_count ?? 0),
           supplierCount: Number(k.supplier_count ?? 0),
           productCount: Number(k.product_count ?? 0),

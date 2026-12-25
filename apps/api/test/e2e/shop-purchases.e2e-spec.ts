@@ -264,7 +264,7 @@ describe('Shop purchases and payments', () => {
       expect((await pay('UPI', 5000, same)).body.data.outstandingPaise).toBe(15000);
       expect((await pay('BANK', 6000)).body.data.outstandingPaise).toBe(9000);
       expect((await pay('CASH', 10000)).body.data.outstandingPaise).toBe(-1000);
-      expect((await balances('1010', '1020', '1030', '1100', '2200')).map((x, i) => x - before[i]!)).toEqual([10000, 6000, 5000, -20000, -1000]);
+      expect((await balances('1010', '1020', '1030', '1100', '2200')).map((x, i) => x - before[i]!)).toEqual([10000, 11000, 0, -20000, -1000]);
       expect((await post('payments/received', { customerId, mode: 'CASH', amountPaise: 100, date: '2099-01-01' })).status).toBe(400);
     });
   });

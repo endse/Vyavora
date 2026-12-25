@@ -66,13 +66,13 @@ export class CustomerHistoryService {
           WHERE r.business_id = ${businessId} AND s.customer_id = ${customerId}
           UNION ALL
           SELECT d.id,
-            CASE d.doc_type WHEN 'RECEIPT' THEN 'PAYMENT' WHEN 'CREDIT_NOTE' THEN 'INVOICE_CANCELLED' ELSE d.doc_type END,
+            CASE d.doc_type WHEN 'RECEIPT' THEN 'PAYMENT' WHEN 'CANCELLATION' THEN 'PAYMENT_CANCELLED' WHEN 'CREDIT_NOTE' THEN 'INVOICE_CANCELLED' ELSE d.doc_type END,
             d.doc_date, d.created_at, d.doc_number, d.total_paise,
-            CASE WHEN d.doc_type IN ('INVOICE', 'REFUND') THEN d.total_paise ELSE -d.total_paise END, NULL, NULL,
-            CASE WHEN d.doc_type IN ('RECEIPT', 'REFUND') THEN d.journal_entry_id END
+            CASE WHEN d.doc_type IN ('INVOICE', 'REFUND', 'CANCELLATION') THEN d.total_paise ELSE -d.total_paise END, NULL, NULL,
+            CASE WHEN d.doc_type IN ('RECEIPT', 'REFUND', 'CANCELLATION') THEN d.journal_entry_id END
           FROM subledger_documents d
           WHERE d.business_id = ${businessId} AND d.ledger_type = 'AR' AND d.party_id = ${customerId}
-            AND d.doc_type IN ('RECEIPT', 'REFUND', 'INVOICE', 'CREDIT_NOTE')
+            AND d.doc_type IN ('RECEIPT', 'REFUND', 'INVOICE', 'CREDIT_NOTE', 'CANCELLATION')
             AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.business_id = d.business_id AND s.ar_document_id = d.id)
             AND NOT EXISTS (
               SELECT 1 FROM sales_returns r WHERE r.business_id = d.business_id AND r.journal_entry_id = d.journal_entry_id)

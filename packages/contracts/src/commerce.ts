@@ -229,7 +229,9 @@ export interface PhotoBill {
 // --- Customer history ---
 
 /** INVOICE and INVOICE_CANCELLED are amounts entered in the books without a bill, such as an opening balance. */
-export const CUSTOMER_HISTORY_TYPES = ['BILL', 'PAYMENT', 'RETURN', 'REFUND', 'INVOICE', 'INVOICE_CANCELLED'] as const;
+export const CUSTOMER_HISTORY_TYPES = [
+  'BILL', 'PAYMENT', 'PAYMENT_CANCELLED', 'RETURN', 'REFUND', 'INVOICE', 'INVOICE_CANCELLED',
+] as const;
 export type CustomerHistoryType = (typeof CUSTOMER_HISTORY_TYPES)[number];
 
 export interface CustomerHistoryEntry {
@@ -485,6 +487,8 @@ export const CreateExpenseSchema = z.object({
   taxMode: TaxModeSchema.default('EXEMPT'),
   subtotalPaise: PositivePaiseSchema,
   taxPaise: NonNegativePaiseSchema.default(0),
+  /** The GST rate printed on the bill, for the register. */
+  taxRatePercent: RateDecimalSchema.optional(),
   paymentStatus: z.enum(['PAID', 'UNPAID']).default('PAID'),
   paymentMode: z.enum(['CASH', 'BANK', 'UPI']).optional(),
   dueDate: IsoDateSchema.optional(),
