@@ -3,6 +3,7 @@ import { AccountingModule } from '../accounting/accounting.module';
 import { BusinessModule } from '../business/business.module';
 import { BillService } from './bill.service';
 import { BooksController } from './books.controller';
+import { BooksWorkbookService } from './books-workbook.service';
 import { CatalogService } from './catalog.service';
 import { CommerceController } from './commerce.controller';
 import { CounterpartiesService } from './counterparties.service';
@@ -21,6 +22,7 @@ import { ProcurementService } from './procurement.service';
 import { PurchasesController } from './purchases.controller';
 import { PurchasesService } from './purchases.service';
 import { SalesService } from './sales.service';
+import { ShopReportsService } from './shop-reports.service';
 import { StockService } from './stock.service';
 
 @Module({
@@ -41,6 +43,8 @@ import { StockService } from './stock.service';
     ExpensesService,
     MoneyService,
     DayEndService,
+    ShopReportsService,
+    BooksWorkbookService,
     OpeningService,
     DashboardService,
     ParityService,

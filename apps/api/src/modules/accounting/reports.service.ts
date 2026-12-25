@@ -779,8 +779,10 @@ export class ReportsService {
           COALESCE(s.invoice_number, sr.credit_note_number, sb.bill_number, ex.expense_number,
             pr.debit_note_number, sd.doc_number, d.entry_number) AS doc_number,
           sb.supplier_invoice_number,
-          COALESCE(bc.display_name, bs.display_name) AS party_name,
-          COALESCE(bc.gstin, bs.gstin) AS party_gstin
+          -- A bill keeps the buyer as printed on it.
+          COALESCE(s.buyer_name, returned.buyer_name, bc.display_name, bs.display_name) AS party_name,
+          CASE WHEN COALESCE(s.id, returned.id) IS NOT NULL THEN COALESCE(s.buyer_gstin, returned.buyer_gstin)
+            ELSE COALESCE(bc.gstin, bs.gstin) END AS party_gstin
         FROM docs d
         JOIN amounts a ON a.journal_entry_id = d.id
         LEFT JOIN LATERAL (
@@ -838,7 +840,9 @@ export class ReportsService {
       }
 
       const ledger = await tx.execute(sql`
-        SELECT COALESCE(SUM(${signed}), 0) AS tax
+        SELECT COALESCE(SUM(${signed}) FILTER (WHERE coa.code = ${cgst}), 0) AS cgst,
+          COALESCE(SUM(${signed}) FILTER (WHERE coa.code = ${sgst}), 0) AS sgst,
+          COALESCE(SUM(${signed}) FILTER (WHERE coa.code = ${igst}), 0) AS igst
         FROM journal_lines jl
         JOIN journal_entries je ON je.business_id = jl.business_id AND je.id = jl.journal_entry_id
         JOIN chart_of_accounts coa ON coa.business_id = jl.business_id AND coa.id = jl.account_id
@@ -846,7 +850,8 @@ export class ReportsService {
           AND je.entry_date BETWEEN ${from} AND ${to}
           AND coa.code IN (${cgst}, ${sgst}, ${igst})
       `);
-      const ledgerTax = BigInt((ledger.rows[0] as { tax: string }).tax);
+      const inLedger = ledger.rows[0] as { cgst: string; sgst: string; igst: string };
+      const ledgerTax = BigInt(inLedger.cgst) + BigInt(inLedger.sgst) + BigInt(inLedger.igst);
       return {
         ...meta,
         type,
@@ -854,6 +859,7 @@ export class ReportsService {
         to,
         entries,
         totals: toPaise(totals),
+        ledger: { cgstPaise: Number(inLedger.cgst), sgstPaise: Number(inLedger.sgst), igstPaise: Number(inLedger.igst) },
         ledgerTaxPaise: bigintToPaise(ledgerTax),
         unlistedTaxPaise: bigintToPaise(
           ledgerTax - totals.cgstPaise - totals.sgstPaise - totals.igstPaise,

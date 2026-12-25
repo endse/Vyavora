@@ -313,7 +313,7 @@ export class PurchasesService {
 
         let creditPaise = 0n;
         let taxPaise = 0n;
-        const returned: Array<{ variantId: string; quantity: string; creditPaise: bigint }> = [];
+        const returned: Array<{ variantId: string; quantity: string; creditPaise: bigint; taxPaise: bigint; line: (typeof lines)[number] }> = [];
         for (const request of dto.lines) {
           const line = lines.find((l) => l.id === request.lineId);
           if (!line) throw notFound('That item is not on this bill');
@@ -336,7 +336,7 @@ export class PurchasesService {
             .where(and(eq(supplierBillLines.businessId, businessId), eq(supplierBillLines.id, line.id)));
           creditPaise += taxable;
           taxPaise += tax;
-          returned.push({ variantId: line.variantId, quantity: request.quantity, creditPaise: taxable });
+          returned.push({ variantId: line.variantId, quantity: request.quantity, creditPaise: taxable, taxPaise: tax, line });
         }
 
         // The bill's round-off goes back with its last item, so a full return clears the bill exactly.
@@ -365,6 +365,12 @@ export class PurchasesService {
             quantity: r.quantity,
             unitCostPaise: Math.round(Number(unitCostDecimal(r.creditPaise, r.quantity))),
             creditPaise: bigintToPaise(r.creditPaise),
+            gst: {
+              hsnSac: r.line.hsnSac,
+              taxRatePercent: r.line.taxRatePercent,
+              taxablePaise: r.creditPaise,
+              taxPaise: r.taxPaise,
+            },
           })),
         });
         return {

@@ -95,9 +95,15 @@ type LineOf<T extends { lines: unknown[] }> = T['lines'][number];
 export type ReceiveInput = Omit<CreateGoodsReceiptDto, 'lines'> & {
   lines: Array<LineOf<CreateGoodsReceiptDto> & { lineCostPaise?: number }>;
 };
+interface ReturnGst {
+  hsnSac: string | null;
+  taxRatePercent: string;
+  taxablePaise: bigint;
+  taxPaise: bigint;
+}
 /** creditPaise is the exact credit for the line, in place of quantity x unit cost. */
 export type ReturnInput = Omit<CreatePurchaseReturnDto, 'lines'> & {
-  lines: Array<LineOf<CreatePurchaseReturnDto> & { creditPaise?: number }>;
+  lines: Array<LineOf<CreatePurchaseReturnDto> & { creditPaise?: number; gst?: ReturnGst }>;
 };
 
 type GrnRow = typeof goodsReceipts.$inferSelect;
@@ -683,7 +689,7 @@ export class ProcurementService {
     let receivedValuePaise = 0;
     let creditPaise = 0;
     const clearedByReceipt = new Map<string, bigint>();
-    const prepared: Array<{ variantId: string; quantity: string; unitCostPaise: number; lineCostPaise: number }> = [];
+    const prepared: Array<{ variantId: string; quantity: string; unitCostPaise: number; lineCostPaise: number; gst?: ReturnGst }> = [];
 
     for (const line of dto.lines) {
       const matching = receiptLines.filter((l) => l.variantId === line.variantId);
@@ -731,6 +737,7 @@ export class ProcurementService {
         quantity: line.quantity,
         unitCostPaise: line.unitCostPaise,
         lineCostPaise: issued.totalCostPaise,
+        gst: line.gst,
       });
     }
 
@@ -806,6 +813,7 @@ export class ProcurementService {
         quantity: p.quantity,
         unitCostPaise: paiseToBigint(p.unitCostPaise),
         lineCostPaise: paiseToBigint(p.lineCostPaise),
+        ...p.gst,
       })),
     );
 

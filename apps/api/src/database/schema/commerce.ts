@@ -680,6 +680,10 @@ export const purchaseReturnLines = pgTable('purchase_return_lines', {
   quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
   unitCostPaise: bigint('unit_cost_paise', { mode: 'bigint' }).notNull(),
   lineCostPaise: bigint('line_cost_paise', { mode: 'bigint' }).notNull(),
+  hsnSac: text('hsn_sac'),
+  taxRatePercent: numeric('tax_rate_percent', { precision: 7, scale: 4 }),
+  taxablePaise: bigint('taxable_paise', { mode: 'bigint' }),
+  taxPaise: bigint('tax_paise', { mode: 'bigint' }),
 });
 
 export const expenseCategories = pgTable(

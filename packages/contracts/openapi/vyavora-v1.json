@@ -2902,6 +2902,62 @@
         ]
       }
     },
+    "/api/v1/commerce/books/dues": {
+      "get": {
+        "operationId": "BooksController_dues",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/stock": {
+      "get": {
+        "operationId": "BooksController_stock",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/gst": {
+      "get": {
+        "operationId": "BooksController_gst",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/books.xlsx": {
+      "get": {
+        "operationId": "BooksController_download",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
     "/api/v1/commerce/books/entries/{entryId}/cancel": {
       "post": {
         "operationId": "BooksController_cancel",
