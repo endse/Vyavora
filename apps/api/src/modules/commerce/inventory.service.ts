@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   ApproveStocktakeSchema,
+  CreateOpeningStockSchema,
   CreateStocktakeSchema,
   RecountStocktakeSchema,
   RepackJobSchema,
@@ -15,6 +16,7 @@ import { IdempotencyService } from '../../common/idempotency.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
+  inventoryMovements,
   inventoryShortages,
   products,
   productVariants,
@@ -35,12 +37,21 @@ import {
   compareDecimals,
   formatScaled,
   multiplyQtyByDecimalPaise,
+  multiplyQtyByPaise,
   parseDecimalToScaled,
   roundDivHalfUp,
   subDecimals,
 } from './pricing-tax';
 import { recordStockLossInTx } from './stock-loss';
 import { LAYER_VALUE_SQL, StockService } from './stock.service';
+
+interface OpeningLine {
+  variantId: string;
+  baseQty: string;
+  costPaise: number;
+  batchCode?: string | null;
+  expiryDate?: string | null;
+}
 
 @Injectable()
 export class InventoryService {
@@ -516,6 +527,11 @@ export class InventoryService {
             allowExpired: true, onDeficit: 'REJECT',
           });
           lossPaise += issued.totalCostPaise;
+          // The count showed an estimate. Keep what the missing stock really cost.
+          await tx
+            .update(stocktakeLines)
+            .set({ varianceValuePaise: paiseToBigint(-issued.totalCostPaise) })
+            .where(and(eq(stocktakeLines.businessId, businessId), eq(stocktakeLines.id, line.id)));
           await recordStockLossInTx(tx, {
             businessId, actorId, lossDate: st.stocktakeDate, variantId: line.variantId, quantity: missingQty,
             costPaise: issued.totalCostPaise,
@@ -549,6 +565,98 @@ export class InventoryService {
   }
 
   // --- Repacking ---
+
+  /**
+   * Stock the shop already owned when it started here. Allowed once per item and only before any
+   * other movement; later differences belong in a stock count, where they need approval.
+   */
+  async createOpeningStock(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ) {
+    const dto = parseWithZod(CreateOpeningStockSchema, rawBody);
+    const invalid = (message: string, details?: Record<string, unknown>) =>
+      new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message, { details });
+    if (dto.asOfDate > getCurrentIstDateString()) throw invalid('Opening stock cannot be dated in the future');
+
+    const res = await this.idempotency.execute({
+      businessId, actorId, idempotencyKey: idempotencyKey ?? crypto.randomUUID(), payload: dto,
+      responseStatus: HttpStatus.CREATED,
+      handler: async (tx) => {
+        const variantIds = [...new Set(dto.lines.map((l) => l.variantId))];
+        await this.stock.lockVariantsInTx(tx, businessId, variantIds);
+
+        const moved = await tx
+          .selectDistinct({ variantId: inventoryMovements.variantId })
+          .from(inventoryMovements)
+          .where(and(eq(inventoryMovements.businessId, businessId), inArray(inventoryMovements.variantId, variantIds)));
+        if (moved.length > 0) {
+          throw new ApiException(
+            HttpStatus.CONFLICT,
+            ErrorCodes.CONFLICT,
+            'Some items already have stock records. Use a stock count to correct them.',
+            { details: { variantIds: moved.map((m) => m.variantId) } },
+          );
+        }
+
+        const lines: OpeningLine[] = [];
+        for (const line of dto.lines) {
+          const { product } = await this.getVariantWithProductInTx(tx, businessId, line.variantId);
+          if (product.trackBatch && !line.batchCode) throw invalid(`"${product.name}" needs a batch code`);
+          if (product.trackExpiry && !line.expiryDate) throw invalid(`"${product.name}" needs an expiry date`);
+          const baseQty = await this.catalog.convertToBaseQtyInTx(
+            tx, businessId, line.quantity, line.uomId ?? product.baseUomId, product.baseUomId,
+          );
+          lines.push({
+            variantId: line.variantId, baseQty, costPaise: multiplyQtyByPaise(line.quantity, line.unitCostPaise),
+            batchCode: line.batchCode ?? null, expiryDate: line.expiryDate ?? null,
+          });
+        }
+        return this.recordOpeningStockInTx(tx, { businessId, actorId, correlationId, asOfDate: dto.asOfDate, lines });
+      },
+    });
+    return res.response;
+  }
+
+  /** Puts the stock in and values it against the owner's capital. The items must not have moved before. */
+  async recordOpeningStockInTx(
+    tx: DbTransaction,
+    input: { businessId: string; actorId: string; correlationId: string; asOfDate: string; lines: OpeningLine[] },
+  ) {
+    const { businessId, actorId, correlationId, asOfDate, lines } = input;
+    const openingId = crypto.randomUUID();
+    const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
+    const totalCostPaise = lines.reduce((sum, l) => sum + l.costPaise, 0);
+    if (totalCostPaise <= 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Opening stock must have a value');
+    }
+    for (const line of lines) {
+      await this.stock.receiveInTx(tx, {
+        businessId, locationId: location.id, variantId: line.variantId, movementType: 'OPENING_BALANCE',
+        baseQty: line.baseQty, totalCostPaise: line.costPaise, sourceType: 'OPENING_BALANCE', sourceId: openingId,
+        batchCode: line.batchCode ?? null, expiryDate: line.expiryDate ?? null, actorId, correlationId,
+      });
+    }
+    const inventory = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.INVENTORY);
+    const capital = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OWNERS_CAPITAL);
+    const journal = await this.journals.postJournalInTx(tx, {
+      businessId, actorId, correlationId, entryDate: asOfDate, description: 'Opening stock',
+      sourceType: 'OPENING_BALANCE', sourceId: openingId,
+      lines: [
+        { accountId: inventory.id, debitPaise: totalCostPaise, creditPaise: 0, memo: 'Opening stock' },
+        { accountId: capital.id, debitPaise: 0, creditPaise: totalCostPaise, memo: 'Opening stock' },
+      ],
+    });
+    await this.audit.record(tx, {
+      businessId, actorType: 'USER', actorId, action: 'OPENING_STOCK_RECORDED',
+      entityType: 'opening_stock', entityId: openingId, correlationId,
+      metadata: { asOfDate, lineCount: lines.length, totalCostPaise },
+    });
+    return { openingId, asOfDate, lineCount: lines.length, totalCostPaise, journalEntryId: journal.id };
+  }
 
   async repack(
     businessId: string,
@@ -661,7 +769,7 @@ export class InventoryService {
   }
 
   /** Average cost of stock on hand, else the latest receipt's cost, else the purchase price. */
-  private async lastKnownUnitCostInTx(
+  async lastKnownUnitCostInTx(
     tx: DbTransaction,
     ref: { businessId: string; locationId: string; variantId: string },
   ): Promise<string> {

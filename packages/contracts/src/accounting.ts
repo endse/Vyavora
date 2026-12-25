@@ -1,10 +1,8 @@
 import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
 import { CurrencyCodeSchema, NonNegativePaiseSchema, PositivePaiseSchema } from './money.js';
 
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-
-const IsoDateSchema = z.string().regex(ISO_DATE_REGEX, 'Date must be in YYYY-MM-DD format');
 
 export const AccountTypeSchema = z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']);
 export type AccountType = z.infer<typeof AccountTypeSchema>;
@@ -182,6 +180,17 @@ export const ApplyAdvanceSchema = z.object({
   memo: z.string().trim().max(500).optional(),
 });
 export type ApplyAdvanceDto = z.infer<typeof ApplyAdvanceSchema>;
+
+/** Pays unused advance money back to the customer. */
+export const RefundAdvanceSchema = z.object({
+  customerId: z.string().uuid(),
+  cashBankAccountId: z.string().uuid(),
+  amountPaise: PositivePaiseSchema,
+  refundDate: IsoDateSchema,
+  reason: z.string().trim().min(1).max(300),
+  reference: z.string().trim().max(120).optional(),
+});
+export type RefundAdvanceDto = z.infer<typeof RefundAdvanceSchema>;
 
 export const RecordSupplierPaymentSchema = z
   .object({

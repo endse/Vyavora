@@ -4,6 +4,7 @@ import {
   CreateSaleSchema,
   CreateSalesReturnSchema,
   QuoteSaleSchema,
+  SetSaleCustomerSchema,
   type QuoteSaleDto,
 } from '@vyavora/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -17,7 +18,10 @@ import { DatabaseService, type DbTransaction } from '../../database/database.ser
 import {
   businessCustomers,
   businesses,
+  documentAttachments,
+  photoBills,
   saleLines,
+  productVariants,
   sales,
   salesReturnLines,
   salesReturns,
@@ -45,6 +49,7 @@ import {
   compareDecimals,
   computeDiscountPercent,
   computeLineTax,
+  multiplyQtyByDecimalPaise,
   multiplyQtyByPaise,
   splitGstPaise,
   subDecimals,
@@ -53,6 +58,7 @@ import {
 import { recordStockLossInTx } from './stock-loss';
 import { StockService, type IssueResult } from './stock.service';
 
+const PRICE_PERMISSION = 'commerce.catalog.write';
 const OVERRIDE_PERMISSION = 'commerce.sales.discount_override';
 /** CGST Rule 46(e): from this taxable value an unregistered buyer's name and address are needed. */
 const BUYER_DETAILS_THRESHOLD_PAISE = 5_000_000;
@@ -60,8 +66,8 @@ const BUYER_DETAILS_THRESHOLD_PAISE = 5_000_000;
 const TENDER_ACCOUNT = {
   CASH: STARTER_COA_CODES.CASH,
   BANK: STARTER_COA_CODES.BANK,
-  // Settled by the provider later, so it is not bank money yet.
-  UPI: STARTER_COA_CODES.PAYMENT_CLEARING,
+  // The shop's UPI code pays straight into its bank account. Card money comes later, from the provider.
+  UPI: STARTER_COA_CODES.BANK,
   CARD: STARTER_COA_CODES.PAYMENT_CLEARING,
   CREDIT: STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
   STORE_CREDIT: STARTER_COA_CODES.CUSTOMER_ADVANCES,
@@ -80,6 +86,10 @@ interface PricedLine extends LineAmounts {
   unitPricePaise: number;
   discountPaise: number;
   taxRatePercent: string;
+  /** Store the typed price as the item's usual one. */
+  savePrice: boolean;
+  belowCost: boolean;
+  onHandQty: string;
   overrideReason: string | null;
   allowExpired: boolean;
   batchId?: string;
@@ -88,8 +98,31 @@ interface PricedLine extends LineAmounts {
 function conflict(message: string, details?: Record<string, unknown>) {
   return new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, message, { details });
 }
+/** "Standard" is what a single-variant item is called; repeating it on a bill helps nobody. */
+export function lineDescription(productName: string, variantName: string) {
+  const plain = ['standard', productName.trim().toLowerCase()].includes(variantName.trim().toLowerCase());
+  return plain ? productName : `${productName} - ${variantName}`;
+}
 function invalid(message: string, details?: Record<string, unknown>) {
   return new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message, { details });
+}
+
+/** Only a customer added after the sale, and only while no credit or store credit is in their name. */
+export async function canChangeCustomerInTx(tx: DbTransaction, sale: typeof sales.$inferSelect): Promise<boolean> {
+  if (!sale.customerId) return true;
+  if (!sale.customerSetAt || sale.creditPaise > 0n) return false;
+  const [kept] = await tx
+    .select({ id: salesReturns.id })
+    .from(salesReturns)
+    .where(
+      and(
+        eq(salesReturns.businessId, sale.businessId),
+        eq(salesReturns.saleId, sale.id),
+        eq(salesReturns.refundMode, 'STORE_CREDIT'),
+      ),
+    )
+    .limit(1);
+  return !kept;
 }
 
 function serializeSale(
@@ -101,6 +134,7 @@ function serializeSale(
     id: sale.id,
     businessId: sale.businessId,
     invoiceNumber: sale.invoiceNumber,
+    paperBillNumber: sale.paperBillNumber,
     customerId: sale.customerId,
     saleDate: sale.saleDate,
     dueDate: sale.dueDate,
@@ -178,7 +212,7 @@ export class SalesService {
       const { customer: _customer, lines, ...quote } = await this.priceSaleInTx(tx, businessId, permissions, dto, false);
       return {
         ...quote,
-        lines: lines.map(({ allowExpired: _a, batchId: _b, overrideReason: _o, ...line }) => line),
+        lines: lines.map(({ allowExpired: _a, batchId: _b, overrideReason: _o, savePrice: _s, ...line }) => line),
       };
     });
   }
@@ -188,10 +222,25 @@ export class SalesService {
     businessId: string,
     permissions: readonly string[],
     dto: QuoteSaleDto,
-    lockCustomer: boolean,
+    posting: boolean,
   ) {
     const canOverride = permissions.includes(OVERRIDE_PERMISSION);
     if (dto.dueDate && dto.dueDate < dto.saleDate) throw invalid('dueDate cannot be before saleDate');
+
+    let paperBillNumber = dto.paperBillNumber ?? null;
+    if (dto.photoBillId) {
+      const query = tx
+        .select()
+        .from(photoBills)
+        .where(and(eq(photoBills.businessId, businessId), eq(photoBills.id, dto.photoBillId)));
+      // Locked while posting, and before the customer, so one photo can never become two sales.
+      const [photoBill] = posting ? await query.for('update') : await query;
+      if (!photoBill) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Photo bill not found');
+      if (photoBill.status !== 'PENDING') {
+        throw conflict(`This photo bill is ${photoBill.status.toLowerCase()}`, { status: photoBill.status, saleId: photoBill.saleId });
+      }
+      paperBillNumber ??= photoBill.paperBillNumber;
+    }
 
     let customer: typeof businessCustomers.$inferSelect | null = null;
     if (dto.customerId) {
@@ -200,7 +249,7 @@ export class SalesService {
         .from(businessCustomers)
         .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, dto.customerId)));
       // Locked while posting so two credit sales cannot both pass the limit check.
-      customer = (lockCustomer ? await query.for('update') : await query)[0] ?? null;
+      customer = (posting ? await query.for('update') : await query)[0] ?? null;
       if (!customer) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
       if (customer.status !== 'ACTIVE') throw conflict('This customer is inactive');
     }
@@ -220,6 +269,7 @@ export class SalesService {
     }
 
     const taxRates = await this.catalog.effectiveTaxRatesInTx(tx, businessId, dto.saleDate);
+    const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
     const lines: PricedLine[] = [];
     for (const input of dto.lines) {
       const { variant, product } = await this.inventory.getVariantWithProductInTx(tx, businessId, input.variantId);
@@ -266,13 +316,29 @@ export class SalesService {
       const amounts = variant.priceIncludesTax
         ? computeInclusiveLineTax({ netPaise: grossPaise - input.discountPaise, taxRatePercent, taxMode })
         : computeLineTax({ grossPaise, discountPaise: input.discountPaise, taxRatePercent, taxMode });
+      const stockRef = { businessId, locationId: location.id, variantId: variant.id };
+      const costPaise = multiplyQtyByDecimalPaise(baseQty, await this.inventory.lastKnownUnitCostInTx(tx, stockRef));
+
+      const typed = input.unitPricePaise !== undefined && input.unitPricePaise > 0 && uomId === product.baseUomId;
+      if (input.rememberPrice && !typed) throw invalid("Only a price typed for the item's own unit can be remembered");
+      const mayKeepPrice = permissions.includes(PRICE_PERMISSION);
+      if (input.rememberPrice && !mayKeepPrice) {
+        throw new ApiException(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, 'You cannot change the usual price of an item');
+      }
+      // An item without a price takes the first one typed, unless told not to.
+      const savePrice =
+        typed && mayKeepPrice && (input.rememberPrice ?? variant.sellingPricePaise === 0n) &&
+        BigInt(unitPricePaise) !== variant.sellingPricePaise;
       lines.push({
         ...amounts,
+        savePrice,
+        belowCost: amounts.taxablePaise < costPaise,
+        onHandQty: (await this.stock.getPositionInTx(tx, stockRef)).onHandQty,
         variantId: variant.id,
         uomId,
         quantity: input.quantity,
         baseQty,
-        description: `${product.name} - ${variant.name}`,
+        description: lineDescription(product.name, variant.name),
         hsnSac: product.hsnSac,
         listPricePaise: list.pricePaise,
         priceSource: unitPricePaise === list.pricePaise ? list.source : 'OVERRIDE',
@@ -289,21 +355,34 @@ export class SalesService {
     const sum = (pick: (l: PricedLine) => number) => lines.reduce((t, l) => t + pick(l), 0);
     const subtotalPaise = sum((l) => l.taxablePaise);
     const buyerName = dto.buyerName ?? customer?.displayName ?? null;
+    const buyerAddress = dto.buyerAddress ?? customer?.address ?? null;
     const warnings: string[] = [];
-    if (sellerGstin && !customer?.gstin && subtotalPaise >= BUYER_DETAILS_THRESHOLD_PAISE && !(buyerName && dto.buyerAddress)) {
+    if (sellerGstin && !customer?.gstin && subtotalPaise >= BUYER_DETAILS_THRESHOLD_PAISE && !(buyerName && buyerAddress)) {
       warnings.push('GST invoices of Rs 50,000 or more need the buyer\'s name and address');
     }
     if (sellerGstin && taxMode !== 'EXEMPT' && lines.some((l) => !l.hsnSac)) {
       warnings.push('Some items have no HSN code');
     }
+    if (paperBillNumber) {
+      const [same] = await tx
+        .select({ invoiceNumber: sales.invoiceNumber, saleDate: sales.saleDate })
+        .from(sales)
+        .where(and(eq(sales.businessId, businessId), sql`LOWER(${sales.paperBillNumber}) = LOWER(${paperBillNumber})`))
+        .orderBy(desc(sales.createdAt))
+        .limit(1);
+      if (same) {
+        warnings.push(`Paper bill ${paperBillNumber} is already entered as ${same.invoiceNumber}, dated ${same.saleDate}`);
+      }
+    }
     return {
       customer,
+      paperBillNumber,
       taxMode,
       placeOfSupply,
       sellerGstin,
       buyerName,
       buyerGstin: customer?.gstin ?? null,
-      buyerAddress: dto.buyerAddress ?? null,
+      buyerAddress,
       subtotalPaise,
       discountPaise: sum((l) => l.discountPaise),
       cgstPaise: sum((l) => l.cgstPaise),
@@ -476,6 +555,7 @@ export class SalesService {
             journalEntryId: revJournal.id,
             cogsJournalEntryId: cogsJournalId,
             arDocumentId: arDocId,
+            paperBillNumber: priced.paperBillNumber,
             createdByActorId: actorId,
           })
           .returning();
@@ -486,6 +566,7 @@ export class SalesService {
             priced.lines.map((l, i) => ({
               businessId,
               saleId,
+              lineNo: i + 1,
               variantId: l.variantId,
               uomId: l.uomId,
               quantity: l.quantity,
@@ -510,6 +591,17 @@ export class SalesService {
             })),
           )
           .returning();
+        for (const line of priced.lines.filter((l) => l.savePrice)) {
+          await tx
+            .update(productVariants)
+            .set({ sellingPricePaise: paiseToBigint(line.unitPricePaise) })
+            .where(and(eq(productVariants.businessId, businessId), eq(productVariants.id, line.variantId)));
+          await this.audit.record(tx, {
+            businessId, actorType: 'USER', actorId, action: 'PRODUCT_PRICE_CHANGED', entityType: 'product_variant',
+            entityId: line.variantId, correlationId,
+            metadata: { saleId, sellingPricePaise: line.unitPricePaise },
+          });
+        }
         const insertedTenders = await tx
           .insert(saleTenders)
           .values(
@@ -523,6 +615,23 @@ export class SalesService {
           )
           .returning();
 
+        if (dto.photoBillId) {
+          await tx
+            .update(photoBills)
+            .set({ status: 'COMPLETED', saleId, updatedAt: new Date() })
+            .where(and(eq(photoBills.businessId, businessId), eq(photoBills.id, dto.photoBillId)));
+          await tx
+            .update(documentAttachments)
+            .set({ entityType: 'SALE', entityId: saleId })
+            .where(
+              and(
+                eq(documentAttachments.businessId, businessId),
+                eq(documentAttachments.entityType, 'PHOTO_BILL'),
+                eq(documentAttachments.entityId, dto.photoBillId),
+              ),
+            );
+        }
+
         await this.audit.record(tx, {
           businessId,
           actorType: 'USER',
@@ -535,6 +644,8 @@ export class SalesService {
             invoiceNumber: seq.formatted,
             totalPaise,
             cogsPaise,
+            photoBillId: dto.photoBillId ?? null,
+            paperBillNumber: priced.paperBillNumber,
             creditOverride,
             priceOverrides: priced.lines
               .filter((l) => l.priceSource === 'OVERRIDE' || l.discountPaise > 0)
@@ -580,10 +691,11 @@ export class SalesService {
     correlationId: string,
     rawBody: unknown,
     idempotencyKey?: string,
+    preview = false,
   ) {
     const dto = parseWithZod(CreateSalesReturnSchema, rawBody);
 
-    const res = await this.idempotency.execute({
+    const res = await this.idempotency[preview ? 'dryRun' : 'execute']({
       businessId,
       actorId,
       idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
@@ -1023,18 +1135,60 @@ export class SalesService {
     return creditNoteId ?? advanceId;
   }
 
+  /**
+   * Links a walk-in sale to a customer afterwards, or corrects such a link while no money owed
+   * depends on it. The buyer details printed on the bill do not change.
+   */
+  async setCustomer(businessId: string, saleId: string, actorId: string, correlationId: string, rawBody: unknown) {
+    const { customerId } = parseWithZod(SetSaleCustomerSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const [sale] = await tx
+        .select()
+        .from(sales)
+        .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)))
+        .for('update');
+      if (!sale) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
+      const [customer] = await tx
+        .select({ name: businessCustomers.displayName })
+        .from(businessCustomers)
+        .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, customerId)));
+      if (!customer) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
+      if (sale.customerId !== customerId) {
+        if (!(await canChangeCustomerInTx(tx, sale))) {
+          throw conflict('The customer of this bill cannot be changed, because their name or money they owe depends on it');
+        }
+        await tx
+          .update(sales)
+          .set({ customerId, customerSetAt: new Date() })
+          .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)));
+        await this.audit.record(tx, {
+          businessId, actorType: 'USER', actorId, action: 'SALE_CUSTOMER_SET',
+          entityType: 'sale', entityId: saleId, correlationId, metadata: { customerId, previousCustomerId: sale.customerId },
+        });
+      }
+      return { id: saleId, customerId, customerName: customer.name };
+    });
+  }
+
   async listSales(businessId: string) {
     return this.db.withTenant(businessId, async (tx) => {
       const rows = await tx
-        .select()
+        .select({ s: sales, customerName: businessCustomers.displayName })
         .from(sales)
+        .leftJoin(
+          businessCustomers,
+          and(eq(businessCustomers.businessId, sales.businessId), eq(businessCustomers.id, sales.customerId)),
+        )
         .where(eq(sales.businessId, businessId))
         .orderBy(desc(sales.createdAt));
       return {
-        sales: rows.map((s) => ({
+        sales: rows.map(({ s, customerName }) => ({
           id: s.id,
           invoiceNumber: s.invoiceNumber,
+          paperBillNumber: s.paperBillNumber,
           customerId: s.customerId,
+          customerName,
+          buyerName: s.buyerName,
           saleDate: s.saleDate,
           totalPaise: bigintToPaise(s.totalPaise),
           paidPaise: bigintToPaise(s.paidPaise),

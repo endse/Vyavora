@@ -70,9 +70,11 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  async refresh(@Body() body: unknown) {
+  async refresh(@Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const dto = parseBody(RefreshSchema, body);
-    return this.authService.refresh(dto);
+    return this.authService.refresh(dto, {
+      userAgent: req.header('user-agent') ?? null,
+    });
   }
 
   @Get('sessions')
@@ -98,6 +100,23 @@ export class AuthController {
     }
     await this.authService.revokeSession(auth.userId, sessionId);
     return { revoked: true, sessionId };
+  }
+
+  @Get('alerts')
+  @UseGuards(JwtAuthGuard)
+  async listAlerts(@CurrentAuth() auth: AuthContext) {
+    return { alerts: await this.authService.listAlerts(auth.userId) };
+  }
+
+  @Post('alerts/:alertId/acknowledge')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async acknowledgeAlert(@CurrentAuth() auth: AuthContext, @Param('alertId') alertId: string) {
+    if (!UUID_REGEX.test(alertId)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Invalid alertId UUID');
+    }
+    await this.authService.acknowledgeAlert(auth.userId, alertId);
+    return { acknowledged: true, alertId };
   }
 
   @Post('logout')

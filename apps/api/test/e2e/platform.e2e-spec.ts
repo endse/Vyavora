@@ -447,7 +447,7 @@ describe('API Platform E2E (PostgreSQL 17 + RLS + Triggers + Redis 7 BullMQ)', (
     // accumulated PENDING rows left in shared vyavora_test by earlier E2E suites).
     let deliveredCount = 0;
     let job = await domainEventsQueue.getJob(committedEventId);
-    for (let i = 0; i < 40 && !job; i += 1) {
+    for (let i = 0; i < 400 && !job; i += 1) {
       const count = await outboxWorker.processPendingBatch(100);
       deliveredCount += count;
       job = await domainEventsQueue.getJob(committedEventId);
@@ -472,5 +472,5 @@ describe('API Platform E2E (PostgreSQL 17 + RLS + Triggers + Redis 7 BullMQ)', (
 
     // Cleanup test job from Redis queue
     await job?.remove();
-  });
+  }, 120_000);
 });

@@ -98,6 +98,43 @@
         ]
       }
     },
+    "/api/v1/auth/alerts": {
+      "get": {
+        "operationId": "AuthController_listAlerts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/alerts/{alertId}/acknowledge": {
+      "post": {
+        "operationId": "AuthController_acknowledgeAlert",
+        "parameters": [
+          {
+            "name": "alertId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "AuthController_logout",
@@ -811,6 +848,20 @@
         ]
       }
     },
+    "/api/v1/accounting/subledger/advances/refund": {
+      "post": {
+        "operationId": "AccountingController_refundAdvance",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
     "/api/v1/accounting/subledger/payments": {
       "post": {
         "operationId": "AccountingController_recordSupplierPayment",
@@ -1065,6 +1116,45 @@
         ]
       }
     },
+    "/api/v1/reports/gst-register": {
+      "get": {
+        "operationId": "ReportsController_gstRegister",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/v1/reports/ageing": {
       "get": {
         "operationId": "ReportsController_ageing",
@@ -1251,6 +1341,20 @@
         ]
       }
     },
+    "/api/v1/commerce/products/import": {
+      "post": {
+        "operationId": "CommerceController_importProducts",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/variants/by-barcode/{barcode}": {
       "get": {
         "operationId": "CommerceController_findByBarcode",
@@ -1366,6 +1470,20 @@
         ],
         "responses": {
           "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/inventory/opening-stock": {
+      "post": {
+        "operationId": "CommerceController_createOpeningStock",
+        "parameters": [],
+        "responses": {
+          "201": {
             "description": ""
           }
         },
@@ -1584,6 +1702,147 @@
         ],
         "responses": {
           "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills": {
+      "post": {
+        "operationId": "CommerceController_createPhotoBill",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "get": {
+        "operationId": "CommerceController_listPhotoBills",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills/{photoBillId}": {
+      "get": {
+        "operationId": "CommerceController_getPhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "patch": {
+        "operationId": "CommerceController_updatePhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills/{photoBillId}/discard": {
+      "post": {
+        "operationId": "CommerceController_discardPhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/photo-bills/{photoBillId}/restore": {
+      "post": {
+        "operationId": "CommerceController_restorePhotoBill",
+        "parameters": [
+          {
+            "name": "photoBillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "description": ""
           }
         },
@@ -1970,6 +2229,45 @@
         ]
       }
     },
+    "/api/v1/commerce/customers/{customerId}/history": {
+      "get": {
+        "operationId": "CommerceController_getCustomerHistory",
+        "parameters": [
+          {
+            "name": "customerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/suppliers/{supplierId}": {
       "get": {
         "operationId": "CommerceController_getSupplierDetail",
@@ -2066,6 +2364,83 @@
             "name": "saleId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/customer": {
+      "post": {
+        "operationId": "CommerceController_setSaleCustomer",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/notes": {
+      "patch": {
+        "operationId": "CommerceController_updateSaleNotes",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/bill.pdf": {
+      "get": {
+        "operationId": "CommerceController_getSaleBill",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paper",
+            "required": true,
+            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -2184,6 +2559,428 @@
         ]
       }
     },
+    "/api/v1/commerce/purchases": {
+      "get": {
+        "operationId": "PurchasesController_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      },
+      "post": {
+        "operationId": "PurchasesController_create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchases/quote": {
+      "post": {
+        "operationId": "PurchasesController_quote",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchases/receive": {
+      "post": {
+        "operationId": "PurchasesController_receive",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchases/receipts/{grnId}": {
+      "get": {
+        "operationId": "PurchasesController_receipt",
+        "parameters": [
+          {
+            "name": "grnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchases/{billId}": {
+      "get": {
+        "operationId": "PurchasesController_detail",
+        "parameters": [
+          {
+            "name": "billId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchases/{billId}/returns": {
+      "post": {
+        "operationId": "PurchasesController_returnGoods",
+        "parameters": [
+          {
+            "name": "billId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchases/{billId}/returns/preview": {
+      "post": {
+        "operationId": "PurchasesController_previewReturn",
+        "parameters": [
+          {
+            "name": "billId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{id}/returns/preview": {
+      "post": {
+        "operationId": "PurchasesController_previewSaleReturn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/payments/received": {
+      "post": {
+        "operationId": "PurchasesController_received",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/payments/made": {
+      "post": {
+        "operationId": "PurchasesController_made",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Purchases"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/expense-types": {
+      "get": {
+        "operationId": "BooksController_expenseTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "operationId": "BooksController_addExpenseType",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/expenses": {
+      "get": {
+        "operationId": "BooksController_listExpenses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "operationId": "BooksController_addExpense",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/money": {
+      "get": {
+        "operationId": "BooksController_book",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/money/moves": {
+      "post": {
+        "operationId": "BooksController_move",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/opening": {
+      "get": {
+        "operationId": "BooksController_openingBalances",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "operationId": "BooksController_setOpening",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/day-end": {
+      "get": {
+        "operationId": "BooksController_readDayEnd",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "operationId": "BooksController_saveDayEnd",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/day-ends": {
+      "get": {
+        "operationId": "BooksController_listDayEnds",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/dues": {
+      "get": {
+        "operationId": "BooksController_dues",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/stock": {
+      "get": {
+        "operationId": "BooksController_stock",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/gst": {
+      "get": {
+        "operationId": "BooksController_gst",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/books.xlsx": {
+      "get": {
+        "operationId": "BooksController_download",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/entries/{entryId}/cancel": {
+      "post": {
+        "operationId": "BooksController_cancel",
+        "parameters": [
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
     "/api/v1/dev/seed-demo-store": {
       "post": {
         "operationId": "DevSeederController_seedDemoStore",
@@ -2287,17 +3084,26 @@
         ]
       }
     },
-    "/api/v1/assistant/messages": {
+    "/api/v1/attachments/{attachmentId}/restore": {
       "post": {
-        "operationId": "AssistantController_sendMessage",
-        "parameters": [],
+        "operationId": "AttachmentsController_restore",
+        "parameters": [
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
-          "201": {
+          "200": {
             "description": ""
           }
         },
         "tags": [
-          "Assistant"
+          "Attachments"
         ]
       }
     },
@@ -2335,6 +3141,217 @@
         },
         "tags": [
           "Assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/messages": {
+      "post": {
+        "operationId": "AgentController_sendMessage",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/runs": {
+      "post": {
+        "operationId": "AgentController_startRun",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/runs/{runId}": {
+      "get": {
+        "operationId": "AgentController_getRun",
+        "parameters": [
+          {
+            "name": "runId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/runs/{runId}/events": {
+      "get": {
+        "operationId": "AgentController_events",
+        "parameters": [
+          {
+            "name": "runId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/runs/{runId}/cancel": {
+      "post": {
+        "operationId": "AgentController_cancel",
+        "parameters": [
+          {
+            "name": "runId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/actions": {
+      "get": {
+        "operationId": "AgentController_listActions",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/actions/{actionId}": {
+      "get": {
+        "operationId": "AgentController_getAction",
+        "parameters": [
+          {
+            "name": "actionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/actions/{actionId}/approve": {
+      "post": {
+        "operationId": "AgentController_approve",
+        "parameters": [
+          {
+            "name": "actionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/actions/{actionId}/reject": {
+      "post": {
+        "operationId": "AgentController_reject",
+        "parameters": [
+          {
+            "name": "actionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
+        ]
+      }
+    },
+    "/api/v1/assistant/policy": {
+      "get": {
+        "operationId": "AgentController_policy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Agent"
         ]
       }
     }

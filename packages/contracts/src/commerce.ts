@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
 import {
   NonNegativePaiseSchema,
   PositivePaiseSchema,
@@ -6,17 +7,9 @@ import {
   RateDecimalSchema,
 } from './money.js';
 
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
-const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+export const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
+export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
-const IsoDateSchema = z
-  .string()
-  .regex(ISO_DATE_REGEX, 'Date must be in YYYY-MM-DD format')
-  .refine((v) => {
-    const d = new Date(`${v}T00:00:00Z`);
-    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
-  }, 'Date must be a real calendar date');
 /** Two-digit GST state code, e.g. 27 for Maharashtra. */
 export const GstStateCodeSchema = z.string().regex(/^\d{2}$/, 'State code must be 2 digits');
 
@@ -40,6 +33,7 @@ export const CreateCustomerSchema = z.object({
   /** 0 means no limit has been set. */
   creditLimitPaise: NonNegativePaiseSchema.default(0),
   priceListId: z.string().uuid().optional(),
+  address: z.string().trim().min(1).max(500).optional(),
 });
 export type CreateCustomerDto = z.infer<typeof CreateCustomerSchema>;
 
@@ -51,6 +45,7 @@ export const CreateSupplierSchema = z.object({
   gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
   creditTermsDays: z.number().int().min(0).max(365).default(30),
   poAcceptanceMethod: z.enum(['VERBAL', 'DIGITAL', 'BOTH']).default('BOTH'),
+  address: z.string().trim().min(1).max(500).optional(),
 });
 export type CreateSupplierDto = z.infer<typeof CreateSupplierSchema>;
 
@@ -59,6 +54,24 @@ export type CreateSupplierDto = z.infer<typeof CreateSupplierSchema>;
 export const UomDimensionSchema = z.enum(['COUNT', 'WEIGHT', 'VOLUME', 'LENGTH', 'AREA', 'PACK']);
 export const StockModeSchema = z.enum(['BASE', 'PACKAGING', 'HYBRID']);
 export const PickingPolicySchema = z.enum(['FIFO', 'FEFO', 'MANUAL']);
+
+/** Units a shop can use without setting them up first; codes follow the GST unit list. */
+export const STANDARD_UNITS = [
+  { code: 'PCS', name: 'Piece', dimension: 'COUNT' },
+  { code: 'MTR', name: 'Metre', dimension: 'LENGTH' },
+  { code: 'KGS', name: 'Kilogram', dimension: 'WEIGHT' },
+  { code: 'LTR', name: 'Litre', dimension: 'VOLUME' },
+  { code: 'BDL', name: 'Bundle', dimension: 'PACK' },
+  { code: 'BOX', name: 'Box', dimension: 'PACK' },
+  { code: 'PAC', name: 'Packet', dimension: 'PACK' },
+  { code: 'ROL', name: 'Roll', dimension: 'PACK' },
+  { code: 'SET', name: 'Set', dimension: 'COUNT' },
+  { code: 'BAG', name: 'Bag', dimension: 'PACK' },
+] as const;
+export type StandardUnitCode = (typeof STANDARD_UNITS)[number]['code'];
+export const StandardUnitCodeSchema = z.enum(
+  STANDARD_UNITS.map((u) => u.code) as [StandardUnitCode, ...StandardUnitCode[]],
+);
 
 export const CreateUomSchema = z.object({
   code: z.string().trim().min(1).max(16),
@@ -76,7 +89,8 @@ export const CreateUomConversionSchema = z.object({
 export type CreateUomConversionDto = z.infer<typeof CreateUomConversionSchema>;
 
 export const CreateVariantInputSchema = z.object({
-  sku: z.string().trim().min(1).max(64),
+  /** Left out, the server makes one up. */
+  sku: z.string().trim().min(1).max(64).optional(),
   barcode: z.string().trim().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(160),
   sellingPricePaise: NonNegativePaiseSchema,
@@ -87,12 +101,16 @@ export const CreateVariantInputSchema = z.object({
 });
 export type CreateVariantInputDto = z.infer<typeof CreateVariantInputSchema>;
 
-export const CreateProductSchema = z.object({
+export const CreateProductSchema = z
+  .object({
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(500).optional(),
   hsnSac: z.string().trim().max(16).optional(),
   taxRatePercent: RateDecimalSchema.default('0.0000'),
-  baseUomId: z.string().uuid(),
+  /** Give one of these two. */
+  baseUomId: z.string().uuid().optional(),
+  unitCode: StandardUnitCodeSchema.optional(),
+  reviewNote: z.string().trim().min(1).max(300).optional(),
   stockMode: StockModeSchema.default('BASE'),
   pickingPolicy: PickingPolicySchema.default('FIFO'),
   trackBatch: z.boolean().default(false),
@@ -100,7 +118,11 @@ export const CreateProductSchema = z.object({
   // PD-045: new products are unpublished by default
   isPublished: z.boolean().default(false),
   variants: z.array(CreateVariantInputSchema).min(1),
-});
+  })
+  .refine((v) => Boolean(v.baseUomId) !== Boolean(v.unitCode), {
+    message: 'Give either baseUomId or unitCode',
+    path: ['unitCode'],
+  });
 export type CreateProductDto = z.infer<typeof CreateProductSchema>;
 
 // --- Sales & POS ---
@@ -113,6 +135,8 @@ export const SaleLineInputSchema = z.object({
   uomId: z.string().uuid().optional(),
   quantity: PositiveQuantityDecimalSchema,
   unitPricePaise: NonNegativePaiseSchema.optional(),
+  /** Keep unitPricePaise as the item's usual price for the next sale. */
+  rememberPrice: z.boolean().optional(),
   discountPaise: NonNegativePaiseSchema.default(0),
   /** Sell from a specific batch instead of the automatic earliest-expiry pick. */
   batchId: z.string().uuid().optional(),
@@ -129,6 +153,8 @@ export const SaleTenderInputSchema = z.object({
 });
 export type SaleTenderInputDto = z.infer<typeof SaleTenderInputSchema>;
 
+export const PaperBillNumberSchema = z.string().trim().min(1).max(40);
+
 export const CreateSaleSchema = z.object({
   customerId: z.string().uuid().optional(),
   saleDate: IsoDateSchema,
@@ -141,6 +167,10 @@ export const CreateSaleSchema = z.object({
   buyerAddress: z.string().trim().min(1).max(500).optional(),
   description: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(500).optional(),
+  /** The number on the shop's handwritten bill for this sale. */
+  paperBillNumber: PaperBillNumberSchema.optional(),
+  /** The photographed bill this sale completes; its files move to the sale. */
+  photoBillId: z.string().uuid().optional(),
   /** Lets an authorised user exceed the customer's credit limit; recorded in the audit log. */
   creditOverrideReason: z.string().trim().min(3).max(300).optional(),
   lines: z.array(SaleLineInputSchema).min(1),
@@ -150,6 +180,86 @@ export type CreateSaleDto = z.infer<typeof CreateSaleSchema>;
 
 export const QuoteSaleSchema = CreateSaleSchema.omit({ tenders: true });
 export type QuoteSaleDto = z.infer<typeof QuoteSaleSchema>;
+
+/** The only part of a posted sale that can change; amounts are corrected with a return. */
+export const UpdateSaleNotesSchema = z.object({ description: z.string().trim().max(500) });
+export type UpdateSaleNotesDto = z.infer<typeof UpdateSaleNotesSchema>;
+
+/** Names the customer of a walk-in sale afterwards, or corrects that. What was printed on the bill stays as it was. */
+export const SetSaleCustomerSchema = z.object({ customerId: z.string().uuid() });
+
+// --- Photographed paper bills waiting to be typed in ---
+
+export const PHOTO_BILL_STATUSES = ['PENDING', 'COMPLETED', 'DISCARDED'] as const;
+export const PhotoBillStatusSchema = z.enum(PHOTO_BILL_STATUSES);
+export type PhotoBillStatus = z.infer<typeof PhotoBillStatusSchema>;
+
+export const CreatePhotoBillSchema = z.object({
+  customerId: z.string().uuid().optional(),
+  billDate: IsoDateSchema.optional(),
+  paperBillNumber: PaperBillNumberSchema.optional(),
+  note: z.string().trim().min(1).max(500).optional(),
+});
+export type CreatePhotoBillDto = z.infer<typeof CreatePhotoBillSchema>;
+
+/** Null clears a detail. */
+export const UpdatePhotoBillSchema = z
+  .object({
+    customerId: z.string().uuid().nullable().optional(),
+    billDate: IsoDateSchema.nullable().optional(),
+    paperBillNumber: PaperBillNumberSchema.nullable().optional(),
+    note: z.string().trim().min(1).max(500).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Give at least one detail to change' });
+export type UpdatePhotoBillDto = z.infer<typeof UpdatePhotoBillSchema>;
+
+export interface PhotoBill {
+  id: string;
+  status: PhotoBillStatus;
+  customerId: string | null;
+  customerName: string | null;
+  billDate: string | null;
+  paperBillNumber: string | null;
+  note: string | null;
+  saleId: string | null;
+  fileCount: number;
+  createdAt: string;
+}
+
+// --- Customer history ---
+
+/**
+ * OPENING is what stood between them when the shop started. INVOICE is an amount entered in the books
+ * without a bill.
+ */
+export const CUSTOMER_HISTORY_TYPES = [
+  'BILL', 'PAYMENT', 'PAYMENT_CANCELLED', 'RETURN', 'REFUND', 'INVOICE', 'INVOICE_CANCELLED',
+  'OPENING', 'OPENING_CANCELLED',
+] as const;
+export type CustomerHistoryType = (typeof CUSTOMER_HISTORY_TYPES)[number];
+
+export interface CustomerHistoryEntry {
+  id: string;
+  type: CustomerHistoryType;
+  date: string;
+  number: string;
+  /** Always positive; the type says which way the money went. */
+  amountPaise: number;
+  /** What this added to the amount owed; negative when it took some off, 0 when it was settled in cash. */
+  dueChangePaise: number;
+  /** What the customer owed after this; negative when they had paid extra. */
+  balancePaise: number;
+  /** For a bill, what was paid when it was made. */
+  paidPaise: number | null;
+  /** For a bill or a return, the sale to open. */
+  saleId: string | null;
+  /** For a payment or refund, the cash or bank account used. */
+  account: string | null;
+  fileCount: number;
+}
+
+export const BillPaperSchema = z.enum(['A4', 'A5']);
+export type BillPaper = z.infer<typeof BillPaperSchema>;
 
 /** Why stock was written off. A miscount reverses no GST credit because the goods never left. */
 export const StockLossReasonSchema = z.enum([
@@ -269,6 +379,50 @@ export const CreatePurchaseReturnSchema = z.object({
 });
 export type CreatePurchaseReturnDto = z.infer<typeof CreatePurchaseReturnSchema>;
 
+// --- Opening stock ---
+
+export const OpeningStockLineSchema = z.object({
+  variantId: z.string().uuid(),
+  /** Defaults to the product's base unit; quantity and cost are both in this unit. */
+  uomId: z.string().uuid().optional(),
+  quantity: PositiveQuantityDecimalSchema,
+  /** What the shop paid, before GST it claimed as credit. */
+  unitCostPaise: PositivePaiseSchema,
+  batchCode: z.string().trim().min(1).max(64).optional(),
+  expiryDate: IsoDateSchema.optional(),
+});
+
+export const CreateOpeningStockSchema = z.object({
+  asOfDate: IsoDateSchema,
+  lines: z.array(OpeningStockLineSchema).min(1).max(500),
+});
+export type CreateOpeningStockDto = z.infer<typeof CreateOpeningStockSchema>;
+
+// --- Product list import ---
+
+export const ImportProductRowSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  hsnSac: z.string().trim().regex(/^\d{4,8}$/, 'HSN must have 4 to 8 digits').optional(),
+  taxRatePercent: RateDecimalSchema,
+  unitCode: StandardUnitCodeSchema,
+  /** Cost of one unit; costIncludesTax says whether GST is inside it. */
+  costPaise: NonNegativePaiseSchema.default(0),
+  /** GST included. 0 means the price is typed on the first bill. */
+  sellingPricePaise: NonNegativePaiseSchema.default(0),
+  openingQty: NonNegativeQuantityDecimalSchema.default('0.000000'),
+  reviewNote: z.string().trim().min(1).max(300).optional(),
+});
+export type ImportProductRow = z.input<typeof ImportProductRowSchema>;
+
+export const ImportProductsSchema = z.object({
+  asOfDate: IsoDateSchema,
+  costIncludesTax: z.boolean(),
+  /** Leave out items whose name is already in the shop, instead of refusing the whole list. */
+  skipExisting: z.boolean().default(false),
+  rows: z.array(ImportProductRowSchema).min(1).max(1000),
+});
+export type ImportProductsDto = z.infer<typeof ImportProductsSchema>;
+
 // --- Stocktake & Repacking ---
 
 export const CreateStocktakeSchema = z.object({
@@ -337,6 +491,8 @@ export const CreateExpenseSchema = z.object({
   taxMode: TaxModeSchema.default('EXEMPT'),
   subtotalPaise: PositivePaiseSchema,
   taxPaise: NonNegativePaiseSchema.default(0),
+  /** The GST rate printed on the bill, for the register. */
+  taxRatePercent: RateDecimalSchema.optional(),
   paymentStatus: z.enum(['PAID', 'UNPAID']).default('PAID'),
   paymentMode: z.enum(['CASH', 'BANK', 'UPI']).optional(),
   dueDate: IsoDateSchema.optional(),

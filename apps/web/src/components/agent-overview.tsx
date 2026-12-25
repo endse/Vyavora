@@ -66,7 +66,7 @@ export function AgentOverview({
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="display-type text-[24px] font-semibold tracking-[-0.035em] text-ink sm:text-[26px]">
-                Good morning, Arjun
+                Hello
               </h1>
               <Badge tone="lime">
                 <Sparkles size={11} />
@@ -80,7 +80,7 @@ export function AgentOverview({
                   ? `${scopedBusinesses.length} consolidated business reports`
                   : activeBusiness.name}
               </span>{" "}
-              · Saturday, 20 June 2026
+              · {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </p>
           </div>
 

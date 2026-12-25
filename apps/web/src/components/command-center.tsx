@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -36,6 +36,7 @@ import type { ModuleId } from "@/types";
 
 export function CommandCenter() {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     businesses,
     products,
@@ -48,7 +49,9 @@ export function CommandCenter() {
     setActiveInvoiceId,
   } = useVyavora();
 
-  const [activeModule, setActiveModule] = useState<ModuleId>("overview");
+  const [activeModule, setActiveModule] = useState<ModuleId>(
+    () => moduleItems.find((item) => item.id === pathname.split("/")[2])?.id ?? "overview",
+  );
   const [purchaseInvoiceId, setPurchaseInvoiceId] = useState<string | undefined>();
   const [purchaseRequest, setPurchaseRequest] = useState(0);
   const [range, setRange] = useState<"weekly" | "monthly">("weekly");
@@ -175,10 +178,10 @@ export function CommandCenter() {
                   <span>Adaptive Business Command Center</span>
                 </div>
                 <h1 className="display-type text-[28px] font-semibold tracking-[-0.04em] text-ink sm:text-[32px]">
-                  Good morning, Arjun.
+                  Hello.
                 </h1>
                 <p className="mt-1.5 text-[13.5px] text-muted">
-                  Saturday, 20 June · Live operating state{" "}
+                  {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} · Live operating state{" "}
                   {isConsolidated ? (
                     <span>across your selected books</span>
                   ) : (
@@ -684,7 +687,7 @@ export function CommandCenter() {
                     ))
                   ) : (
                     <p className="p-8 text-center text-[12.5px] text-muted">
-                      No supplier demo activity in this book.
+                      No supplier activity yet.
                     </p>
                   )}
                 </div>
@@ -771,7 +774,7 @@ export function CommandCenter() {
 
             <footer className="flex flex-col gap-2 py-6 font-mono text-[11px] text-faint sm:flex-row sm:items-center sm:justify-between">
               <span>Vyavora Command Center · Concept 01</span>
-              <span>Fictional data · Local prototype state · Zero real transactions</span>
+              <span>All amounts in INR</span>
             </footer>
           </div>
         </main>

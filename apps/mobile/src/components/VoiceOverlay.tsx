@@ -27,7 +27,7 @@ import {
   Square,
 } from 'lucide-react-native';
 import type { VoiceState } from '../native/voice-engine';
-import { palette } from '../theme';
+import { palette, themed } from '../theme';
 
 export interface VoiceOverlayProps {
   visible: boolean;
@@ -337,7 +337,7 @@ export function VoiceOverlay({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.bg },
   header: {
     flexDirection: 'row',
@@ -588,4 +588,4 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   privacyText: { color: palette.faint, fontSize: 10.5 },
-});
+}));

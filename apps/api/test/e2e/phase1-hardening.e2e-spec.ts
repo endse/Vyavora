@@ -260,8 +260,15 @@ describe('Phase 1 hardening E2E', () => {
   });
 
   describe('ledger', () => {
-    const customer = crypto.randomUUID();
-    const supplier = crypto.randomUUID();
+    let customer: string;
+    let supplier: string;
+    const party = async (kind: 'customers' | 'suppliers') =>
+      (await call('post', `/commerce/${kind}`).send({ displayName: 'Party' }).expect(201)).body.data.id as string;
+
+    beforeAll(async () => {
+      customer = await party('customers');
+      supplier = await party('suppliers');
+    });
 
     it('rejects reserved source types and reversal of a reversal', async () => {
       const body = {
@@ -353,7 +360,7 @@ describe('Phase 1 hardening E2E', () => {
           totalPaise: 10_000,
         });
       await bill(supplier).expect(201);
-      await bill(crypto.randomUUID()).expect(201);
+      await bill(await party('suppliers')).expect(201);
       await bill(supplier).expect(409);
     });
 

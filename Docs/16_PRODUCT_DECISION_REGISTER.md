@@ -138,7 +138,7 @@
 
 | ID | Confirmed decision |
 |---|---|
-| PD-140 | Native Android Kotlin/Jetpack Compose; not a WebView wrapper. |
+| PD-140 | Android app in React Native with native Kotlin modules (ADR-011); not a WebView wrapper. |
 | PD-141 | Full-duplex voice and explicit background session support desired. |
 | PD-142 | Optional wake-word/system-assistant integration; existing Google assistant remains unless user switches. |
 | PD-143 | Default wake phrase “Hey Vyavora”; custom phrases only when model supports. |

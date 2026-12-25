@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpenText,
@@ -36,9 +36,13 @@ import {
 } from "@/components/inventory-purchases";
 import { InvoiceRegister } from "@/components/invoice-register";
 import { Badge, Button, EmptyState, Modal, ThemeToggle } from "@/components/ui";
+import { AgentActionList } from "@/components/agent-actions";
 import { useVyavora } from "@/components/vyavora-provider";
 import { registryList } from "@/components/registry";
-import { apiRequest } from "@/lib/api-client";
+import { showDemo } from "@/lib/demo";
+import { BusinessDetailsForm } from "@/components/business-details-form";
+import { apiRequest, newIdempotencyKey } from "@/lib/api-client";
+import { todayIst } from "@/lib/dates";
 import { cn, compactInr, inr } from "@/lib/utils";
 import type { Customer, Invoice, ModuleId } from "@/types";
 
@@ -245,6 +249,9 @@ function ExpensesView() {
   }));
   const total = rows.reduce((sum, item) => sum + item.amount, 0);
 
+  /** One key per expense, so pressing save again after a lost reply cannot post it twice. */
+  const expenseKey = useRef(newIdempotencyKey());
+
   const save = () => {
     const rupees = Number(amount);
     if (!vendor.trim() || !rupees || rupees <= 0) return;
@@ -273,9 +280,9 @@ function ExpensesView() {
         method: "POST",
         token: session.accessToken,
         businessId: bizId,
-        idempotencyKey: `web-exp-${Date.now()}`,
+        idempotencyKey: expenseKey.current,
         body: {
-          expenseDate: new Date().toISOString().slice(0, 10),
+          expenseDate: todayIst(),
           categoryId,
           description: vendor.trim(),
           taxMode: "EXEMPT",
@@ -285,6 +292,7 @@ function ExpensesView() {
           paymentMode,
         },
       });
+      expenseKey.current = newIdempotencyKey();
       await refreshLiveData();
       setOpen(false);
       setVendor("");
@@ -726,6 +734,8 @@ function ApprovalsView() {
           </span>
         </div>
 
+        <AgentActionList />
+
         <section className="os-panel overflow-hidden rounded-xl">
           {filtered.map((approval) => (
             <ApprovalCard key={approval.id} approval={approval} />
@@ -755,9 +765,6 @@ function ApprovalsView() {
 }
 
 function SettingsView() {
-  const { session, activeBusiness, activeBusinessId, refreshLiveData, pushToast } = useVyavora();
-  const [name, setName] = useState(activeBusiness.name);
-  const [saving, setSaving] = useState(false);
   const [registryQuery, setRegistryQuery] = useState("");
   const [preferences, setPreferences] = useState({
     briefing: true,
@@ -776,71 +783,25 @@ function SettingsView() {
     <div className="animate-os-enter min-h-0 flex-1 overflow-auto bg-canvas">
       <div className="border-b border-linesoft bg-surface px-5 py-4.5 sm:px-6">
         <h1 className="display-type text-[19px] font-semibold tracking-[-0.025em] text-ink">
-          System settings &amp; AG-UI registry
+          Settings
         </h1>
         <p className="mt-1 text-[12.5px] text-muted">
-          Entity preferences and the typed React component registry powering Vyavora.
+          Your shop's details and how Vyavora looks.
         </p>
       </div>
 
       <div className="mx-auto max-w-5xl space-y-5 p-5 sm:p-6">
         <section className="os-panel overflow-hidden rounded-xl">
           <SectionHeader
-            title="Business profile"
-            subtitle="Changes apply to local prototype state only"
+            title="Shop details"
+            subtitle="Printed on every bill"
           />
-          <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-            <label>
-              <span className="mb-2 block text-[12px] font-medium text-muted">Display name</span>
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                className="os-well h-10.5 w-full rounded-xl px-3.5 text-[13.5px] text-ink outline-none focus:border-lime"
-              />
-            </label>
-            <label>
-              <span className="mb-2 block text-[12px] font-medium text-muted">GSTIN</span>
-              <input
-                value={activeBusiness.gstin}
-                readOnly
-                className="h-10.5 w-full rounded-xl border border-linesoft bg-surface2/70 px-3.5 font-mono text-[13px] text-muted"
-              />
-            </label>
-            <div>
-              <span className="mb-2 block text-[12px] font-medium text-muted">Appearance</span>
-              <div className="os-well flex h-10.5 items-center justify-between rounded-xl px-3.5">
-                <span className="text-[13px] text-ink">Graphite dark / daylight theme</span>
-                <ThemeToggle />
-              </div>
-            </div>
-            <div className="flex items-end">
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={saving || !name.trim()}
-                onClick={() => {
-                  if (!session) {
-                    pushToast("Sign in required", "Connect live PostgreSQL store to save.", "warning");
-                    return;
-                  }
-                  const bizId = activeBusinessId || session.businessId;
-                  setSaving(true);
-                  void apiRequest(`/api/v1/businesses/${bizId}`, {
-                    method: "PATCH",
-                    token: session.accessToken,
-                    businessId: bizId,
-                    body: { displayName: name.trim() },
-                  })
-                    .then(() => refreshLiveData())
-                    .then(() =>
-                      pushToast("Business profile saved", `Updated to ${name.trim()} in PostgreSQL 17.`, "success")
-                    )
-                    .catch((e) => pushToast("Save failed", String(e), "warning"))
-                    .finally(() => setSaving(false));
-                }}
-              >
-                {saving ? "Saving…" : "Save preferences"}
-              </Button>
+          <BusinessDetailsForm />
+          <div className="border-t border-linesoft px-5 py-4 sm:px-6">
+            <span className="mb-2 block text-[12px] font-medium text-muted">Appearance</span>
+            <div className="os-well flex h-10.5 max-w-sm items-center justify-between rounded-xl px-3.5">
+              <span className="text-[13px] text-ink">Dark or light</span>
+              <ThemeToggle />
             </div>
           </div>
         </section>
@@ -906,61 +867,65 @@ function SettingsView() {
           </div>
         </section>
 
-        <section className="os-panel overflow-hidden rounded-xl">
-          <SectionHeader
-            title="Component registry"
-            subtitle={`${registryList.length} predefined React components · Zero arbitrary HTML or JavaScript`}
-            action={<Badge tone="lime">AG-UI ready</Badge>}
-          />
-          <div className="border-b border-linesoft bg-surface2/35 p-4 sm:px-6">
-            <label className="relative block max-w-sm">
-              <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
-              <input
-                value={registryQuery}
-                onChange={(event) => setRegistryQuery(event.target.value)}
-                placeholder="Filter registry components…"
-                className="os-well h-9 w-full rounded-lg pl-9 pr-3 text-[13px] text-ink outline-none focus:border-lime"
+        {showDemo && (
+          <>
+            <section className="os-panel overflow-hidden rounded-xl">
+              <SectionHeader
+                title="Component registry"
+                subtitle={`${registryList.length} predefined React components · Zero arbitrary HTML or JavaScript`}
+                action={<Badge tone="lime">AG-UI ready</Badge>}
               />
-            </label>
-          </div>
-
-          <div className="grid gap-px bg-linesoft md:grid-cols-2">
-            {filteredRegistry.map((item) => (
-              <div
-                key={item.id}
-                className="bg-surface p-5 transition-colors hover:bg-surface2/35"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-mono text-[13px] font-semibold text-lime">{item.id}</p>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-surface2 px-2 py-0.5 font-mono text-[10px] capitalize text-muted">
-                      {item.category}
-                    </span>
-                    <span className="font-mono text-[10.5px] text-faint">v{item.version}</span>
-                  </div>
-                </div>
-                <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{item.description}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {item.states.map((state) => (
-                    <span
-                      key={state}
-                      className="rounded-md border border-linesoft bg-surface2/75 px-2 py-0.5 font-mono text-[10px] text-muted"
-                    >
-                      {state}
-                    </span>
-                  ))}
-                </div>
+              <div className="border-b border-linesoft bg-surface2/35 p-4 sm:px-6">
+                <label className="relative block max-w-sm">
+                  <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+                  <input
+                    value={registryQuery}
+                    onChange={(event) => setRegistryQuery(event.target.value)}
+                    placeholder="Filter registry components…"
+                    className="os-well h-9 w-full rounded-lg pl-9 pr-3 text-[13px] text-ink outline-none focus:border-lime"
+                  />
+                </label>
               </div>
-            ))}
-          </div>
-        </section>
 
-        <p className="flex items-start gap-2 pb-4 text-[11.5px] leading-relaxed text-muted">
-          <CircleAlert size={13} className="mt-0.5 shrink-0 text-faint" />
-          <span>
-            Vyavora is an interactive frontend prototype. The registry defines the strict UI boundary for a future AG-UI client; this demo uses a simulated event provider and local mock state.
-          </span>
-        </p>
+              <div className="grid gap-px bg-linesoft md:grid-cols-2">
+                {filteredRegistry.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-surface p-5 transition-colors hover:bg-surface2/35"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono text-[13px] font-semibold text-lime">{item.id}</p>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-surface2 px-2 py-0.5 font-mono text-[10px] capitalize text-muted">
+                          {item.category}
+                        </span>
+                        <span className="font-mono text-[10.5px] text-faint">v{item.version}</span>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{item.description}</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {item.states.map((state) => (
+                        <span
+                          key={state}
+                          className="rounded-md border border-linesoft bg-surface2/75 px-2 py-0.5 font-mono text-[10px] text-muted"
+                        >
+                          {state}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <p className="flex items-start gap-2 pb-4 text-[11.5px] leading-relaxed text-muted">
+              <CircleAlert size={13} className="mt-0.5 shrink-0 text-faint" />
+              <span>
+                Vyavora is an interactive frontend prototype. The registry defines the strict UI boundary for a future AG-UI client; this demo uses a simulated event provider and local mock state.
+              </span>
+            </p>
+          </>
+        )}
       </div>
     </div>
   );

@@ -17,16 +17,16 @@ import {
 import { SearchCombobox } from "@/components/sales/sales-search";
 import { Badge, Button } from "@/components/ui";
 import { useVyavora } from "@/components/vyavora-provider";
+import { newIdempotencyKey } from "@/lib/api-client";
 import {
   customerMatchesSearch,
   filesToSaleAttachments,
   getCustomerCode,
   productMatchesSearch,
-  snapshotCustomer,
   saleInr,
 } from "@/lib/sales";
 import { cn } from "@/lib/utils";
-import type { Customer, Product, SaleAttachment, SaleLineItem, SaleRecord } from "@/types";
+import type { Customer, Product, SaleAttachment, SaleLineItem } from "@/types";
 
 export function SaleDraftForm({
   variant = "web",
@@ -34,14 +34,14 @@ export function SaleDraftForm({
   onCancel,
 }: {
   variant?: "web" | "android";
-  onSaved: (sale: SaleRecord) => void;
+  onSaved: (sale: { id: string }) => void;
   onCancel?: () => void;
 }) {
   const {
     products,
     visibleCustomers,
     scopedBusinesses,
-    sales,
+    activeBusiness,
     saveSale,
     pushToast,
   } = useVyavora();
@@ -53,6 +53,8 @@ export function SaleDraftForm({
   const [description, setDescription] = useState("");
   const [attachments, setAttachments] = useState<SaleAttachment[]>([]);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [idempotencyKey] = useState(newIdempotencyKey);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
@@ -151,7 +153,7 @@ export function SaleDraftForm({
     setError("");
   };
 
-  const save = () => {
+  const save = async () => {
     if (!customer) {
       setError("Search and select a customer before saving.");
       return;
@@ -172,34 +174,23 @@ export function SaleDraftForm({
       return;
     }
 
-    const id = `sale-${Date.now()}`;
-    const draftNumber = sales.filter(
-      (sale) => sale.businessId === customer.businessId && sale.status === "draft"
-    ).length;
-    const sale: SaleRecord = {
-      id,
-      number: `DRAFT-${String(draftNumber + 27).padStart(3, "0")}`,
-      businessId: customer.businessId,
-      customer: snapshotCustomer(customer),
-      items: finalItems,
-      total,
-      description: description.trim(),
-      attachments: attachments.map((file, index) => ({
-        ...file,
-        id: `${id}-bill-${index + 1}`,
-      })),
-      status: "draft",
-      createdAt: "Just now",
-      updatedAt: "Just now",
-    };
-
-    saveSale(sale);
-    pushToast(
-      `${sale.number} saved with all details`,
-      `${finalItems.length} line ${finalItems.length === 1 ? "item" : "items"} and ${sale.attachments.length} bill ${sale.attachments.length === 1 ? "image" : "images"} preserved with the sale in local prototype state. No invoice, stock change, or payment occurred.`,
-      "success"
-    );
-    onSaved(sale);
+    setError("");
+    setSaving(true);
+    try {
+      const posted = await saveSale({
+        idempotencyKey,
+        customerId: customer.id,
+        description: description.trim(),
+        items: finalItems,
+        files: attachments.flatMap((item) => (item.file ? [item.file] : [])),
+      });
+      pushToast(`${posted.invoiceNumber} saved`, `Cash sale of ${saleInr(posted.totalPaise / 100)}`, "success");
+      onSaved(posted);
+    } catch (e) {
+      // Everything typed stays in the form, so the sale can be tried again.
+      setError(`The sale was not saved. ${e instanceof Error ? e.message : String(e)}`);
+      setSaving(false);
+    }
   };
 
   return (
@@ -257,7 +248,7 @@ export function SaleDraftForm({
         {customer && (
           <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted">
             <Info size={12} className="text-lime" />
-            Products are limited to the customer’s book: {customer.businessId === "sharma" ? "Sharma General Store" : customer.businessId === "northstar" ? "Northstar Wholesale" : "City Retail Traders"}.
+            Products are limited to the customer’s book: {activeBusiness.name}.
           </p>
         )}
       </section>
@@ -448,7 +439,7 @@ export function SaleDraftForm({
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold text-ink">Physical bill images</p>
               <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
-                Upload one or more photos of the handwritten or printed bill. Images stay local to this prototype.
+                Upload one or more photos of the handwritten or printed bill. They are uploaded when the sale is saved.
               </p>
             </div>
           </div>
@@ -503,7 +494,7 @@ export function SaleDraftForm({
       <div className="rounded-2xl border border-lime/25 bg-lime/[0.06] p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-[12px] text-muted">Sale total</p>
+            <p className="text-[12px] text-muted">Items total</p>
             <p className="mt-0.5 text-[11px] text-faint">
               {items.length + (currentLineValid ? 1 : 0)} line {(items.length + (currentLineValid ? 1 : 0)) === 1 ? "item" : "items"} · {attachments.length} bill {(attachments.length === 1 ? "image" : "images")}
             </p>
@@ -516,7 +507,7 @@ export function SaleDraftForm({
 
       <p className="flex items-start gap-2 text-[11px] leading-relaxed text-muted">
         <Info size={13} className="mt-0.5 shrink-0 text-faint" />
-        Saving preserves this exact draft locally. It does not issue an invoice, reduce stock, collect payment, or upload bill images.
+        Saving records a cash sale: it creates the bill number, reduces stock and posts to the books. GST is added on top for items whose price does not include it.
       </p>
 
       <div className="flex gap-2.5">
@@ -528,12 +519,12 @@ export function SaleDraftForm({
         <Button
           type="button"
           variant="primary"
-          disabled={!customer || displayedTotal <= 0 || (!items.length && !currentLineValid)}
-          onClick={save}
+          disabled={saving || !customer || displayedTotal <= 0 || (!items.length && !currentLineValid)}
+          onClick={() => void save()}
           className={cn("android-press min-h-12 flex-1 rounded-2xl", !android && "ml-auto flex-none px-5")}
         >
           {customer && displayedTotal > 0 ? <Check size={16} /> : <Save size={15} />}
-          Save &amp; open sale
+          {saving ? "Saving…" : "Save cash sale"}
         </Button>
       </div>
     </div>

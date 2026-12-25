@@ -3,14 +3,18 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { bigintToPaise } from '../../common/money';
 import { DatabaseService } from '../../database/database.service';
 import {
-  expenses,
   goodsReceipts,
   inventoryShortages,
   stocktakes,
   supplierBills,
 } from '../../database/schema';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
+import { outstandingByPartyInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
+
+/** Expenses that still count: cancelling one reverses its journal. */
+const liveExpenses = sql`(SELECT x.* FROM expenses x
+  JOIN journal_entries j ON j.business_id = x.business_id AND j.id = x.journal_entry_id AND j.status = 'POSTED') e`;
 
 @Injectable()
 export class DashboardService {
@@ -136,7 +140,52 @@ export class DashboardService {
     });
   }
 
-  async getDashboard(businessId: string) {
+  /** Net sales, cost and expenses between two business dates, inclusive. */
+  async getPeriodTotals(businessId: string, from: string, to: string) {
+    return this.db.withTenant(businessId, async (tx) => {
+      const res = await tx.execute(sql`
+        SELECT
+          (SELECT COALESCE(SUM(total_paise - cgst_paise - sgst_paise - igst_paise), 0) FROM sales
+              WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to})
+            - (SELECT COALESCE(SUM(total_paise - tax_paise), 0) FROM sales_returns
+              WHERE business_id = ${businessId} AND return_date BETWEEN ${from} AND ${to}) AS sales_paise,
+          (SELECT COALESCE(SUM(cogs_paise), 0) FROM sales
+              WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to})
+            - (SELECT COALESCE(SUM(cogs_reversed_paise), 0) FROM sales_returns
+              WHERE business_id = ${businessId} AND return_date BETWEEN ${from} AND ${to}) AS cogs_paise,
+          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM ${liveExpenses}
+              WHERE business_id = ${businessId} AND expense_date BETWEEN ${from} AND ${to}) AS expenses_paise,
+          (SELECT COUNT(*)::int FROM sales
+              WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to}) AS sales_count,
+          (SELECT COUNT(*)::int FROM ${liveExpenses}
+              WHERE business_id = ${businessId} AND expense_date BETWEEN ${from} AND ${to}) AS expense_count
+      `);
+      const r = (res.rows[0] ?? {}) as Record<string, string | number>;
+      const salesPaise = bigintToPaise(BigInt(r.sales_paise ?? 0));
+      const cogsPaise = bigintToPaise(BigInt(r.cogs_paise ?? 0));
+      const expensesPaise = bigintToPaise(BigInt(r.expenses_paise ?? 0));
+      return {
+        salesPaise,
+        expensesPaise,
+        profitPaise: salesPaise - cogsPaise - expensesPaise,
+        salesCount: Number(r.sales_count ?? 0),
+        expenseCount: Number(r.expense_count ?? 0),
+      };
+    });
+  }
+
+  /**
+   * Headline figures for the home screen. A figure the caller may not see is `null`,
+   * never zero, so "no access" cannot be read as "nothing owed".
+   */
+  async getDashboard(businessId: string, permissions: readonly string[]) {
+    const can = (code: string) => permissions.includes(code);
+    const seeSales = can('commerce.sales.read');
+    const seeFinancials = can('accounting.reports.read');
+    const seeExpenses = can('commerce.expenses.read');
+    const seeStock = can('commerce.inventory.read');
+    const seeProfit = seeSales && seeFinancials && seeExpenses;
+    const only = <T>(allowed: boolean, value: T): T | null => (allowed ? value : null);
     const valuation = await this.inventory.getValuation(businessId);
     return this.db.withTenant(businessId, async (tx) => {
       const kpiRes = await tx.execute(sql`
@@ -146,11 +195,7 @@ export class DashboardService {
           (SELECT COALESCE(SUM(cogs_paise), 0) FROM sales WHERE business_id = ${businessId})
             - (SELECT COALESCE(SUM(cogs_reversed_paise), 0) FROM sales_returns WHERE business_id = ${businessId}) AS net_cogs_paise,
           (SELECT COUNT(*)::int FROM sales WHERE business_id = ${businessId}) AS sales_count,
-          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM expenses WHERE business_id = ${businessId}) AS total_expenses_paise,
-          (SELECT COALESCE(SUM(d.total_paise - COALESCE((
-              SELECT SUM(a.amount_paise) FROM subledger_allocations a
-              WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
-            FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'INVOICE') AS receivables_paise,
+          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM ${liveExpenses} WHERE business_id = ${businessId}) AS total_expenses_paise,
           (SELECT COALESCE(SUM(d.total_paise - COALESCE((
               SELECT SUM(a.amount_paise) FROM subledger_allocations a
               WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
@@ -158,16 +203,33 @@ export class DashboardService {
             - (SELECT COALESCE(SUM(d.total_paise - COALESCE((
                 SELECT SUM(a.amount_paise) FROM subledger_allocations a
                 WHERE a.business_id = d.business_id AND a.source_doc_id = d.id), 0)), 0)
-              FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'DEBIT_NOTE') AS payables_paise,
+              FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type IN ('DEBIT_NOTE', 'PAYMENT')) AS payables_paise,
           (SELECT COUNT(*)::int FROM business_customers WHERE business_id = ${businessId}) AS customer_count,
           (SELECT COUNT(*)::int FROM business_suppliers WHERE business_id = ${businessId}) AS supplier_count,
           (SELECT COUNT(*)::int FROM products WHERE business_id = ${businessId}) AS product_count,
           (SELECT COUNT(*)::int FROM inventory_shortages WHERE business_id = ${businessId} AND status = 'OPEN') AS open_shortage_count,
-          (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count
+          (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count,
+          (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count
       `);
       const k = (kpiRes.rows[0] ?? {}) as Record<string, string | number>;
 
+      // The same figure as the customer list: one customer's extra money never hides another's debt.
+      const receivablesPaise = [...(await outstandingByPartyInTx(tx, businessId, 'AR')).values()].reduce((sum, due) => sum + Math.max(0, due), 0);
+
       const today = getCurrentIstDateString();
+      const todayRes = await tx.execute(sql`
+        SELECT COUNT(DISTINCT s.id)::int AS bill_count, COALESCE(SUM(t.amount_paise), 0) AS total,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'CASH'), 0) AS cash,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'UPI'), 0) AS upi,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'CARD'), 0) AS card,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'BANK'), 0) AS bank,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'CREDIT'), 0) AS credit
+        FROM sales s
+        JOIN sale_tenders t ON t.business_id = s.business_id AND t.sale_id = s.id
+        WHERE s.business_id = ${businessId} AND s.sale_date = ${today}
+      `);
+      const day = (todayRes.rows[0] ?? {}) as Record<string, string | number>;
+      const dayPaise = (key: string) => bigintToPaise(BigInt(day[key] ?? 0));
       const trendRes = await tx.execute(sql`
         WITH days AS (
           SELECT generate_series(${today}::date - 6, ${today}::date, INTERVAL '1 day')::date AS day
@@ -178,7 +240,7 @@ export class DashboardService {
               WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)
             - COALESCE((SELECT SUM(r.total_paise - r.tax_paise) FROM sales_returns r
               WHERE r.business_id = ${businessId} AND r.return_date = d.day), 0) AS sales_paise,
-          COALESCE((SELECT SUM(e.subtotal_paise) FROM expenses e
+          COALESCE((SELECT SUM(e.subtotal_paise) FROM ${liveExpenses}
               WHERE e.business_id = ${businessId} AND e.expense_date = d.day), 0) AS expenses_paise,
           COALESCE((SELECT SUM(s.cogs_paise) FROM sales s
               WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)
@@ -194,39 +256,49 @@ export class DashboardService {
       const estimatedProfitPaise = totalSalesPaise - totalCogsPaise - totalExpensesPaise;
 
       // Also include expense count cleanly
-      const expCountRes = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(expenses)
-        .where(eq(expenses.businessId, businessId));
+      const expCountRes = await tx.execute(sql`SELECT COUNT(*)::int AS count FROM ${liveExpenses} WHERE business_id = ${businessId}`);
 
       return {
         businessId,
         currency: 'INR' as const,
         kpis: {
-          salesPaise: totalSalesPaise,
-          cogsPaise: totalCogsPaise,
-          expensesPaise: totalExpensesPaise,
-          profitPaise: estimatedProfitPaise,
-          receivablesPaise: bigintToPaise(BigInt(k.receivables_paise ?? 0)),
-          payablesPaise: bigintToPaise(BigInt(k.payables_paise ?? 0)),
-          inventoryValuePaise: valuation.totalValuePaise,
-          salesCount: Number(k.sales_count ?? 0),
-          expenseCount: Number(expCountRes[0]?.count ?? 0),
+          salesPaise: only(seeSales, totalSalesPaise),
+          cogsPaise: only(seeFinancials, totalCogsPaise),
+          expensesPaise: only(seeExpenses, totalExpensesPaise),
+          profitPaise: only(seeProfit, estimatedProfitPaise),
+          receivablesPaise: only(seeFinancials, receivablesPaise),
+          payablesPaise: only(seeFinancials, bigintToPaise(BigInt(k.payables_paise ?? 0))),
+          inventoryValuePaise: only(seeStock, valuation.totalValuePaise),
+          salesCount: only(seeSales, Number(k.sales_count ?? 0)),
+          expenseCount: only(seeExpenses, Number((expCountRes.rows[0] as { count: number }).count)),
           customerCount: Number(k.customer_count ?? 0),
           supplierCount: Number(k.supplier_count ?? 0),
           productCount: Number(k.product_count ?? 0),
           openShortageCount: Number(k.open_shortage_count ?? 0),
           pendingStocktakeCount: Number(k.pending_stocktake_count ?? 0),
+          /** Photographed paper bills still to be typed in. */
+          photoBillsToCompleteCount: only(seeSales, Number(k.photo_bill_count ?? 0)),
         },
+        /** Bills dated today as customers paid them: GST included, before any returns. */
+        today: only(seeSales, {
+          date: today,
+          billCount: Number(day.bill_count ?? 0),
+          totalPaise: dayPaise('total'),
+          cashPaise: dayPaise('cash'),
+          upiPaise: dayPaise('upi'),
+          cardPaise: dayPaise('card'),
+          bankPaise: dayPaise('bank'),
+          creditPaise: dayPaise('credit'),
+        }),
         dailyTrend: (trendRes.rows as Array<Record<string, string>>).map((r) => {
           const s = bigintToPaise(BigInt(r.sales_paise ?? 0));
           const e = bigintToPaise(BigInt(r.expenses_paise ?? 0));
           const c = bigintToPaise(BigInt(r.cogs_paise ?? 0));
           return {
             date: r.date ?? '',
-            salesPaise: s,
-            expensesPaise: e,
-            profitPaise: s - c - e,
+            salesPaise: only(seeSales, s),
+            expensesPaise: only(seeExpenses, e),
+            profitPaise: only(seeProfit, s - c - e),
           };
         }),
       };

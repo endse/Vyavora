@@ -1,0 +1,197 @@
+import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
+
+// --- M3 Agent MVP: the single list of things the agent may do ---
+
+export const AGENT_POLICY_KEY = 'agent.autonomy';
+
+export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE']);
+export type AgentActionType = z.infer<typeof AgentActionTypeSchema>;
+
+export const AgentActionStatusSchema = z.enum([
+  'PENDING_APPROVAL',
+  'EXECUTING',
+  'SUCCEEDED',
+  'REJECTED',
+  'EXPIRED',
+  'FAILED',
+  'UNKNOWN',
+]);
+export type AgentActionStatus = z.infer<typeof AgentActionStatusSchema>;
+
+export const AgentRunStatusSchema = z.enum(['RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']);
+export type AgentRunStatus = z.infer<typeof AgentRunStatusSchema>;
+
+const DEFAULT_SECOND_APPROVER_PAISE = 1_000_000; // ₹10,000
+
+export const AgentActionPolicySchema = z
+  .object({
+    /** AUTONOMOUS_WITHIN_POLICY is accepted here and refused by the server until a later phase. */
+    mode: z.enum(['PROHIBITED', 'APPROVAL_REQUIRED', 'AUTONOMOUS_WITHIN_POLICY']).default('APPROVAL_REQUIRED'),
+    secondApproverAbovePaise: z.number().int().nonnegative().safe().default(DEFAULT_SECOND_APPROVER_PAISE),
+  })
+  .strict();
+
+export const AgentPolicySchema = z
+  .object({
+    /** The off switch: false stops every agent write for the business. */
+    enabled: z.boolean().default(true),
+    approvalTtlHours: z.number().int().min(1).max(168).default(24),
+    actions: z
+      .object({
+        SALE: AgentActionPolicySchema.default({}),
+        CUSTOMER_RECEIPT: AgentActionPolicySchema.default({}),
+        EXPENSE: AgentActionPolicySchema.default({}),
+        PURCHASE_ORDER: AgentActionPolicySchema.default({}),
+        STOCKTAKE: AgentActionPolicySchema.default({}),
+      })
+      .strict()
+      .default({}),
+  })
+  .strict();
+export type AgentPolicy = z.infer<typeof AgentPolicySchema>;
+
+// Tool inputs. Strict: a model cannot smuggle in a business, user, role, price override or approval flag.
+const id = z.string().uuid();
+const isoDate = IsoDateSchema;
+/** Rupees as written by a person ("1250" or "1250.50"); the server converts to paise. */
+const rupees = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
+const quantity = z.string().regex(/^\d{1,9}(\.\d{1,6})?$/);
+const tender = z.enum(['CASH', 'BANK', 'UPI', 'CARD', 'CREDIT']);
+const paymentMode = z.enum(['CASH', 'BANK', 'UPI']);
+
+export interface AgentToolDefinition {
+  id: string;
+  version: string;
+  description: string;
+  mode: 'READ' | 'WRITE';
+  /** All of these are needed; checked on every call. */
+  permissions: readonly string[];
+  input: z.ZodObject<z.ZodRawShape, 'strict'>;
+}
+
+function tool(
+  id: string,
+  mode: 'READ' | 'WRITE',
+  permissions: readonly string[],
+  description: string,
+  shape: z.ZodRawShape,
+): AgentToolDefinition {
+  return { id, version: 'v1', mode, permissions, description, input: z.object(shape).strict() };
+}
+
+export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
+  tool('search_customers', 'READ', ['commerce.catalog.read'], 'Find customers by name or phone.', {
+    query: z.string().trim().min(1).max(80),
+  }),
+  tool('search_products', 'READ', ['commerce.catalog.read'], 'Find products by name or SKU, with variant ids and prices.', {
+    query: z.string().trim().min(1).max(80),
+  }),
+  tool('search_suppliers', 'READ', ['commerce.catalog.read'], 'Find suppliers by name.', {
+    query: z.string().trim().min(1).max(80),
+  }),
+  tool('list_expense_categories', 'READ', ['commerce.expenses.read'], 'List expense categories and their ids.', {}),
+  tool('get_customer_ledger', 'READ', ['accounting.reports.read'], 'What one customer owes and their open invoices.', {
+    customerId: id,
+  }),
+  tool('get_receivables_ageing', 'READ', ['accounting.reports.read'], 'Money owed by customers, by age.', {
+    asOf: isoDate.optional(),
+  }),
+  tool('get_supplier_statement', 'READ', ['accounting.reports.read'], 'What the business owes one supplier.', {
+    supplierId: id,
+  }),
+  tool('get_inventory_position', 'READ', ['commerce.inventory.read'], 'Stock on hand and its value.', {
+    variantId: id.optional(),
+  }),
+  tool('get_sales_summary', 'READ', ['commerce.sales.read'], 'Net sales for a period. Omit dates for today.', {
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+  }),
+  tool(
+    'get_profitability_report',
+    'READ',
+    ['accounting.reports.read', 'commerce.sales.read', 'commerce.expenses.read'],
+    'Estimated profit for a period.',
+    { from: isoDate, to: isoDate },
+  ),
+  tool('get_purchase_history', 'READ', ['commerce.procurement.read'], 'Recent supplier bills.', {
+    supplierId: id.optional(),
+  }),
+  tool('get_expense_summary', 'READ', ['commerce.expenses.read'], 'Expenses for a period. Omit dates for this month.', {
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+  }),
+  tool('create_sale_draft', 'WRITE', ['commerce.sales.write'], 'Prepare a sale for a person to approve.', {
+    customerId: id.optional(),
+    lines: z
+      .array(z.object({ variantId: id, quantity, discountRupees: rupees.optional() }).strict())
+      .min(1)
+      .max(20),
+    tenderType: tender,
+  }),
+  tool('stage_customer_receipt', 'WRITE', ['accounting.subledger.write'], 'Prepare money received from a customer.', {
+    customerId: id,
+    amountRupees: rupees,
+    paymentMode,
+    reference: z.string().trim().max(120).optional(),
+  }),
+  tool('stage_expense_draft', 'WRITE', ['commerce.expenses.write'], 'Prepare a paid business expense.', {
+    categoryId: id,
+    description: z.string().trim().min(1).max(500),
+    amountRupees: rupees,
+    paymentMode,
+  }),
+  tool('prepare_supplier_purchase_order', 'WRITE', ['commerce.procurement.write'], 'Prepare a purchase order.', {
+    supplierId: id,
+    lines: z
+      .array(z.object({ variantId: id, quantity, unitCostRupees: rupees.optional() }).strict())
+      .min(1)
+      .max(20),
+  }),
+  tool('request_stocktake_adjustment', 'WRITE', ['commerce.inventory.adjust'], 'Prepare a stocktake for the listed items; people count them.', {
+    variantIds: z.array(id).min(1).max(50),
+    note: z.string().trim().max(500).optional(),
+  }),
+  tool('prepare_customer_reminder', 'READ', ['accounting.reports.read'], 'Draft payment reminder text to copy. Nothing is sent.', {
+    customerId: id,
+  }),
+];
+
+export function agentToolsFor(permissions: readonly string[]): AgentToolDefinition[] {
+  const granted = new Set(permissions);
+  return AGENT_TOOLS.filter((t) => t.permissions.every((p) => granted.has(p)));
+}
+
+/** JSON Schema for the few zod types the tool inputs use. */
+export function toJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
+  const def = schema._def as { typeName: string } & Record<string, unknown>;
+  switch (def.typeName) {
+    case 'ZodObject': {
+      const shape = (schema as z.ZodObject<z.ZodRawShape>).shape;
+      const properties: Record<string, unknown> = {};
+      const required: string[] = [];
+      for (const [key, value] of Object.entries(shape)) {
+        properties[key] = toJsonSchema(value);
+        if (!value.isOptional()) required.push(key);
+      }
+      return { type: 'object', properties, required, additionalProperties: false };
+    }
+    case 'ZodOptional':
+      return toJsonSchema(def['innerType'] as z.ZodTypeAny);
+    // A refinement narrows values, not the shape; the server still applies it.
+    case 'ZodEffects':
+      return toJsonSchema(def['schema'] as z.ZodTypeAny);
+    case 'ZodArray':
+      return { type: 'array', items: toJsonSchema(def['type'] as z.ZodTypeAny) };
+    case 'ZodEnum':
+      return { type: 'string', enum: def['values'] as string[] };
+    case 'ZodString': {
+      const checks = def['checks'] as Array<{ kind: string; regex?: RegExp }>;
+      const regex = checks.find((c) => c.kind === 'regex')?.regex;
+      if (checks.some((c) => c.kind === 'uuid')) return { type: 'string', format: 'uuid' };
+      return regex ? { type: 'string', pattern: regex.source } : { type: 'string' };
+    }
+    default:
+      throw new Error(`Unsupported tool input type: ${def.typeName}`);
+  }
+}

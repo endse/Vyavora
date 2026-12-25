@@ -106,4 +106,21 @@ export class IdempotencyService {
       };
     });
   }
+
+  /** Runs the same work and undoes it, to show what saving would do. */
+  async dryRun<TResponse>(
+    input: IdempotencyExecuteInput<TResponse>,
+  ): Promise<IdempotencyExecuteResult<TResponse>> {
+    const undo = new Error('dry run');
+    let result: IdempotencyExecuteResult<TResponse> | undefined;
+    try {
+      await this.db.withTenant(input.businessId, async (tx) => {
+        result = { replayed: false, response: await input.handler(tx) };
+        throw undo;
+      });
+    } catch (error) {
+      if (error !== undo) throw error;
+    }
+    return result!;
+  }
 }

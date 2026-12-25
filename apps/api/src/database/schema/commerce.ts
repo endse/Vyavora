@@ -45,6 +45,7 @@ export const businessCustomers = pgTable(
     phone: text('phone'),
     email: text('email'),
     gstin: text('gstin'),
+    address: text('address'),
     creditLimitPaise: bigint('credit_limit_paise', { mode: 'bigint' }).notNull().default(0n),
     priceListId: uuid('price_list_id'),
     status: text('status').notNull().default('ACTIVE'),
@@ -68,6 +69,7 @@ export const businessSuppliers = pgTable(
     phone: text('phone'),
     email: text('email'),
     gstin: text('gstin'),
+    address: text('address'),
     creditTermsDays: integer('credit_terms_days').notNull().default(30),
     poAcceptanceMethod: text('po_acceptance_method').notNull().default('BOTH'),
     status: text('status').notNull().default('ACTIVE'),
@@ -161,6 +163,7 @@ export const products = pgTable(
     reorderLevel: numeric('reorder_level', { precision: 20, scale: 6 }).notNull().default('5.000000'),
     isPublished: boolean('is_published').notNull().default(false),
     status: text('status').notNull().default('ACTIVE'),
+    reviewNote: text('review_note'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -363,6 +366,9 @@ export const sales = pgTable(
     journalEntryId: uuid('journal_entry_id').notNull(),
     cogsJournalEntryId: uuid('cogs_journal_entry_id'),
     arDocumentId: uuid('ar_document_id'),
+    paperBillNumber: text('paper_bill_number'),
+    /** When a customer was added to this sale after it was made. */
+    customerSetAt: timestamp('customer_set_at', { withTimezone: true }),
     createdByActorId: uuid('created_by_actor_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -382,6 +388,23 @@ export const sales = pgTable(
   ],
 );
 
+/** A photographed paper bill waiting to be typed in as a sale. */
+export const photoBills = pgTable('photo_bills', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  status: text('status').notNull().default('PENDING'),
+  customerId: uuid('customer_id'),
+  billDate: date('bill_date'),
+  paperBillNumber: text('paper_bill_number'),
+  note: text('note'),
+  saleId: uuid('sale_id'),
+  createdByActorId: uuid('created_by_actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const saleLines = pgTable(
   'sale_lines',
   {
@@ -390,6 +413,7 @@ export const saleLines = pgTable(
       .notNull()
       .references(() => businesses.id, { onDelete: 'restrict' }),
     saleId: uuid('sale_id').notNull(),
+    lineNo: integer('line_no').notNull().default(0),
     variantId: uuid('variant_id').notNull(),
     uomId: uuid('uom_id').notNull(),
     quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
@@ -656,6 +680,10 @@ export const purchaseReturnLines = pgTable('purchase_return_lines', {
   quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
   unitCostPaise: bigint('unit_cost_paise', { mode: 'bigint' }).notNull(),
   lineCostPaise: bigint('line_cost_paise', { mode: 'bigint' }).notNull(),
+  hsnSac: text('hsn_sac'),
+  taxRatePercent: numeric('tax_rate_percent', { precision: 7, scale: 4 }),
+  taxablePaise: bigint('taxable_paise', { mode: 'bigint' }),
+  taxPaise: bigint('tax_paise', { mode: 'bigint' }),
 });
 
 export const expenseCategories = pgTable(
@@ -699,6 +727,7 @@ export const expenses = pgTable(
     cgstPaise: bigint('cgst_paise', { mode: 'bigint' }).notNull().default(0n),
     sgstPaise: bigint('sgst_paise', { mode: 'bigint' }).notNull().default(0n),
     igstPaise: bigint('igst_paise', { mode: 'bigint' }).notNull().default(0n),
+    taxRatePercent: numeric('tax_rate_percent', { precision: 7, scale: 4 }),
     totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
     paymentStatus: text('payment_status').notNull(),
     paymentMode: text('payment_mode'),

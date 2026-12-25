@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell, moduleItems } from "@/layouts/app-shell";
+import { AgentActionCard } from "@/components/agent-actions";
 import { AgentOverview } from "@/components/agent-overview";
 import {
   AgentActivityTimeline,
@@ -62,8 +63,8 @@ const starterMessages: ChatMessage[] = [
   {
     id: "welcome",
     role: "agent",
-    text: "Good morning, Arjun. I’ve composed your business overview and checked what needs attention. Ask me to inspect a ledger, prepare a draft, or explain this month’s numbers.",
-    time: "09:41",
+    text: "Hello. I’ve composed your business overview and checked what needs attention. Ask me to inspect a ledger, prepare a draft, or explain this month’s numbers.",
+    time: "",
   },
 ];
 
@@ -118,6 +119,8 @@ export function AgentWorkspace() {
     pushToast,
     defaultActivities,
     askAssistant,
+    resetAssistantThread,
+    session,
     setActiveInvoiceId,
   } = useVyavora();
 
@@ -439,7 +442,8 @@ export function AgentWorkspace() {
   };
 
   const handleSubmit = (message: string) => {
-    const lower = message.toLowerCase();
+    // Signed in, every typed question goes to the server; the scripted demos are for signed-out visitors.
+    const lower = session ? "" : message.toLowerCase();
     if (
       lower.includes("owe") ||
       lower.includes("outstanding") ||
@@ -492,6 +496,7 @@ export function AgentWorkspace() {
             role: "agent",
             text: res.reply,
             time: "Now",
+            actionId: res.actionId,
           },
         ]);
         if (res.activitySteps.length > 0) setActivities(res.activitySteps);
@@ -596,6 +601,7 @@ export function AgentWorkspace() {
           label="Reset conversation"
           className="h-8 w-8"
           onClick={() => {
+            resetAssistantThread();
             setMessages(starterMessages);
             setShowActivity(false);
             setLastComponent(null);
@@ -636,7 +642,10 @@ export function AgentWorkspace() {
         className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4"
       >
         {messages.map((message) => (
-          <ChatBubble key={message.id} message={message} />
+          <div key={message.id} className="space-y-2">
+            <ChatBubble message={message} />
+            {message.actionId && <AgentActionCard actionId={message.actionId} />}
+          </div>
         ))}
 
         {showActivity && (

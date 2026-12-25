@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Building2,
   Camera,
@@ -37,8 +37,10 @@ export function SaleDetail({
   variant?: "web" | "android";
   onPreviewAttachment?: (file: SaleAttachment) => void;
 }) {
-  const { businesses, saveSale, addSaleFiles, removeSaleAttachment, pushToast } = useVyavora();
+  const { businesses, loadSale, saveSaleNotes, addSaleFiles, removeSaleAttachment, pushToast } = useVyavora();
   const [description, setDescription] = useState(sale.description);
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [preview, setPreview] = useState<SaleAttachment | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -58,14 +60,21 @@ export function SaleDetail({
     if (file.src) window.open(file.src, "_blank", "noopener,noreferrer");
   };
 
+  useEffect(() => {
+    if (sale.detailed) return;
+    setLoadError("");
+    loadSale(sale.id).catch((e) => setLoadError(e instanceof Error ? e.message : String(e)));
+  }, [sale.id, sale.detailed, loadSale]);
+
+  // Show the saved notes once they arrive.
+  useEffect(() => setDescription(sale.description), [sale.description]);
+
   const saveNotes = () => {
-    const nextDescription = description.trim();
-    saveSale({ ...sale, description: nextDescription, updatedAt: "Just now" });
-    pushToast(
-      "Sale notes preserved",
-      `${sale.number} now keeps this exact description with its customer, items, and bill images.`,
-      "success"
-    );
+    setSavingNotes(true);
+    saveSaleNotes(sale.id, description.trim())
+      .then(() => pushToast("Notes saved", sale.number, "success"))
+      .catch((e) => pushToast("Notes not saved", e instanceof Error ? e.message : String(e), "warning"))
+      .finally(() => setSavingNotes(false));
   };
 
   const addFiles = (files: FileList | null) => {
@@ -159,6 +168,11 @@ export function SaleDetail({
           <Badge>{sale.items.length}</Badge>
         </div>
         <div className="overflow-hidden rounded-2xl border border-linesoft">
+          {!sale.detailed && (
+            <p role={loadError ? "alert" : "status"} className="p-4 text-[12.5px] text-muted">
+              {loadError ? `Could not load this sale: ${loadError}` : "Loading items…"}
+            </p>
+          )}
           {sale.items.map((item, index) => (
             <div key={item.id} className="border-b border-linesoft p-4 last:border-b-0">
               <div className="flex items-start justify-between gap-3">
@@ -208,17 +222,18 @@ export function SaleDetail({
           value={description}
           onChange={(event) => setDescription(event.target.value)}
           rows={android ? 4 : 3}
-          maxLength={1000}
+          maxLength={500}
+          disabled={!sale.detailed}
           placeholder="Add delivery instructions, counter notes, or other sale information…"
           className="mt-3 w-full resize-none rounded-2xl border border-line bg-canvas p-3.5 text-[13px] leading-relaxed text-ink outline-none placeholder:text-faint focus:border-lime"
         />
         <div className="mt-2 flex items-center justify-between gap-3">
-          <span className="font-mono text-[10px] text-faint">{description.length}/1000</span>
+          <span className="font-mono text-[10px] text-faint">{description.length}/500</span>
           <Button
             type="button"
             size="sm"
             variant={description.trim() === sale.description ? "secondary" : "primary"}
-            disabled={description.trim() === sale.description}
+            disabled={savingNotes || !sale.detailed || description.trim() === sale.description}
             onClick={saveNotes}
             className="android-press min-h-11 rounded-xl"
           >
@@ -302,7 +317,6 @@ export function SaleDetail({
         <Info size={14} className="mt-0.5 shrink-0 text-lime" />
         <div>
           <p>Created {sale.createdAt} · Updated {sale.updatedAt}</p>
-          <p className="mt-1">Prototype record only. Notes and images are held in local prototype state and are not uploaded or posted externally.</p>
         </div>
       </div>
 

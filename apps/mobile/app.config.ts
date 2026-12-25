@@ -40,13 +40,14 @@ const config: VyavoraExpoConfig = {
       'android.permission.FOREGROUND_SERVICE_MICROPHONE',
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.INTERNET',
+      'android.permission.CAMERA',
     ],
     adaptiveIcon: {
       backgroundColor: '#15191D',
     },
   },
   // Local Expo Kotlin modules under ./modules/* are auto-linked via expo-module.config.json
-  plugins: [],
+  plugins: ['expo-secure-store'],
   extra: {
     currency: 'INR',
     apiBaseUrlEnv: 'EXPO_PUBLIC_API_BASE_URL',

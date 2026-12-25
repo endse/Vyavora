@@ -4,7 +4,7 @@ export function cn(...inputs: ClassValue[]) {
   return clsx(inputs);
 }
 
-export const inr = (value: number, decimals = 0) =>
+export const inr = (value: number, decimals = Number.isInteger(value) ? 0 : 2) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",

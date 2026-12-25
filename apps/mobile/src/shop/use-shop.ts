@@ -1,0 +1,114 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Keyboard } from 'react-native';
+import { MobileApiError, shopPage, shopRequest, type MobileSession } from '../api/mobile-store';
+import type { PurchaseSource } from './drafts';
+
+/** The screens that open over the tabs. */
+export type Route =
+  | { name: 'new-bill' }
+  | { name: 'bill'; id: string; justSaved?: boolean }
+  | { name: 'party'; kind: 'customer' | 'supplier'; id: string | 'new' }
+  | { name: 'suppliers' }
+  | { name: 'product'; id: string | 'new' }
+  | { name: 'settings' }
+  | { name: 'sale-return'; id: string }
+  | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
+  | { name: 'purchases' }
+  | ({ name: 'new-purchase' } & PurchaseSource)
+  | { name: 'purchase'; id: string }
+  | { name: 'purchase-return'; id: string }
+  | { name: 'order'; id: string }
+  | { name: 'stock' }
+  | { name: 'counts' }
+  | { name: 'count'; id: string }
+  | { name: 'expenses' }
+  | { name: 'new-expense' }
+  | { name: 'money' }
+  | { name: 'move-money' }
+  | { name: 'opening' }
+  | { name: 'day-end' }
+  | { name: 'reports' }
+  | { name: 'report'; show: 'profit' | 'dues' | 'stock' | 'balance' | 'gst' }
+  | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'accounting' | 'tests' };
+export type Tab = 'home' | 'bills' | 'products' | 'customers' | 'more';
+
+export interface CallOptions {
+  method?: string;
+  body?: unknown;
+  idempotencyKey?: string;
+}
+
+export interface Shop {
+  apiBaseUrl: string;
+  session: MobileSession;
+  go: (route: Route) => void;
+  /** Opens a screen in place of this one, so going back does not return here. */
+  replace: (route: Route) => void;
+  back: () => void;
+  goTab: (tab: Tab) => void;
+  toast: (text: string) => void;
+  /** Goes up when something was saved; every open list then loads again. */
+  version: number;
+  changed: () => void;
+}
+
+export const ShopContext = createContext<Shop | null>(null);
+
+export function useShop() {
+  const shop = useContext(ShopContext);
+  if (!shop) throw new Error('useShop needs the shop screens around it');
+  const { apiBaseUrl } = shop;
+  const api = useCallback(
+    <T,>(path: string, options?: CallOptions): Promise<T> => shopRequest<T>(apiBaseUrl, path, options),
+    [apiBaseUrl],
+  );
+  const page = useCallback(<T,>(path: string) => shopPage<T>(apiBaseUrl, path), [apiBaseUrl]);
+  return { ...shop, api, page, businessId: shop.session.businessId };
+}
+
+/** Loads one screen's data. Shows the old data while a reload runs. */
+export function useLoad<T>(path: string | null) {
+  const { api, businessId, version } = useShop();
+  const [state, setState] = useState<{ for: string; data: T | null; error: string }>({ for: '', data: null, error: '' });
+  const [round, setRound] = useState(0);
+  const want = `${businessId}${path}`;
+
+  useEffect(() => {
+    if (!path) return;
+    let current = true;
+    api<T>(path)
+      .then((data) => current && setState({ for: want, data, error: '' }))
+      .catch((e: unknown) => {
+        if (current) setState((s) => ({ for: want, data: s.for === want ? s.data : null, error: errorText(e) }));
+      });
+    return () => {
+      current = false;
+    };
+  }, [api, path, want, version, round]);
+
+  const fresh = state.for === want;
+  return {
+    data: fresh ? state.data : null,
+    error: fresh ? state.error : '',
+    reload: useCallback(() => setRound((n) => n + 1), []),
+  };
+}
+
+export function errorText(e: unknown): string {
+  if (e instanceof MobileApiError && e.status >= 500) return 'The server had a problem. Please try again.';
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Whether the on-screen keyboard is up. */
+export function useKeyboard(): boolean {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setUp(true));
+    const gone = Keyboard.addListener('keyboardDidHide', () => setUp(false));
+    return () => {
+      shown.remove();
+      gone.remove();
+    };
+  }, []);
+  return up;
+}

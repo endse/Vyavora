@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { DbTransaction } from '../../database/database.service';
-import { accountingPeriods, chartOfAccounts, documentSequences } from '../../database/schema';
-import { DEFAULT_DOCUMENT_TYPES, INDIAN_RETAIL_WHOLESALE_COA } from './coa-template';
+import { accountingPeriods, chartOfAccounts, documentSequences, expenseCategories } from '../../database/schema';
+import { DEFAULT_DOCUMENT_TYPES, INDIAN_RETAIL_WHOLESALE_COA, STARTER_EXPENSE_TYPES } from './coa-template';
 import {
   getCurrentIstDateString,
   getFiscalYearStartYear,
@@ -55,7 +55,14 @@ export class AccountingBootstrapService {
       .insert(chartOfAccounts)
       .values(coaValues)
       .onConflictDoNothing()
-      .returning({ id: chartOfAccounts.id });
+      .returning({ id: chartOfAccounts.id, code: chartOfAccounts.code });
+
+    const accountIds = new Map(insertedCoa.map((a) => [a.code, a.id]));
+    const expenseTypes = STARTER_EXPENSE_TYPES.flatMap(({ code, name }) => {
+      const expenseAccountId = accountIds.get(code);
+      return expenseAccountId ? [{ businessId, code, name, expenseAccountId }] : [];
+    });
+    if (expenseTypes.length > 0) await tx.insert(expenseCategories).values(expenseTypes).onConflictDoNothing();
 
     // 2. Seed 12 monthly accounting periods for the FY
     const insertedPeriods = await this.seedFiscalYearPeriodsInTx(

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   ApproveStocktakeSchema,
+  BillPaperSchema,
   CreateCustomerSchema,
   CreateExpenseSchema,
   CreateGoodsReceiptSchema,
+  CreateOpeningStockSchema,
   CreateProductSchema,
   CreatePurchaseOrderSchema,
   CreatePurchaseReturnSchema,
@@ -16,11 +18,22 @@ import {
   CreateUomSchema,
   DomainEventEnvelopeSchema,
   SubmitStocktakeCountSchema,
+  UpdateSaleNotesSchema,
 } from '../src/index.js';
 
 describe('M2 Commerce contracts', () => {
   const uuid = '11111111-1111-4111-8111-111111111111';
   const uuid2 = '22222222-2222-4222-8222-222222222222';
+
+  it('validates opening stock, bill paper and sale notes', () => {
+    const line = { variantId: uuid, quantity: '2.500000', unitCostPaise: 9650 };
+    expect(CreateOpeningStockSchema.safeParse({ asOfDate: '2026-04-01', lines: [line] }).success).toBe(true);
+    expect(CreateOpeningStockSchema.safeParse({ asOfDate: '2026-04-01', lines: [] }).success).toBe(false);
+    expect(CreateOpeningStockSchema.safeParse({ asOfDate: '2026-04-01', lines: [{ ...line, unitCostPaise: 0 }] }).success).toBe(false);
+    expect(CreateOpeningStockSchema.safeParse({ asOfDate: '2026-04-01', lines: [{ ...line, quantity: '-1' }] }).success).toBe(false);
+    expect(BillPaperSchema.options).toEqual(['A4', 'A5']);
+    expect(UpdateSaleNotesSchema.parse({ description: '  Deliver Monday ' }).description).toBe('Deliver Monday');
+  });
 
   it('validates customer and supplier schemas', () => {
     expect(CreateCustomerSchema.parse({ displayName: 'Ramesh Kirana', phone: '+919876543210' }).creditLimitPaise).toBe(0);

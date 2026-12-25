@@ -12,7 +12,7 @@ import * as jwt from 'jsonwebtoken';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
 import { DatabaseService } from '../../database/database.service';
-import { sessions, users } from '../../database/schema';
+import { securityAlerts, sessions, users } from '../../database/schema';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   type AccessTokenPayload,
@@ -57,7 +57,7 @@ function invalidLogin(): ApiException {
   return new ApiException(
     HttpStatus.UNAUTHORIZED,
     ErrorCodes.UNAUTHORIZED,
-    'Invalid email or password, or sign-in is temporarily locked after repeated failures',
+    'Invalid sign-in details, or sign-in is temporarily locked after repeated failures',
   );
 }
 
@@ -100,18 +100,26 @@ export class AuthService {
    * Counts a wrong password or TOTP code in one atomic statement, so parallel guesses
    * cannot slip under the limit. An expired lock starts a fresh count.
    */
-  private async recordFailedCredential(userId: string): Promise<void> {
+  private async recordFailedCredential(
+    userId: string,
+    deviceInfo: Record<string, unknown> = {},
+  ): Promise<void> {
     const count = sql`CASE WHEN ${users.lockedUntil} IS NOT NULL AND ${users.lockedUntil} <= NOW()
       THEN 1 ELSE ${users.failedLoginCount} + 1 END`;
     await this.db.withSystemTx(async (tx) => {
-      await tx
+      const [row] = await tx
         .update(users)
         .set({
           failedLoginCount: count,
           lockedUntil: sql`CASE WHEN (${count}) >= ${MAX_FAILED_CREDENTIALS}
             THEN NOW() + make_interval(mins => ${LOCKOUT_MINUTES}) ELSE NULL END`,
         })
-        .where(eq(users.id, userId));
+        .where(eq(users.id, userId))
+        .returning({ failed: users.failedLoginCount });
+      // Only the attempt that reached the limit, so one lockout raises one alert.
+      if (row?.failed === MAX_FAILED_CREDENTIALS) {
+        await tx.insert(securityAlerts).values({ userId, kind: 'ACCOUNT_LOCKED', deviceInfo });
+      }
     });
   }
 
@@ -271,17 +279,20 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, deviceInfo: Record<string, unknown> = {}): Promise<AuthTokenResponse> {
-    const normalizedEmail = dto.email.trim().toLowerCase();
     const user = await this.db.withSystemTx(async (tx) => {
       const rows = await tx
         .select()
         .from(users)
-        .where(eq(users.email, normalizedEmail))
+        .where(
+          dto.phone !== undefined
+            ? eq(users.phone, dto.phone)
+            : eq(users.email, (dto.email ?? '').trim().toLowerCase()),
+        )
         .limit(1);
       return rows[0];
     });
 
-    // Always spend one Argon2 verification so response time does not reveal which emails exist.
+    // Always spend one Argon2 verification so response time does not reveal which accounts exist.
     const passwordValid = await argon2.verify(
       user?.passwordHash ?? (await this.getDecoyHash()),
       dto.password,
@@ -290,7 +301,7 @@ export class AuthService {
       throw invalidLogin();
     }
     if (!passwordValid) {
-      await this.recordFailedCredential(user.id);
+      await this.recordFailedCredential(user.id, deviceInfo);
       throw invalidLogin();
     }
 
@@ -303,7 +314,7 @@ export class AuthService {
         );
       }
       if (!(await this.totpService.verifyActiveTotp(user.id, user.email, dto.totpCode))) {
-        await this.recordFailedCredential(user.id);
+        await this.recordFailedCredential(user.id, deviceInfo);
         throw new ApiException(
           HttpStatus.UNAUTHORIZED,
           ErrorCodes.UNAUTHORIZED,
@@ -318,8 +329,21 @@ export class AuthService {
     const familyId = crypto.randomUUID();
     const expiresAt = this.refreshExpiryDate();
 
-    const [session] = await this.db.withSystemTx(async (tx) =>
-      tx
+    const session = await this.db.withSystemTx(async (tx) => {
+      const [known] = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.userId, user.id),
+            sql`${sessions.deviceInfo}->>'userAgent' IS NOT DISTINCT FROM ${(deviceInfo['userAgent'] as string | null | undefined) ?? null}::text`,
+          ),
+        )
+        .limit(1);
+      if (!known) {
+        await tx.insert(securityAlerts).values({ userId: user.id, kind: 'NEW_DEVICE_LOGIN', deviceInfo });
+      }
+      const [created] = await tx
         .insert(sessions)
         .values({
           userId: user.id,
@@ -328,8 +352,9 @@ export class AuthService {
           deviceInfo,
           expiresAt,
         })
-        .returning({ id: sessions.id }),
-    );
+        .returning({ id: sessions.id });
+      return created;
+    });
 
     if (!session) {
       throw new ApiException(
@@ -355,7 +380,10 @@ export class AuthService {
    * If an already-rotated token is presented again (reuse attack), the entire
    * refresh_token_family_id is immediately revoked so even the newest token fails.
    */
-  async refresh(dto: RefreshDto): Promise<RefreshTokenResponse> {
+  async refresh(
+    dto: RefreshDto,
+    deviceInfo: Record<string, unknown> = {},
+  ): Promise<RefreshTokenResponse> {
     const incomingHash = this.hashRefreshToken(dto.refreshToken);
     const newRefreshToken = this.generateRefreshToken();
     const newHash = this.hashRefreshToken(newRefreshToken);
@@ -375,7 +403,7 @@ export class AuthService {
 
       // Reuse detection: token was already rotated earlier
       if (existing.rotatedAt !== null) {
-        await tx
+        const revoked = await tx
           .update(sessions)
           .set({ revokedAt: new Date() })
           .where(
@@ -383,7 +411,14 @@ export class AuthService {
               eq(sessions.refreshTokenFamilyId, existing.refreshTokenFamilyId),
               isNull(sessions.revokedAt),
             ),
-          );
+          )
+          .returning({ id: sessions.id });
+        // Repeating a token whose sessions are already gone changes nothing, so it stays quiet.
+        if (revoked.length > 0) {
+          await tx
+            .insert(securityAlerts)
+            .values({ userId: existing.userId, kind: 'SESSION_TOKEN_REUSED', deviceInfo });
+        }
         return { kind: 'reuse_revoked' as const };
       }
 
@@ -416,7 +451,7 @@ export class AuthService {
         .returning({ id: sessions.id });
 
       if (!rotated) {
-        await tx
+        const revoked = await tx
           .update(sessions)
           .set({ revokedAt: new Date() })
           .where(
@@ -424,7 +459,14 @@ export class AuthService {
               eq(sessions.refreshTokenFamilyId, existing.refreshTokenFamilyId),
               isNull(sessions.revokedAt),
             ),
-          );
+          )
+          .returning({ id: sessions.id });
+        // Repeating a token whose sessions are already gone changes nothing, so it stays quiet.
+        if (revoked.length > 0) {
+          await tx
+            .insert(securityAlerts)
+            .values({ userId: existing.userId, kind: 'SESSION_TOKEN_REUSED', deviceInfo });
+        }
         return { kind: 'reuse_revoked' as const };
       }
 
@@ -586,6 +628,41 @@ export class AuthService {
       this.totpService.verifyActiveTotp(userId, email, code),
     );
     await this.totpService.removeTotp(userId);
+    await this.db.withSystemTx(async (tx) => {
+      await tx.insert(securityAlerts).values({ userId, kind: 'MFA_DISABLED' });
+    });
+  }
+
+  /** The user's most recent sign-in warnings, newest first. */
+  async listAlerts(userId: string) {
+    const rows = await this.db.withSystemTx(async (tx) =>
+      tx
+        .select()
+        .from(securityAlerts)
+        .where(eq(securityAlerts.userId, userId))
+        .orderBy(desc(securityAlerts.createdAt), desc(securityAlerts.id))
+        .limit(100),
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      deviceInfo: row.deviceInfo,
+      createdAt: row.createdAt.toISOString(),
+      acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
+    }));
+  }
+
+  async acknowledgeAlert(userId: string, alertId: string): Promise<void> {
+    const rows = await this.db.withSystemTx(async (tx) =>
+      tx
+        .update(securityAlerts)
+        .set({ acknowledgedAt: sql`COALESCE(${securityAlerts.acknowledgedAt}, NOW())` })
+        .where(and(eq(securityAlerts.id, alertId), eq(securityAlerts.userId, userId)))
+        .returning({ id: securityAlerts.id }),
+    );
+    if (rows.length === 0) {
+      throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Alert not found');
+    }
   }
 
   /** Runs a credential check under the same lockout that protects login. */

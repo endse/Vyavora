@@ -41,6 +41,7 @@ import {
 } from "@/components/ui";
 import { BusinessStatus } from "@/components/business-components";
 import { useVyavora } from "@/components/vyavora-provider";
+import { showDemo } from "@/lib/demo";
 import { cn } from "@/lib/utils";
 import type { ModuleId } from "@/types";
 
@@ -82,7 +83,7 @@ export function AppShell({
 }: AppShellProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { activeBusiness, isConsolidated, visibleApprovals, pushToast } = useVyavora();
+  const { session, activeBusiness, isConsolidated, visibleApprovals, pushToast } = useVyavora();
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -402,7 +403,7 @@ export function AppShell({
               className="focus-ring flex items-center gap-2 rounded-lg p-1 transition-colors hover:bg-surface2"
             >
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/10 bg-[#d7c5a5] text-[11px] font-semibold text-[#282319] shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
-                AS
+                {(session?.userName || "V").slice(0, 1).toUpperCase()}
               </span>
               <ChevronDown size={12} className="hidden text-faint md:block" />
             </button>
@@ -410,8 +411,8 @@ export function AppShell({
             {profileOpen && (
               <div className="os-elevated animate-slide-up absolute right-0 top-12 w-68 rounded-xl p-2">
                 <div className="px-3 py-3">
-                  <p className="text-[13px] font-semibold text-ink">Arjun Sharma</p>
-                  <p className="mt-0.5 text-[11.5px] text-muted">Owner · arjun@example.in</p>
+                  <p className="text-[13px] font-semibold text-ink">{session?.userName || "Not signed in"}</p>
+                  <p className="mt-0.5 text-[11.5px] text-muted">{session?.userEmail}</p>
                 </div>
                 <div className="my-1 h-px bg-linesoft" />
                 <button
@@ -573,12 +574,14 @@ export function AppShell({
           </div>
         </div>
         <div className="border-t border-linesoft p-4">
-          <Link href="/" onClick={() => setMobileMore(false)}>
-            <Button variant="ghost" className="w-full justify-start">
-              <ArrowLeft size={14} />
-              Compare design explorations
-            </Button>
-          </Link>
+          {showDemo && (
+            <Link href="/" onClick={() => setMobileMore(false)}>
+              <Button variant="ghost" className="w-full justify-start">
+                <ArrowLeft size={14} />
+                Compare design explorations
+              </Button>
+            </Link>
+          )}
         </div>
       </Modal>
 

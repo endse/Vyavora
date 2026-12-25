@@ -1,3 +1,4 @@
+// Needs an APK built with EXPO_PUBLIC_SHOW_DEMO=true: the shop's app has no demo store or test buttons.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -130,52 +131,24 @@ async function main() {
   const launchOut = adb('shell', 'am', 'start', '-W', '-S', '-n', ACTIVITY);
   console.log(`[android-e2e] launch: ${launchOut.trim().replace(/\r?\n/g, ' | ')}`);
 
-  console.log('[android-e2e] waiting for Vyavora Mobile + API OK...');
-  let xml = await waitForText(/Vyavora Mobile/, 20_000, 'Vyavora Mobile title');
-  xml = await waitForText(/API:\s*OK\s*\|\s*DB:\s*UP\s*\|\s*REDIS:\s*UP/i, 15_000, 'API: OK | DB: UP | REDIS: UP');
-  saveScreenshot('android-e2e-launch.png');
-
-  console.log('[android-e2e] 0/4 connecting live PostgreSQL store on Home tab...');
-  await tapButton('btn-connect-store', 'Launch Live Store', 2, 1920);
+  // Uses the demo shop: a phone that is signed in keeps its shop, so sign out by hand first.
+  console.log('[android-e2e] opening the demo shop...');
+  await waitForText(/Open a demo shop/, 20_000, 'the sign-in screen');
+  await tapButton('Open a demo shop (development only)', 'Open a demo shop (development only)', 2);
   await waitForText(/Sharma General Store/i, 20_000, 'Sharma General Store');
   await sleep(1200);
-  // Scroll back to top so the live reference Home screenshot shows the full hero + Adaptive Home + Briefing + KPIs
-  adb('shell', 'input', 'swipe', '540', '800', '540', '2000', '350');
-  await sleep(500);
   saveScreenshot('android-e2e-home-live.png');
 
-  console.log('[android-e2e] 0a/4 capturing Insights tab (SVG PulseChart)...');
-  await tapButton('tab-insights', 'Insights', 0);
-  await waitForText(/Business insights/i, 10_000, 'Business insights');
-  await sleep(600);
-  saveScreenshot('android-e2e-insights.png');
+  console.log('[android-e2e] checking the accounts screen...');
+  await tapButton('More', 'More', 0);
+  await tapButton('Accounts', 'Accounts');
+  await waitForText(/text="1010"/, 15_000, 'the accounts list');
+  saveScreenshot('android-e2e-accounts.png');
+  await tapButton('Back', 'Back', 0);
 
-  console.log('[android-e2e] navigating to More tab for native Kotlin + Phase 1/2 E2E...');
-  await tapButton('tab-more', 'More', 0);
-  xml = await waitForText(/Your business OS|KOTLIN NATIVE/i, 10_000, 'More tab');
-  await sleep(500);
-  saveScreenshot('android-e2e-more.png');
-
-  console.log('[android-e2e] 0b/4 verifying live Accounting & CoA (21) native sheet...');
-  await tapButton('mod-accounting', 'Accounting', 2, 1920);
-  await waitForText(/Accounting &amp; CoA|Accounting & CoA|1010/i, 15_000, 'Accounting & CoA sheet');
-  await sleep(600);
-  saveScreenshot('android-e2e-accounting-sheet.png');
-  await tapButton('Done', 'Done', 0);
-  await sleep(400);
-
-  console.log('[android-e2e] 0c/4 verifying live Business Switcher sheet...');
-  await tapButton('tab-home', 'Home', 0);
-  await sleep(400);
-  await tapButton('btn-switch-business', 'Sharma General Store', 1, 1920);
-  await waitForText(/Business Switcher/i, 10_000, 'Business Switcher sheet');
-  await sleep(400);
-  await tapButton('Done', 'Done', 0);
-  await sleep(400);
-
-  console.log('[android-e2e] returning to More tab for Kotlin + Phase 1/2 E2E...');
-  await tapButton('tab-more', 'More', 0);
-  await sleep(400);
+  console.log('[android-e2e] opening the test tools...');
+  await tapButton('Test tools (development only)', 'Test tools (development only)');
+  let xml = await waitForText(/API:\s*OK\s*\|\s*DB:\s*UP\s*\|\s*REDIS:\s*UP/i, 15_000, 'API: OK | DB: UP | REDIS: UP');
 
   console.log('[android-e2e] 1/3 testing native Kotlin VoiceStateMachine...');
   await tapButton('btn-test-voice', 'Test Voice Kotlin');

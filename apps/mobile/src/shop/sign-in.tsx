@@ -1,0 +1,76 @@
+import { useState, type ReactElement } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MobileApiError, bootstrapLiveMobileStore, loginLiveMobileStore, type MobileSession } from '../api/mobile-store';
+import { Field, SubmitButton } from '../components/form';
+import { showDemo } from '../lib/demo';
+import { palette, themed } from '../theme';
+import { Btn, Notice, styles as ui } from './ui';
+import { errorText } from './use-shop';
+
+/** The first screen a signed-out person sees. */
+export function SignInScreen({ apiBaseUrl, note, onSignedIn }: { apiBaseUrl: string; note: string; onSignedIn: (session: MobileSession) => void }): ReactElement {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const run = async (signIn: () => Promise<MobileSession>) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      onSignedIn(await signIn());
+    } catch (e) {
+      if (e instanceof MobileApiError && e.code === 'MFA_REQUIRED') setNeedsCode(true);
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+  const submit = () => {
+    if (!email.trim() || !password) return setError('Enter your email or mobile number and your password.');
+    void run(() => loginLiveMobileStore(apiBaseUrl, email.trim(), password, undefined, needsCode ? code : undefined));
+  };
+
+  return (
+    <ScrollView style={ui.page} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <View style={styles.brand}>
+        <View style={styles.mark}><Text style={styles.markText}>V</Text></View>
+        <Text style={styles.name}>Vyavora</Text>
+      </View>
+      <Text accessibilityRole="header" style={styles.title}>Sign in</Text>
+      <Text style={ui.muted}>Use the same account as on the web.</Text>
+      {note !== '' && !error && <Notice look="careful">{note}</Notice>}
+      <Field
+        label="Email or mobile number"
+        value={email}
+        onChangeText={(text) => {
+          setEmail(text);
+          setNeedsCode(false);
+          setCode('');
+        }}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username"
+        keyboardType="email-address"
+      />
+      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="current-password" onSubmitEditing={submit} />
+      {needsCode && <Field label="Authenticator code" value={code} onChangeText={(text) => setCode(text.replace(/\D/g, ''))} keyboardType="number-pad" maxLength={6} autoFocus />}
+      {error !== '' && <Notice look="problem">{error}</Notice>}
+      <SubmitButton label="Sign in" busyLabel="Signing in…" busy={busy} onPress={submit} />
+      {showDemo && <Btn label="Open a demo shop (development only)" testID="btn-connect-store" disabled={busy} onPress={() => void run(() => bootstrapLiveMobileStore(apiBaseUrl))} />}
+    </ScrollView>
+  );
+}
+
+const styles = themed(() =>
+  StyleSheet.create({
+    body: { flexGrow: 1, justifyContent: 'center', padding: 20, gap: 16 },
+    brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    mark: { width: 40, height: 40, borderRadius: 12, backgroundColor: palette.lime, alignItems: 'center', justifyContent: 'center' },
+    markText: { color: palette.limeInk, fontSize: 21, fontWeight: '800' },
+    name: { color: palette.text, fontSize: 21, fontWeight: '700' },
+    title: { color: palette.text, fontSize: 27, fontWeight: '700' },
+  }),
+);

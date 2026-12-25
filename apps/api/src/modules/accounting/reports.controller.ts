@@ -84,6 +84,30 @@ export class ReportsController {
     return this.reports.getCashFlow(businessId, from ?? '1970-01-01', to ?? today);
   }
 
+  @Get('gst-register')
+  async gstRegister(
+    @Req() req: AuthenticatedRequest,
+    @Query('type') type?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const { businessId } = requireAuth(req);
+    const normalizedType = (type ?? '').toUpperCase();
+    if (normalizedType !== 'SALES' && normalizedType !== 'PURCHASE') {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        "type must be 'SALES' or 'PURCHASE'",
+      );
+    }
+    return this.reports.getGstRegister(
+      businessId,
+      normalizedType,
+      from ?? '1970-01-01',
+      to ?? getCurrentIstDateString(),
+    );
+  }
+
   @Get('ageing')
   async ageing(
     @Req() req: AuthenticatedRequest,

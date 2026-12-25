@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  IsoDateSchema,
   JournalLineInputSchema,
   ReverseJournalSchema,
 } from '@vyavora/contracts';
@@ -25,7 +26,7 @@ import { SequenceService } from './sequence.service';
 export const MANUAL_SOURCE_TYPES = ['MANUAL', 'OPENING_BALANCE', 'ADJUSTMENT'] as const;
 
 const BaseJournalInputSchema = z.object({
-  entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'entryDate must be YYYY-MM-DD'),
+  entryDate: IsoDateSchema,
   description: z.string().trim().min(1).max(500),
   currency: z.literal('INR').default('INR'),
   sourceType: z.enum(MANUAL_SOURCE_TYPES).optional(),

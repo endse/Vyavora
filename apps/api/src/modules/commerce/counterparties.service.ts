@@ -3,7 +3,7 @@ import {
   CreateCustomerSchema,
   CreateSupplierSchema,
 } from '@vyavora/contracts';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
@@ -27,6 +27,7 @@ function serializeCustomer(row: typeof businessCustomers.$inferSelect) {
     phone: row.phone,
     email: row.email,
     gstin: row.gstin,
+    address: row.address,
     creditLimitPaise: bigintToPaise(row.creditLimitPaise),
     priceListId: row.priceListId,
     status: row.status,
@@ -43,6 +44,7 @@ function serializeSupplier(row: typeof businessSuppliers.$inferSelect) {
     phone: row.phone,
     email: row.email,
     gstin: row.gstin,
+    address: row.address,
     creditTermsDays: row.creditTermsDays,
     poAcceptanceMethod: row.poAcceptanceMethod,
     status: row.status,
@@ -56,6 +58,33 @@ export async function requirePriceListInTx(tx: DbTransaction, businessId: string
     .from(priceLists)
     .where(and(eq(priceLists.businessId, businessId), eq(priceLists.id, priceListId)));
   if (!list) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Price list not found');
+}
+
+/**
+ * What each party still owes or is owed: open invoices or bills, less money and notes on account
+ * that have not been set against one yet. A receipt is left out because the part of it not set
+ * against an invoice has its own ADVANCE document; a refund, because it uses up an advance.
+ */
+export async function outstandingByPartyInTx(tx: DbTransaction, businessId: string, ledger: 'AR' | 'AP') {
+  const res = await tx.execute(sql`
+    SELECT d.party_id, SUM(
+      CASE WHEN d.doc_type IN ('INVOICE', 'BILL')
+        THEN d.total_paise - COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
+          WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)
+        ELSE -(d.total_paise - COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
+          WHERE a.business_id = d.business_id AND a.source_doc_id = d.id), 0))
+      END)::bigint AS outstanding
+    FROM subledger_documents d
+    WHERE d.business_id = ${businessId} AND d.ledger_type = ${ledger}
+      AND d.doc_type NOT IN ('RECEIPT', 'REFUND', 'CANCELLATION')
+    GROUP BY d.party_id
+  `);
+  return new Map(
+    (res.rows as Array<{ party_id: string; outstanding: string }>).map((r) => [
+      r.party_id,
+      bigintToPaise(BigInt(r.outstanding ?? 0)),
+    ]),
+  );
 }
 
 @Injectable()
@@ -107,6 +136,7 @@ export class CounterpartiesService {
             phone: dto.phone ?? null,
             email: dto.email ?? null,
             gstin: dto.gstin ?? null,
+            address: dto.address ?? null,
             creditLimitPaise: paiseToBigint(dto.creditLimitPaise ?? 0),
             priceListId: dto.priceListId ?? null,
           })
@@ -138,14 +168,15 @@ export class CounterpartiesService {
   }
 
   async listCustomers(businessId: string) {
-    const rows = await this.db.withTenant(businessId, async (tx) =>
-      tx
+    return this.db.withTenant(businessId, async (tx) => {
+      const rows = await tx
         .select()
         .from(businessCustomers)
         .where(eq(businessCustomers.businessId, businessId))
-        .orderBy(asc(businessCustomers.displayName)),
-    );
-    return { customers: rows.map(serializeCustomer) };
+        .orderBy(asc(businessCustomers.displayName));
+      const due = await outstandingByPartyInTx(tx, businessId, 'AR');
+      return { customers: rows.map((r) => ({ ...serializeCustomer(r), outstandingPaise: due.get(r.id) ?? 0 })) };
+    });
   }
 
   async lookupCustomerByPhone(businessId: string, phone: string) {
@@ -207,6 +238,7 @@ export class CounterpartiesService {
           phone: dto.phone ?? null,
           email: dto.email ?? null,
           gstin: dto.gstin ?? null,
+          address: dto.address ?? null,
           creditTermsDays: dto.creditTermsDays,
           poAcceptanceMethod: dto.poAcceptanceMethod,
         })
@@ -228,13 +260,14 @@ export class CounterpartiesService {
   }
 
   async listSuppliers(businessId: string) {
-    const rows = await this.db.withTenant(businessId, async (tx) =>
-      tx
+    return this.db.withTenant(businessId, async (tx) => {
+      const rows = await tx
         .select()
         .from(businessSuppliers)
         .where(eq(businessSuppliers.businessId, businessId))
-        .orderBy(asc(businessSuppliers.displayName)),
-    );
-    return { suppliers: rows.map(serializeSupplier) };
+        .orderBy(asc(businessSuppliers.displayName));
+      const due = await outstandingByPartyInTx(tx, businessId, 'AP');
+      return { suppliers: rows.map((r) => ({ ...serializeSupplier(r), outstandingPaise: due.get(r.id) ?? 0 })) };
+    });
   }
 }

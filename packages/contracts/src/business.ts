@@ -22,6 +22,11 @@ export const UpdateBusinessSchema = z
     baseCurrency: CurrencyCodeSchema.optional(),
     gstin: z.string().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
     pan: z.string().regex(PAN_REGEX, 'Invalid PAN format').optional(),
+    /** Address and phone are printed on bills. */
+    address: z.string().trim().min(1).max(500).nullable().optional(),
+    phone: z.string().trim().min(5).max(40).nullable().optional(),
+    /** Marks printed bills "Trial copy" while the shop still issues its real bills elsewhere. */
+    billTrialCopy: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided to update the business',

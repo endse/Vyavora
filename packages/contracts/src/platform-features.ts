@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
 import { NonNegativePaiseSchema } from './money.js';
-import { NonNegativeQuantityDecimalSchema } from './commerce.js';
+import { GSTIN_REGEX, NonNegativeQuantityDecimalSchema, PHONE_REGEX, StandardUnitCodeSchema } from './commerce.js';
 
 // --- Attachments (RustFS S3 / Production S3) ---
 
@@ -9,6 +10,7 @@ export const ATTACHMENT_ENTITY_TYPES = [
   'SUPPLIER_BILL',
   'EXPENSE',
   'GRN',
+  'PHOTO_BILL',
 ] as const;
 export const AttachmentEntityTypeSchema = z.enum(ATTACHMENT_ENTITY_TYPES);
 export type AttachmentEntityType = z.infer<typeof AttachmentEntityTypeSchema>;
@@ -17,6 +19,19 @@ export const ATTACHMENT_KINDS = ['image', 'pdf', 'document'] as const;
 export const AttachmentKindSchema = z.enum(ATTACHMENT_KINDS);
 export type AttachmentKind = z.infer<typeof AttachmentKindSchema>;
 
+/** What a photo or scan of a bill may be. The server checks the content, not only the name. */
+export const ATTACHMENT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+export type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_DOCUMENT = 10;
+
+/** The text fields sent beside `file` in a multipart upload. */
+export const UploadAttachmentSchema = z.object({
+  entityType: AttachmentEntityTypeSchema,
+  entityId: z.string().uuid(),
+});
+
+/** Only for files under about 700 kB, because the whole request must stay under 1 MB. */
 export const CreateAttachmentBase64Schema = z.object({
   entityType: AttachmentEntityTypeSchema,
   entityId: z.string().uuid(),
@@ -47,8 +62,16 @@ export const UpdateProductSchema = z
     hsnSac: z.string().trim().max(20).optional(),
     taxRatePercent: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/).optional(),
     /** First day a changed tax rate applies; defaults to today. */
-    taxEffectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    taxEffectiveFrom: IsoDateSchema.optional(),
     reorderLevel: NonNegativeQuantityDecimalSchema.optional(),
+    /** Only while the item has no stock records. */
+    unitCode: StandardUnitCodeSchema.optional(),
+    /** Null once the item has been checked. */
+    reviewNote: z.string().trim().min(1).max(300).nullable().optional(),
+    /** Changes the item's prices; leave out for an item sold in several variants. */
+    sellingPricePaise: NonNegativePaiseSchema.optional(),
+    purchasePricePaise: NonNegativePaiseSchema.optional(),
+    priceIncludesTax: z.boolean().optional(),
     isPublished: z.boolean().optional(),
     status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
   })
@@ -58,9 +81,11 @@ export type UpdateProductDto = z.infer<typeof UpdateProductSchema>;
 export const UpdateCustomerSchema = z
   .object({
     displayName: z.string().trim().min(1).max(160).optional(),
-    phone: z.string().trim().max(32).optional(),
-    email: z.string().trim().email().max(160).optional(),
-    gstin: z.string().trim().max(20).optional(),
+    // Null clears a detail that was entered by mistake.
+    phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').nullable().optional(),
+    email: z.string().trim().email().max(160).nullable().optional(),
+    gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').nullable().optional(),
+    address: z.string().trim().min(1).max(500).nullable().optional(),
     creditLimitPaise: NonNegativePaiseSchema.optional(),
     priceListId: z.string().uuid().nullable().optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
@@ -71,9 +96,11 @@ export type UpdateCustomerDto = z.infer<typeof UpdateCustomerSchema>;
 export const UpdateSupplierSchema = z
   .object({
     displayName: z.string().trim().min(1).max(160).optional(),
-    phone: z.string().trim().max(32).optional(),
-    email: z.string().trim().email().max(160).optional(),
-    gstin: z.string().trim().max(20).optional(),
+    // Null clears a detail that was entered by mistake.
+    phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').nullable().optional(),
+    email: z.string().trim().email().max(160).nullable().optional(),
+    gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').nullable().optional(),
+    address: z.string().trim().min(1).max(500).nullable().optional(),
     creditTermsDays: z.number().int().min(0).max(365).optional(),
     poAcceptanceMethod: z.enum(['VERBAL', 'DIGITAL', 'BOTH']).optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),

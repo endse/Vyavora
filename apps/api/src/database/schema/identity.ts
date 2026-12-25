@@ -36,6 +36,9 @@ export const businesses = pgTable(
     displayName: text('display_name').notNull(),
     gstin: text('gstin'),
     pan: text('pan'),
+    address: text('address'),
+    phone: text('phone'),
+    billTrialCopy: boolean('bill_trial_copy').notNull().default(true),
     baseCurrency: char('base_currency', { length: 3 }).notNull().default('INR'),
     timezone: text('timezone').notNull().default('Asia/Kolkata'),
     fiscalYearStartMonth: smallint('fiscal_year_start_month').notNull().default(4),
@@ -172,6 +175,17 @@ export const sessions = pgTable('sessions', {
   rotatedAt: timestamp('rotated_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const securityAlerts = pgTable('security_alerts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  deviceInfo: jsonb('device_info').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
 });
 
 export const mfaFactors = pgTable('mfa_factors', {

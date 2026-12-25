@@ -11,6 +11,7 @@ import {
   Put,
   Query,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import type { AuthenticatedRequest as IdentityRequest } from '../identity/auth.types';
@@ -20,13 +21,17 @@ import {
   JwtAuthGuard,
   PermissionsGuard,
 } from '../identity/guards';
+import { BillService } from './bill.service';
 import { CatalogService } from './catalog.service';
 import { CounterpartiesService } from './counterparties.service';
+import { CustomerHistoryService } from './customer-history.service';
 import { DashboardService } from './dashboard.service';
 import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
 import { ParityService } from './parity.service';
+import { PhotoBillsService } from './photo-bills.service';
 import { ProcurementService } from './procurement.service';
+import { ProductImportService } from './product-import.service';
 import { SalesService } from './sales.service';
 
 @Controller('commerce')
@@ -41,6 +46,10 @@ export class CommerceController {
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(DashboardService) private readonly dashboard: DashboardService,
     @Inject(ParityService) private readonly parity: ParityService,
+    @Inject(BillService) private readonly bills: BillService,
+    @Inject(ProductImportService) private readonly productImport: ProductImportService,
+    @Inject(PhotoBillsService) private readonly photoBills: PhotoBillsService,
+    @Inject(CustomerHistoryService) private readonly history: CustomerHistoryService,
   ) {}
 
   private ctx(req: IdentityRequest) {
@@ -123,6 +132,14 @@ export class CommerceController {
     return this.catalog.createProduct(this.ctx(req).businessId, body);
   }
 
+  @Post('products/import')
+  @RequirePermissions('commerce.catalog.write', 'commerce.inventory.adjust', 'accounting.journals.write')
+  @HttpCode(HttpStatus.CREATED)
+  importProducts(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.productImport.importProducts(businessId, userId, correlationId, body, idempotencyKey);
+  }
+
   @Get('products')
   @RequirePermissions('commerce.catalog.read')
   listProducts(@Req() req: IdentityRequest) {
@@ -176,6 +193,14 @@ export class CommerceController {
   @RequirePermissions('commerce.inventory.read')
   listBatches(@Req() req: IdentityRequest, @Query('variantId') variantId?: string) {
     return this.inventory.listBatches(this.ctx(req).businessId, variantId);
+  }
+
+  @Post('inventory/opening-stock')
+  @RequirePermissions('commerce.inventory.adjust', 'accounting.journals.write')
+  @HttpCode(HttpStatus.CREATED)
+  createOpeningStock(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.inventory.createOpeningStock(businessId, userId, correlationId, body, idempotencyKey);
   }
 
   @Post('inventory/repack')
@@ -292,13 +317,62 @@ export class CommerceController {
     return this.sales.createReturn(businessId, saleId, userId, correlationId, body, idempotencyKey);
   }
 
+  // --- Photographed paper bills waiting to be typed in ---
+  @Post('photo-bills')
+  @RequirePermissions('commerce.sales.write')
+  @HttpCode(HttpStatus.CREATED)
+  createPhotoBill(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.photoBills.create(businessId, userId, correlationId, body, idempotencyKey);
+  }
+
+  @Get('photo-bills')
+  @RequirePermissions('commerce.sales.read')
+  listPhotoBills(
+    @Req() req: IdentityRequest,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.photoBills.list(this.ctx(req).businessId, { status, limit, cursor });
+  }
+
+  @Get('photo-bills/:photoBillId')
+  @RequirePermissions('commerce.sales.read')
+  getPhotoBill(@Req() req: IdentityRequest, @Param('photoBillId') photoBillId: string) {
+    return this.photoBills.get(this.ctx(req).businessId, photoBillId);
+  }
+
+  @Patch('photo-bills/:photoBillId')
+  @RequirePermissions('commerce.sales.write')
+  updatePhotoBill(@Req() req: IdentityRequest, @Param('photoBillId') photoBillId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.photoBills.update(businessId, userId, correlationId, photoBillId, body);
+  }
+
+  @Post('photo-bills/:photoBillId/discard')
+  @RequirePermissions('commerce.sales.write')
+  @HttpCode(HttpStatus.OK)
+  discardPhotoBill(@Req() req: IdentityRequest, @Param('photoBillId') photoBillId: string) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.photoBills.setDiscarded(businessId, userId, correlationId, photoBillId, true);
+  }
+
+  @Post('photo-bills/:photoBillId/restore')
+  @RequirePermissions('commerce.sales.write')
+  @HttpCode(HttpStatus.OK)
+  restorePhotoBill(@Req() req: IdentityRequest, @Param('photoBillId') photoBillId: string) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.photoBills.setDiscarded(businessId, userId, correlationId, photoBillId, false);
+  }
+
   // --- Procurement: PO, GRN, Bill & Return ---
   @Post('purchase-orders')
   @RequirePermissions('commerce.procurement.write')
   @HttpCode(HttpStatus.CREATED)
   createPo(@Req() req: IdentityRequest, @Body() body: unknown) {
-    const { businessId, userId, correlationId } = this.ctx(req);
-    return this.procurement.createPurchaseOrder(businessId, userId, correlationId, body);
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.procurement.createPurchaseOrder(businessId, userId, correlationId, body, idempotencyKey);
   }
 
   @Get('purchase-orders')
@@ -393,7 +467,8 @@ export class CommerceController {
   @Get('dashboard')
   @RequirePermissions('commerce.catalog.read')
   getDashboard(@Req() req: IdentityRequest) {
-    return this.dashboard.getDashboard(this.ctx(req).businessId);
+    const { businessId, permissions } = this.ctx(req);
+    return this.dashboard.getDashboard(businessId, permissions);
   }
 
   @Get('supplier-bills')
@@ -451,6 +526,17 @@ export class CommerceController {
     return this.parity.getCustomerDetail(this.ctx(req).businessId, customerId);
   }
 
+  @Get('customers/:customerId/history')
+  @RequirePermissions('commerce.sales.read')
+  getCustomerHistory(
+    @Req() req: IdentityRequest,
+    @Param('customerId') customerId: string,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.history.getHistory(this.ctx(req).businessId, customerId, { limit, cursor });
+  }
+
   @Patch('customers/:customerId')
   @RequirePermissions('commerce.catalog.write')
   updateCustomer(
@@ -490,13 +576,43 @@ export class CommerceController {
     @Param('productId') productId: string,
     @Body() body: unknown,
   ) {
-    return this.parity.updateProduct(this.ctx(req).businessId, productId, body);
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.parity.updateProduct(businessId, productId, userId, correlationId, body);
   }
 
   @Get('sales/:saleId')
   @RequirePermissions('commerce.sales.read')
   getSaleDetail(@Req() req: IdentityRequest, @Param('saleId') saleId: string) {
     return this.parity.getSaleDetail(this.ctx(req).businessId, saleId);
+  }
+
+  @Post('sales/:saleId/customer')
+  @RequirePermissions('commerce.sales.write')
+  @HttpCode(HttpStatus.OK)
+  setSaleCustomer(@Req() req: IdentityRequest, @Param('saleId') saleId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.sales.setCustomer(businessId, saleId, userId, correlationId, body);
+  }
+
+  @Patch('sales/:saleId/notes')
+  @RequirePermissions('commerce.sales.write')
+  updateSaleNotes(@Req() req: IdentityRequest, @Param('saleId') saleId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.parity.updateSaleNotes(businessId, saleId, userId, correlationId, body);
+  }
+
+  @Get('sales/:saleId/bill.pdf')
+  @RequirePermissions('commerce.sales.read')
+  async getSaleBill(
+    @Req() req: IdentityRequest,
+    @Param('saleId') saleId: string,
+    @Query('paper') paper?: string,
+  ): Promise<StreamableFile> {
+    const bill = await this.bills.renderSaleBill(this.ctx(req).businessId, saleId, paper);
+    return new StreamableFile(bill.pdf, {
+      type: 'application/pdf',
+      disposition: `inline; filename="${bill.fileName}"`,
+    });
   }
 
   @Get('supplier-bills/:billId')

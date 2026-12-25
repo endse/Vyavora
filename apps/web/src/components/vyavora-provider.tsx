@@ -6,16 +6,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
   apiRequest,
+  ApiClientError,
   fileToBase64,
   loadWebSession,
+  onSessionChange,
   saveWebSession,
   type WebAuthSession,
 } from "@/lib/api-client";
+import { todayIst } from "@/lib/dates";
+import { formatSaleFileSize } from "@/lib/sales";
 import type {
   Activity,
   Approval,
@@ -26,6 +31,7 @@ import type {
   InvoiceAttachment,
   Product,
   SaleAttachment,
+  SaleLineItem,
   SaleRecord,
   Theme,
 } from "@/types";
@@ -132,7 +138,11 @@ interface VyavoraContextValue {
   visibleCustomers: Customer[];
   sales: SaleRecord[];
   visibleSales: SaleRecord[];
-  saveSale: (sale: SaleRecord) => void;
+  /** Posts the sale and resolves with what the server saved. Rejects if nothing was posted. */
+  saveSale: (draft: SaleDraft) => Promise<PostedSale>;
+  /** Loads a sale's items, notes and files, which the sales list does not carry. */
+  loadSale: (saleId: string) => Promise<void>;
+  saveSaleNotes: (saleId: string, description: string) => Promise<void>;
   addSaleFiles: (saleId: string, files: File[] | FileList) => void;
   removeSaleAttachment: (saleId: string, attachmentId: string) => void;
   invoices: Invoice[];
@@ -150,10 +160,38 @@ interface VyavoraContextValue {
     reply: string;
     componentId: string;
     activitySteps: Activity[];
+    actionId?: string;
   }>;
+  /** Starts the next question in a new conversation. */
+  resetAssistantThread: () => void;
   toasts: Toast[];
   pushToast: (title: string, detail?: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
+}
+
+export interface SaleDraft {
+  /** Stays the same for every retry of one sale, so it can only be posted once. */
+  idempotencyKey: string;
+  customerId?: string;
+  description: string;
+  items: SaleLineItem[];
+  files: File[];
+}
+
+export interface PostedSale {
+  id: string;
+  invoiceNumber: string;
+  totalPaise: number;
+}
+
+const THEME_KEY = "vyavora_theme";
+
+function savedTheme(): Theme {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 const VyavoraContext = createContext<VyavoraContextValue | null>(null);
@@ -161,11 +199,14 @@ const VyavoraContext = createContext<VyavoraContextValue | null>(null);
 export function VyavoraProvider({
   children,
   initialSession,
+  loadAll = true,
 }: {
   children: ReactNode;
   initialSession?: WebAuthSession | null;
+  /** The earlier screens share one big load of everything; the shop screens load what they show. */
+  loadAll?: boolean;
 }) {
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>(savedTheme);
   const [session, setSessionState] = useState<WebAuthSession | null>(() =>
     initialSession !== undefined
       ? initialSession
@@ -238,12 +279,14 @@ export function VyavoraProvider({
     }
   }, []);
 
+  useEffect(() => onSessionChange(setSession), [setSession]);
+
   const refreshLiveData = useCallback(async () => {
-    if (!session) return;
+    if (!session || !loadAll) return;
     const token = session.accessToken;
     const bizId = activeBusinessId || session.businessId;
     const opts = { token, businessId: bizId };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIst();
 
     try {
       const [
@@ -448,8 +491,8 @@ export function VyavoraProvider({
           stock: posMap.get(v.id) ?? 0,
           unit: "PCS",
           reorderAt: Number(p.reorderLevel ?? 5),
-          purchaseRate: Math.round(v.purchasePricePaise / 100),
-          saleRate: Math.round(v.sellingPricePaise / 100),
+          purchaseRate: v.purchasePricePaise / 100,
+          saleRate: v.sellingPricePaise / 100,
           supplier: "Primary Supplier",
           updated: "Live",
         })),
@@ -467,8 +510,8 @@ export function VyavoraProvider({
           phone: "—",
         },
         items: [],
-        total: Math.round(s.totalPaise / 100),
-        description: `Posted sale ${s.invoiceNumber}`,
+        total: s.totalPaise / 100,
+        description: "",
         attachments: [],
         status: s.creditPaise > 0 ? (s.paidPaise > 0 ? "part-paid" : "unpaid") : "paid",
         createdAt: s.saleDate,
@@ -483,9 +526,9 @@ export function VyavoraProvider({
         date: b.billDate,
         dueDate: b.dueDate ?? b.billDate,
         items: [],
-        subtotal: Math.round(b.subtotalPaise / 100),
-        tax: Math.round((b.cgstPaise + b.sgstPaise + b.igstPaise) / 100),
-        total: Math.round(b.totalPaise / 100),
+        subtotal: b.subtotalPaise / 100,
+        tax: (b.cgstPaise + b.sgstPaise + b.igstPaise) / 100,
+        total: b.totalPaise / 100,
         status:
           b.reviewStatus === "APPROVED"
             ? "approved"
@@ -537,14 +580,22 @@ export function VyavoraProvider({
       setSelectedBusinessIds(mappedBusinesses.map((b) => b.id));
       setCustomers(mappedCustomers);
       setProducts(mappedProducts);
-      setSales(mappedSales);
+      // Keep details already opened: the list does not carry items, notes or files.
+      setSales((current) =>
+        mappedSales.map((sale) => {
+          const known = current.find((item) => item.id === sale.id);
+          return known?.detailed
+            ? { ...sale, items: known.items, description: known.description, attachments: known.attachments, detailed: true }
+            : sale;
+        }),
+      );
       setInvoices(mappedInvoices);
       if (mappedInvoices[0] && !activeInvoiceId) setActiveInvoiceId(mappedInvoices[0].id);
       setApprovals(mappedApprovals);
     } catch (err) {
       pushToast("Live sync issue", err instanceof Error ? err.message : "Failed to load", "warning");
     }
-  }, [session, activeBusinessId, activeInvoiceId, pushToast]);
+  }, [session, loadAll, activeBusinessId, activeInvoiceId, pushToast]);
 
   useEffect(() => {
     if (session) void refreshLiveData();
@@ -571,6 +622,11 @@ export function VyavoraProvider({
   const toggleTheme = useCallback(() => {
     setTheme((current) => {
       const next = current === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // The choice then lasts until the page is closed.
+      }
       if (session) {
         void apiRequest("/api/v1/commerce/preferences", {
           method: "PUT",
@@ -678,46 +734,134 @@ export function VyavoraProvider({
     [session, activeBusinessId],
   );
 
-  const saveSale = useCallback(
-    (sale: SaleRecord) => {
-      if (!session) {
-        pushToast("Sign in required", "Connect live backend to post sales", "warning");
-        return;
+  const uploadSaleFiles = useCallback(
+    async (saleId: string, files: File[]) => {
+      if (!session) return;
+      for (const file of files) {
+        await apiRequest("/api/v1/attachments", {
+          method: "POST",
+          token: session.accessToken,
+          businessId: activeBusinessId || session.businessId,
+          body: {
+            entityType: "SALE",
+            entityId: saleId,
+            fileName: file.name,
+            mimeType: file.type || "application/octet-stream",
+            contentBase64: await fileToBase64(file),
+          },
+        });
       }
+    },
+    [session, activeBusinessId],
+  );
+
+  const saveSale = useCallback(
+    async (draft: SaleDraft): Promise<PostedSale> => {
+      if (!session) throw new Error("Sign in to save a sale.");
       const auth = { token: session.accessToken, businessId: activeBusinessId || session.businessId };
       const body = {
-        customerId: sale.customer.id === "walk-in" ? undefined : sale.customer.id,
-        saleDate: new Date().toISOString().slice(0, 10),
-        description: sale.description,
-        lines: sale.items.map((i) => ({
+        customerId: draft.customerId,
+        saleDate: todayIst(),
+        description: draft.description || undefined,
+        lines: draft.items.map((i) => ({
           variantId: i.productId,
           quantity: i.quantity.toFixed(6),
           unitPricePaise: Math.round(i.rate * 100),
           discountPaise: 0,
         })),
       };
-      // The server knows each item's tax rate, so it works out what the customer pays.
-      void apiRequest<{ totalPaise: number }>("/api/v1/commerce/sales/quote", { method: "POST", ...auth, body })
-        .then((quote) =>
-          apiRequest("/api/v1/commerce/sales", {
+      let posted: PostedSale;
+      try {
+        // The server knows each item's tax rate, so it works out what the customer pays.
+        const quote = await apiRequest<{ totalPaise: number }>("/api/v1/commerce/sales/quote", {
+          method: "POST",
+          ...auth,
+          body,
+        });
+        posted = (
+          await apiRequest<PostedSale>("/api/v1/commerce/sales", {
             method: "POST",
             ...auth,
-            idempotencyKey: `web-sale-${Date.now()}`,
-            body: {
-              ...body,
-              tenders: [
-                { tenderType: sale.status === "unpaid" ? "CREDIT" : "CASH", amountPaise: quote.data.totalPaise },
-              ],
-            },
-          }),
-        )
-        .then(() => {
-          pushToast("Sale posted to PostgreSQL", sale.number, "success");
-          void refreshLiveData();
-        })
-        .catch((e) => pushToast("Sale failed", String(e), "warning"));
+            idempotencyKey: draft.idempotencyKey,
+            body: { ...body, tenders: [{ tenderType: "CASH", amountPaise: quote.data.totalPaise }] },
+          })
+        ).data;
+      } catch (e) {
+        if (e instanceof ApiClientError && e.error.code === "IDEMPOTENCY_CONFLICT") {
+          throw new Error("An earlier try of this sale was already saved. Check the sales list before entering it again.");
+        }
+        throw e;
+      }
+      // The sale is saved from here on, so a failed upload must not look like a failed sale.
+      await uploadSaleFiles(posted.id, draft.files).catch((e) =>
+        pushToast(`${posted.invoiceNumber} is saved, but its bill photos are not`, String(e), "warning"),
+      );
+      await refreshLiveData();
+      return posted;
     },
-    [session, activeBusinessId, pushToast, refreshLiveData],
+    [session, activeBusinessId, pushToast, refreshLiveData, uploadSaleFiles],
+  );
+
+  const loadSale = useCallback(
+    async (saleId: string) => {
+      if (!session) return;
+      const { data } = await apiRequest<{
+        description: string | null;
+        lines: Array<{ id: string; variantId: string; quantity: string; unitPricePaise: number; lineTotalPaise: number }>;
+        attachments: Array<{ id: string; fileName: string; mimeType: string; kind: SaleAttachment["kind"]; sizeBytes: number; createdAt: string }>;
+      }>(`/api/v1/commerce/sales/${saleId}`, {
+        token: session.accessToken,
+        businessId: activeBusinessId || session.businessId,
+      });
+      setSales((items) =>
+        items.map((sale) =>
+          sale.id !== saleId
+            ? sale
+            : {
+                ...sale,
+                detailed: true,
+                description: data.description ?? "",
+                items: data.lines.map((line) => {
+                  const product = products.find((p) => p.id === line.variantId);
+                  return {
+                    id: line.id,
+                    productId: line.variantId,
+                    businessId: sale.businessId,
+                    sku: product?.sku ?? "",
+                    productName: product?.name ?? "Item no longer in the list",
+                    quantity: Number(line.quantity),
+                    unit: product?.unit ?? "",
+                    rate: line.unitPricePaise / 100,
+                    amount: line.lineTotalPaise / 100,
+                  };
+                }),
+                attachments: data.attachments.map((a) => ({
+                  id: a.id,
+                  name: a.fileName,
+                  kind: a.kind,
+                  mimeType: a.mimeType,
+                  sizeLabel: formatSaleFileSize(a.sizeBytes),
+                  addedAt: a.createdAt.slice(0, 10),
+                })),
+              },
+        ),
+      );
+    },
+    [session, activeBusinessId, products],
+  );
+
+  const saveSaleNotes = useCallback(
+    async (saleId: string, description: string) => {
+      if (!session) throw new Error("Sign in to save notes.");
+      await apiRequest(`/api/v1/commerce/sales/${saleId}/notes`, {
+        method: "PATCH",
+        token: session.accessToken,
+        businessId: activeBusinessId || session.businessId,
+        body: { description },
+      });
+      setSales((items) => items.map((sale) => (sale.id === saleId ? { ...sale, description } : sale)));
+    },
+    [session, activeBusinessId],
   );
 
   const addSaleFiles = useCallback(
@@ -844,9 +988,9 @@ export function VyavoraProvider({
           body: {
             customerId,
             cashBankAccountId,
-            receiptDate: new Date().toISOString().slice(0, 10),
+            receiptDate: todayIst(),
             amountPaise: Math.round(amount * 100),
-            allocations: [],
+            allocationStrategy: "OLDEST_FIRST",
             reference: method,
           },
         });
@@ -857,6 +1001,11 @@ export function VyavoraProvider({
     [session, activeBusinessId, liveAccounts, pushToast, refreshLiveData],
   );
 
+  const assistantThread = useRef<{ businessId: string; threadId: string } | null>(null);
+  const resetAssistantThread = useCallback(() => {
+    assistantThread.current = null;
+  }, []);
+
   const askAssistant = useCallback(
     async (text: string, channel: "WEB" | "VOICE" = "WEB") => {
       if (!session) {
@@ -866,19 +1015,25 @@ export function VyavoraProvider({
           activitySteps: [],
         };
       }
+      const businessId = activeBusinessId || session.businessId;
+      const previous = assistantThread.current;
       const res = await apiRequest<{
+        threadId: string;
         message: {
           text: string;
           componentId: string;
+          componentPayload?: { action?: { id: string } };
           activitySteps: Array<{ id: string; title: string; detail: string; status: "done" | "active" | "waiting" }>;
         };
       }>("/api/v1/assistant/messages", {
         method: "POST",
         token: session.accessToken,
-        businessId: activeBusinessId || session.businessId,
-        body: { text, channel },
+        businessId,
+        body: { text, channel, ...(previous?.businessId === businessId ? { threadId: previous.threadId } : {}) },
       });
+      assistantThread.current = { businessId, threadId: res.data.threadId };
       return {
+        actionId: res.data.message.componentPayload?.action?.id,
         reply: res.data.message.text,
         componentId: res.data.message.componentId,
         activitySteps: (res.data.message.activitySteps ?? []).map((s) => ({
@@ -924,6 +1079,8 @@ export function VyavoraProvider({
       sales,
       visibleSales: sales,
       saveSale,
+      loadSale,
+      saveSaleNotes,
       addSaleFiles,
       removeSaleAttachment,
       invoices,
@@ -938,6 +1095,7 @@ export function VyavoraProvider({
       resolveApproval,
       recordPayment,
       askAssistant,
+      resetAssistantThread,
       toasts,
       pushToast,
       dismissToast,
@@ -967,6 +1125,8 @@ export function VyavoraProvider({
       customers,
       sales,
       saveSale,
+      loadSale,
+      saveSaleNotes,
       addSaleFiles,
       removeSaleAttachment,
       invoices,

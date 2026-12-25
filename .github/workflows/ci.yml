@@ -96,5 +96,5 @@ jobs:
       - name: Install & test Python agent stub
         working-directory: apps/agent
         run: |
-          pip install -e ".[dev]"
+          pip install -e ".[test]"
           pytest -v

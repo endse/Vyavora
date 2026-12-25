@@ -27,6 +27,8 @@ export const PERMISSION_CATALOG = [
   { code: 'commerce.procurement.return', description: 'Post purchase returns and debit notes' },
   { code: 'commerce.expenses.read', description: 'View expense categories and expenses' },
   { code: 'commerce.expenses.write', description: 'Create expense categories and post expenses' },
+  { code: 'agent.use', description: 'Ask the assistant and prepare actions within your own permissions' },
+  { code: 'agent.activity.read', description: 'View other members’ assistant activity and prepared actions' },
 ] as const;
 
 export type PermissionCode = (typeof PERMISSION_CATALOG)[number]['code'];
@@ -74,6 +76,8 @@ export const PREDEFINED_ROLES: PredefinedRoleSpec[] = [
       'commerce.procurement.return',
       'commerce.expenses.read',
       'commerce.expenses.write',
+      'agent.use',
+      'agent.activity.read',
     ],
   },
   {
@@ -96,6 +100,7 @@ export const PREDEFINED_ROLES: PredefinedRoleSpec[] = [
       'commerce.procurement.write',
       'commerce.expenses.read',
       'commerce.expenses.write',
+      'agent.use',
     ],
   },
   {
@@ -110,6 +115,7 @@ export const PREDEFINED_ROLES: PredefinedRoleSpec[] = [
       'commerce.inventory.read',
       'commerce.sales.read',
       'commerce.sales.write',
+      'agent.use',
     ],
   },
   {
@@ -125,6 +131,7 @@ export const PREDEFINED_ROLES: PredefinedRoleSpec[] = [
       'commerce.sales.read',
       'commerce.procurement.read',
       'commerce.expenses.read',
+      'agent.use',
     ],
   },
 ];

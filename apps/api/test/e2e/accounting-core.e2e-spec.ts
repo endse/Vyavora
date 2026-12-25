@@ -87,6 +87,15 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
     return headers;
   }
 
+  async function createParty(kind: 'customers' | 'suppliers'): Promise<string> {
+    const res = await request(app.getHttpServer())
+      .post(`/api/v1/commerce/${kind}`)
+      .set(authHeaders())
+      .send({ displayName: 'Party' })
+      .expect(201);
+    return res.body.data.id as string;
+  }
+
   beforeAll(async () => {
     process.env['DATABASE_URL'] = TEST_APP_DB_URL;
     await runMigrations(TEST_MIGRATION_DB_URL);
@@ -99,8 +108,6 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
     bootstrap = app.get(AccountingBootstrapService);
     reportsService = app.get(ReportsService);
 
-    customerId = crypto.randomUUID();
-    supplierId = crypto.randomUUID();
 
     // Register real User A & B with Argon2id + JWT access tokens
     const nonce = crypto.randomUUID().slice(0, 8);
@@ -162,6 +169,9 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       })
       .expect(201);
     bizBId = bizBRes.body.data.business.id as string;
+
+    customerId = await createParty('customers');
+    supplierId = await createParty('suppliers');
   });
 
   afterAll(async () => {
@@ -191,9 +201,10 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
       '1310', '1320', '1330',
       '2100', '2150', '2200',
       '2310', '2320', '2330',
-      '3100', '3200',
+      '3100', '3150', '3200',
       '4100', '4200',
-      '5100', '5200', '5300',
+      '5100', '5200', '5300', '5400',
+      '5210', '5220', '5230', '5240', '5250', '5260', '5270', '5280', '5290',
     ];
 
     const list: Array<{ id: string; code: string; name: string; accountType: string; normalBalance: string }> =
@@ -627,7 +638,7 @@ describe('Accounting Core M1 E2E (Real PostgreSQL 17 + RLS + Triggers + JWT/RBAC
   });
 
   it('10. Customer overpayment (150000 vs 100000 AR) credits 2200 Customer Advances (NOT revenue), then applies advance to later invoice', async () => {
-    const cust2 = crypto.randomUUID();
+    const cust2 = await createParty('customers');
     const inv1 = await request(app.getHttpServer())
       .post('/api/v1/accounting/subledger/invoices')
       .set(authHeaders())

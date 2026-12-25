@@ -1,0 +1,103 @@
+# Web and mobile parity checklist
+
+The pilot shop's owner must be able to do every job below on the web and on Android, with the same result. This list decides when a step is finished.
+
+Status on 25 December 2026, during stage C. Stage A covered steps 3 and 4 except returns and customer payments, which moved to stage B with step 5. Stage C (step 6: expenses, cash and bank, starting balances, day end and reports) is on both apps; the sample day in `Stage C sample day.md` gives the same figures on each.
+
+The stage B screens were tried in a browser and on a real phone, against a copy of the test shop. The same purchase entered on both gave the same tax, total and accounts.
+
+- **Yes**: works with a real shop's data and has been tested.
+- **Part**: works, but something listed in the notes is missing.
+- **No**: not built. The server may already support it.
+
+## Shop and account
+
+| Job | Web | Mobile | Step | Notes |
+|---|---|---|---|---|
+| Create an account and a shop | Yes | No | 3 | Mobile can add another shop, but only after signing in. |
+| Sign in, including the authenticator code | Yes | Yes | 2 | |
+| Stay signed in, and sign out everywhere it was used | Yes | Yes | 2 | The sign-in renews itself for up to 30 days of no use. The phone keeps it in secure storage. |
+| Reset a forgotten password | No | No | 7 | Run on the server by us. |
+| Edit shop details printed on bills | Yes | Yes | 2 | Name, legal name, address, phone, GSTIN, "Trial copy". |
+| Switch between shops | Yes | Yes | 2 | |
+
+## Products, customers and suppliers
+
+| Job | Web | Mobile | Step | Notes |
+|---|---|---|---|---|
+| See and search products | Yes | Yes | 3 | Filters for items to check, without a price and without stock. |
+| Add and edit a product: price including GST, HSN, rate, unit | Yes | Yes | 3 | The unit cannot change once the item has stock. |
+| Units and conversions, such as box to piece | No | No | 3 | |
+| Import products from Excel | Yes | Not planned | 3 | The one agreed exception: web only. |
+| See customers and what each one owes | Yes | Yes | 3 | Money paid ahead is taken off. |
+| Add a customer | Yes | Yes | 3 | Also from inside a bill. |
+| Edit a customer: address, GSTIN, credit limit | Yes | Yes | 3 |  |
+| See a customer's bills, returns and payments with the balance after each | Yes | Yes | B | |
+| See suppliers | Yes | Yes | 3 | |
+| Add and edit a supplier | Yes | Yes | 3 |  |
+
+## Sales
+
+| Job | Web | Mobile | Step | Notes |
+|---|---|---|---|---|
+| Sell several items for cash | Yes | Yes | 4 | Walk-in customer unless one is chosen. |
+| Sell by UPI, card, split payment or on credit | Yes | Yes | 4 | Credit needs a named customer. |
+| See the server's tax and total before saving | Yes | Yes | 4 | The same five-item bill gave the same tax, stock and accounts from both. |
+| See a past sale with its items and payments | Yes | Yes | 4 |  |
+| Add, open and remove photos and PDFs on a bill | Yes | Yes | B | On a new or saved bill. The phone keeps a file until the server has it. |
+| Add the customer to a bill after the sale | Yes | Yes | B | Fully paid walk-in bills only. |
+| Edit a sale's notes | Yes | Yes | B | On the bill page. |
+| Take back items from a sale | Yes | Yes | B | Reduces what the customer owes first, then gives money back. |
+| Receive a payment from a customer | Yes | Yes | B | Pays off the oldest bill first. Anything over is kept as an advance. |
+| Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
+
+## Purchases and stock
+
+| Job | Web | Mobile | Step | Notes |
+|---|---|---|---|---|
+| Order from a supplier | Yes | Yes | 5 | |
+| Receive goods | Yes | Yes | 5 | With or without an order. The bill can be added later. |
+| Enter a supplier's bill | Yes | Yes | 5 | Adds the stock too, unless the goods were received earlier. |
+| Review a supplier's bill | Dropped | Dropped | 5 | It was only a mark on the bill. The owner is the only user and enters the bills. |
+| Pay a supplier | Yes | Yes | 5 | |
+| Return goods to a supplier | Yes | Yes | 5 | From the supplier's bill. The credit reduces what is owed; a cash refund cannot be entered. |
+| See stock and its value | Yes | Yes | 5 | |
+| Count stock | Yes | Yes | 5 | Items added after a count starts are not in it. |
+| Approve a count difference | Yes | Yes | 5 | Now part of the count itself. |
+
+## Books and reports
+
+| Job | Web | Mobile | Step | Notes |
+|---|---|---|---|---|
+| Enter opening stock | No | No | 6 | The server accepts it. The Excel import in step 3 uses it. |
+| Enter opening cash, bank, customer and supplier balances | Yes | Yes | 6 | More, Starting balances. |
+| Record an expense, with or without a GST bill, paid now or later | Yes | Yes | 6 | The owner can add kinds of expense. |
+| Cancel an expense or a money entry | Yes | Yes | 6 | Needs a reason. Both entries stay in the books. |
+| Move money: cash to bank, owner took, owner added | Yes | Yes | 6 | Taking cash out of the bank is not included. |
+| Day-end totals and drawer count | Yes | Yes | 6 | A closed day is marked changed when something is entered for it later. |
+| Balance sheet | Yes | Yes | 6 | |
+| Trial balance | Part | Part | 6 | On screen it says whether the books balance. The accounts are in the Excel file. |
+| Profit, dues by age, stock value, GST by rate | Yes | Yes | 6 | Stock value is as of today only. |
+| Excel file for the CA | Yes | Yes | 6 | Downloaded on web, shared from mobile. |
+| GST register, bill by bill and by HSN code | Yes | Yes | 6 | In the Excel file. |
+
+## Assistant and approvals
+
+| Job | Web | Mobile | Step | Notes |
+|---|---|---|---|---|
+| Ask the assistant a typed question | Yes | Yes | 6 | |
+| Approve or reject what the assistant prepared | Yes | Yes | 6 | |
+| Speak to the assistant | No | No | Later | Both voice screens are simulated. They must be hidden or labelled before the pilot. |
+
+## To clear up before the pilot
+
+- Web screens that still say "prototype" or "fictional": invoice review, voice and analytics. Each goes when its screen is rebuilt.
+- Mobile's sample sale, purchase, return and count forms are deleted. The demo shop button shows only in development.
+
+## For the shop's CA
+
+- On each item, an odd paisa of GST goes to CGST. On a bill with many items, CGST and SGST can therefore differ by a few paise. Is that acceptable, or must they be equal on every bill?
+- Opening stock is credited to Owner's Capital (3100). Is that right for this shop?
+- When a supplier rounds their bill, up to ₹1 of rounding goes into the cost of the goods. Is that acceptable?
+- A purchase from a supplier without a GST number claims no input GST. Is that right?
+- The chart of accounts, bill numbering, GST on lost stock and the cost of oversold items also need the CA's approval.

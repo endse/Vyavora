@@ -201,18 +201,22 @@ export class CloseChecklistService {
       return bigintToPaise(BigInt(total));
     };
 
-    // Supplier credit not yet set against a bill already reduces the ledger balance.
-    const { total: unusedDebitNotes } = await one<{ total: string }>(sql`
+    // Supplier credit and money paid ahead already reduce the ledger balance. Until the bill they
+    // settle is itself dated, they still count as unused.
+    const { total: unusedSupplierCredit } = await one<{ total: string }>(sql`
       SELECT COALESCE(SUM(d.total_paise - COALESCE((
         SELECT SUM(a.amount_paise)
         FROM subledger_allocations a
         LEFT JOIN journal_entries je
           ON je.business_id = a.business_id AND je.id = a.journal_entry_id
+        JOIN subledger_documents bill
+          ON bill.business_id = a.business_id AND bill.id = a.target_doc_id
         WHERE a.business_id = d.business_id AND a.source_doc_id = d.id
+          AND bill.doc_date <= ${period.endDate}
           AND (a.journal_entry_id IS NULL OR je.entry_date <= ${period.endDate})
       ), 0)), 0) AS total
       FROM subledger_documents d
-      WHERE d.business_id = ${businessId} AND d.doc_type = 'DEBIT_NOTE'
+      WHERE d.business_id = ${businessId} AND d.doc_type IN ('DEBIT_NOTE', 'PAYMENT')
         AND d.doc_date <= ${period.endDate}
     `);
 
@@ -242,7 +246,7 @@ export class CloseChecklistService {
       },
       payables: {
         ledgerPaise: 0 - balanceOf(C.ACCOUNTS_PAYABLE),
-        subledgerPaise: (await openDocuments('BILL')) - bigintToPaise(BigInt(unusedDebitNotes)),
+        subledgerPaise: (await openDocuments('BILL')) - bigintToPaise(BigInt(unusedSupplierCredit)),
       },
       openStockShortages: Number(openStockShortages),
       stockLossItcPaise: bigintToPaise(BigInt(stockLossItc)),
