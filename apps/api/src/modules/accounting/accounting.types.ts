@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import type { ZodSchema } from 'zod';
+import type { z, ZodTypeAny } from 'zod';
 import { ApiException } from '../../common/api.exception';
 import type { CorrelatedRequest } from '../../common/correlation.middleware';
 import { ErrorCodes } from '../../common/error-codes';
@@ -37,7 +37,8 @@ export function requireAuth(req: AuthenticatedRequest): {
   };
 }
 
-export function parseWithZod<T>(schema: ZodSchema<T>, input: unknown): T {
+/** Typed by the schema's output, so fields with defaults are required in the result. */
+export function parseWithZod<S extends ZodTypeAny>(schema: S, input: unknown): z.output<S> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     throw new ApiException(

@@ -43,6 +43,20 @@ export function getFiscalYearStartYear(dateStr: string, fiscalYearStartMonth = 4
   return month >= fiscalYearStartMonth ? year : year - 1;
 }
 
+/** Documents issued to customers or suppliers under GST, whose numbers may not exceed 16 characters. */
+const GST_NUMBERED_TYPES = new Set(['INV', 'CN', 'DN']);
+
+/** CGST Rule 46(b): at most 16 characters, so tax documents carry a short year ('26-27'). */
+export function formatDocumentNumber(
+  prefix: string,
+  docType: string,
+  fiscalYear: string,
+  sequence: bigint,
+): string {
+  const year = GST_NUMBERED_TYPES.has(docType) ? fiscalYear.slice(2) : fiscalYear;
+  return `${prefix}/${year}/${sequence.toString().padStart(6, '0')}`;
+}
+
 export interface NextSequenceResult {
   fiscalYear: string;
   sequence: bigint;
@@ -109,7 +123,7 @@ export class SequenceService {
         AND business_id = ${businessId}
     `);
 
-    const formatted = `${row.prefix}/${fiscalYear}/${current.toString().padStart(6, '0')}`;
+    const formatted = formatDocumentNumber(row.prefix, docType, fiscalYear, current);
     return {
       fiscalYear,
       sequence: current,

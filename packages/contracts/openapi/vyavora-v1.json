@@ -140,6 +140,34 @@
         ]
       }
     },
+    "/api/v1/auth/mfa": {
+      "get": {
+        "operationId": "AuthController_mfaStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/totp/disable": {
+      "post": {
+        "operationId": "AuthController_disableTotp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/step-up": {
       "post": {
         "operationId": "AuthController_stepUp",
@@ -283,6 +311,113 @@
         ]
       }
     },
+    "/api/v1/businesses/{businessId}/roles/{roleId}": {
+      "patch": {
+        "operationId": "BusinessController_updateRole",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Business"
+        ]
+      },
+      "delete": {
+        "operationId": "BusinessController_deleteRole",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Business"
+        ]
+      }
+    },
+    "/api/v1/businesses/{businessId}/audit-events": {
+      "get": {
+        "operationId": "BusinessController_listAuditEvents",
+        "parameters": [
+          {
+            "name": "entityType",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Business"
+        ]
+      }
+    },
     "/api/v1/businesses/{businessId}/policies": {
       "get": {
         "operationId": "BusinessController_listPolicies",
@@ -383,10 +518,70 @@
         ]
       }
     },
+    "/api/v1/accounting/accounts/{accountId}": {
+      "patch": {
+        "operationId": "AccountingController_updateAccount",
+        "parameters": [
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
     "/api/v1/accounting/periods": {
       "get": {
         "operationId": "AccountingController_listPeriods",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
+    "/api/v1/accounting/periods/open-fiscal-year": {
+      "post": {
+        "operationId": "AccountingController_openFiscalYear",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
+    "/api/v1/accounting/periods/{periodId}/close-checklist": {
+      "get": {
+        "operationId": "AccountingController_getCloseChecklist",
+        "parameters": [
+          {
+            "name": "periodId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -620,6 +815,29 @@
       "post": {
         "operationId": "AccountingController_recordSupplierPayment",
         "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
+    "/api/v1/accounting/subledger/documents/{docId}/reverse": {
+      "post": {
+        "operationId": "AccountingController_reverseSubledgerDocument",
+        "parameters": [
+          {
+            "name": "docId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": ""
@@ -1056,6 +1274,55 @@
         ]
       }
     },
+    "/api/v1/commerce/price-lists": {
+      "get": {
+        "operationId": "CommerceController_listPriceLists",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      },
+      "post": {
+        "operationId": "CommerceController_createPriceList",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/price-lists/{priceListId}/items": {
+      "put": {
+        "operationId": "CommerceController_setPriceListItems",
+        "parameters": [
+          {
+            "name": "priceListId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/inventory/valuation": {
       "get": {
         "operationId": "CommerceController_getValuation",
@@ -1074,6 +1341,29 @@
       "get": {
         "operationId": "CommerceController_listShortages",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/inventory/batches": {
+      "get": {
+        "operationId": "CommerceController_listBatches",
+        "parameters": [
+          {
+            "name": "variantId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -1124,6 +1414,75 @@
         ]
       }
     },
+    "/api/v1/commerce/stocktakes/{stocktakeId}": {
+      "get": {
+        "operationId": "CommerceController_getStocktake",
+        "parameters": [
+          {
+            "name": "stocktakeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/stocktakes/{stocktakeId}/recount": {
+      "post": {
+        "operationId": "CommerceController_requestRecount",
+        "parameters": [
+          {
+            "name": "stocktakeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/stocktakes/{stocktakeId}/cancel": {
+      "post": {
+        "operationId": "CommerceController_cancelStocktake",
+        "parameters": [
+          {
+            "name": "stocktakeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/stocktakes/{stocktakeId}/count": {
       "post": {
         "operationId": "CommerceController_submitStocktakeCount",
@@ -1160,6 +1519,20 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/quote": {
+      "post": {
+        "operationId": "CommerceController_quoteSale",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
@@ -1235,6 +1608,98 @@
       "get": {
         "operationId": "CommerceController_listPos",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchase-orders/{poId}": {
+      "get": {
+        "operationId": "CommerceController_getPo",
+        "parameters": [
+          {
+            "name": "poId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchase-orders/{poId}/accept": {
+      "post": {
+        "operationId": "CommerceController_acceptPo",
+        "parameters": [
+          {
+            "name": "poId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchase-orders/{poId}/cancel": {
+      "post": {
+        "operationId": "CommerceController_cancelPo",
+        "parameters": [
+          {
+            "name": "poId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/purchase-orders/{poId}/close": {
+      "post": {
+        "operationId": "CommerceController_closePo",
+        "parameters": [
+          {
+            "name": "poId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""

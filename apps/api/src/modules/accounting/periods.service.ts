@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { OpenFiscalYearSchema } from '@vyavora/contracts';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import { ApiException } from '../../common/api.exception';
@@ -7,8 +8,15 @@ import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { OutboxService } from '../../common/outbox.service';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
-import { accountingPeriods, periodCloseRuns, periodReopenRequests } from '../../database/schema';
+import {
+  accountingPeriods,
+  businesses,
+  periodCloseRuns,
+  periodReopenRequests,
+} from '../../database/schema';
+import { AccountingBootstrapService } from './accounting-bootstrap.service';
 import { isUuid, parseWithZod } from './accounting.types';
+import { type CloseCheck, CloseChecklistService } from './close-checklist.service';
 
 const CloseBodySchema = z.object({
   notes: z.string().trim().max(500).optional(),
@@ -40,6 +48,8 @@ export class PeriodsService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(CloseChecklistService) private readonly checklist: CloseChecklistService,
+    @Inject(AccountingBootstrapService) private readonly bootstrap: AccountingBootstrapService,
   ) {}
 
   async list(businessId: string): Promise<PeriodRecord[]> {
@@ -50,6 +60,68 @@ export class PeriodsService {
         .where(eq(accountingPeriods.businessId, businessId))
         .orderBy(asc(accountingPeriods.startDate)),
     );
+  }
+
+  /** Previews the checks that closing this period would run, without closing it. */
+  async getCloseChecklist(
+    businessId: string,
+    periodId: string,
+  ): Promise<{ period: PeriodRecord; canClose: boolean; checks: CloseCheck[] }> {
+    if (!isUuid(periodId)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Invalid periodId');
+    }
+    return this.db.withTenant(businessId, async (tx) => {
+      const [period] = await tx
+        .select()
+        .from(accountingPeriods)
+        .where(and(eq(accountingPeriods.businessId, businessId), eq(accountingPeriods.id, periodId)))
+        .limit(1);
+      if (!period) {
+        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Accounting period not found');
+      }
+      const checks = await this.checklist.evaluateInTx(tx, businessId, period);
+      return {
+        period,
+        canClose: period.status === 'OPEN' && checks.every((c) => c.status !== 'BLOCK'),
+        checks,
+      };
+    });
+  }
+
+  /** Creates any missing monthly periods for the fiscal year containing referenceDate. */
+  async openFiscalYear(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+  ): Promise<{ createdPeriods: string[] }> {
+    const dto = parseWithZod(OpenFiscalYearSchema, rawBody ?? {});
+    return this.db.withTenant(businessId, async (tx) => {
+      const [business] = await tx
+        .select({ startMonth: businesses.fiscalYearStartMonth })
+        .from(businesses)
+        .where(eq(businesses.id, businessId))
+        .limit(1);
+      const created = await this.bootstrap.seedFiscalYearPeriodsInTx(
+        tx,
+        businessId,
+        business?.startMonth ?? 4,
+        dto.referenceDate,
+      );
+      if (created.length > 0) {
+        await this.audit.record(tx, {
+          businessId,
+          actorType: 'USER',
+          actorId,
+          action: 'period.fiscal_year_opened',
+          entityType: 'accounting_period',
+          entityId: created[0]!.id,
+          correlationId,
+          metadata: { referenceDate: dto.referenceDate, periodCodes: created.map((p) => p.code) },
+        });
+      }
+      return { createdPeriods: created.map((p) => p.code) };
+    });
   }
 
   async resolveOpenPeriodForDateInTx(
@@ -67,7 +139,9 @@ export class PeriodsService {
           gte(accountingPeriods.endDate, entryDate),
         ),
       )
-      .limit(1);
+      .limit(1)
+      // Shared lock: posters do not block each other, but closing waits for them and they for it.
+      .for('share');
 
     const period = rows[0];
     if (!period) {
@@ -104,7 +178,8 @@ export class PeriodsService {
         .select()
         .from(accountingPeriods)
         .where(and(eq(accountingPeriods.businessId, businessId), eq(accountingPeriods.id, periodId)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       const period = existingRows[0];
       if (!period) {
@@ -115,6 +190,17 @@ export class PeriodsService {
           HttpStatus.CONFLICT,
           ErrorCodes.CONFLICT,
           `Accounting period ${period.code} is already closed`,
+        );
+      }
+
+      const checks = await this.checklist.evaluateInTx(tx, businessId, period);
+      const blocking = checks.filter((c) => c.status === 'BLOCK');
+      if (blocking.length > 0) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          `Cannot close ${period.code}: ${blocking.map((c) => c.message).join('; ')}`,
+          { details: { checks } },
         );
       }
 
@@ -139,6 +225,8 @@ export class PeriodsService {
           checklistJson: {
             ...(dto.checklist ?? {}),
             ...(dto.notes ? { notes: dto.notes } : {}),
+            // Last, so a caller-supplied checklist can never overwrite the computed evidence.
+            systemChecks: checks,
           },
           closedAt: now,
         })
@@ -152,7 +240,12 @@ export class PeriodsService {
         entityType: 'accounting_period',
         entityId: periodId,
         correlationId,
-        metadata: { periodCode: period.code, notes: dto.notes ?? null, closeRunId: closeRun!.id },
+        metadata: {
+          periodCode: period.code,
+          notes: dto.notes ?? null,
+          closeRunId: closeRun!.id,
+          warnings: checks.filter((c) => c.status === 'WARN').map((c) => c.code),
+        },
       });
 
       await this.outbox.enqueue(tx, {
@@ -201,7 +294,8 @@ export class PeriodsService {
         .select()
         .from(accountingPeriods)
         .where(and(eq(accountingPeriods.businessId, businessId), eq(accountingPeriods.id, periodId)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       const period = existingRows[0];
       if (!period) {

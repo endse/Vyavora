@@ -272,6 +272,37 @@ describe('accounting DTO contracts', () => {
       }).success,
     ).toBe(false);
 
+    // Reject the same invoice listed twice
+    expect(
+      RecordReceiptSchema.safeParse({
+        customerId: UUID.customer,
+        cashBankAccountId: UUID.cash,
+        amountPaise: 50000,
+        receiptDate: '2026-12-20',
+        allocations: [
+          { invoiceId: UUID.invoice, amountPaise: 20000 },
+          { invoiceId: UUID.invoice, amountPaise: 20000 },
+        ],
+      }).success,
+    ).toBe(false);
+
+    // OLDEST_FIRST is computed by the server, so explicit allocations contradict it
+    for (const [allocations, ok] of [
+      [[], true],
+      [[{ invoiceId: UUID.invoice, amountPaise: 100 }], false],
+    ] as const) {
+      expect(
+        RecordReceiptSchema.safeParse({
+          customerId: UUID.customer,
+          cashBankAccountId: UUID.cash,
+          amountPaise: 50000,
+          receiptDate: '2026-12-20',
+          allocationStrategy: 'OLDEST_FIRST',
+          allocations,
+        }).success,
+      ).toBe(ok);
+    }
+
     expect(
       ApplyAdvanceSchema.parse({
         customerId: UUID.customer,

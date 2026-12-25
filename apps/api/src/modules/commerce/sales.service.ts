@@ -1,20 +1,28 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { CreateSaleSchema, CreateSalesReturnSchema } from '@vyavora/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import {
+  CreateSaleSchema,
+  CreateSalesReturnSchema,
+  QuoteSaleSchema,
+  type QuoteSaleDto,
+} from '@vyavora/contracts';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { OutboxService } from '../../common/outbox.service';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
+  businessCustomers,
+  businesses,
   saleLines,
   sales,
   salesReturnLines,
   salesReturns,
   saleTenders,
+  subledgerAllocations,
   subledgerDocuments,
 } from '../../database/schema';
 import { AccountsService } from '../accounting/accounts.service';
@@ -23,19 +31,66 @@ import { STARTER_COA_CODES } from '../accounting/coa-template';
 import { JournalService, type JournalLineInput } from '../accounting/journal.service';
 import { SequenceService } from '../accounting/sequence.service';
 import { CatalogService } from './catalog.service';
+import {
+  computeInclusiveLineTax,
+  effectiveDiscountPaise,
+  gstCreditNoteDeadline,
+  resolveTaxMode,
+  takeShare,
+  type LineAmounts,
+} from './commerce-rules';
 import { InventoryService } from './inventory.service';
 import {
   addDecimals,
   compareDecimals,
   computeDiscountPercent,
   computeLineTax,
-  formatScaled,
   multiplyQtyByPaise,
-  parseDecimalToScaled,
-  roundDivHalfUp,
   splitGstPaise,
   subDecimals,
+  type TaxMode,
 } from './pricing-tax';
+import { recordStockLossInTx } from './stock-loss';
+import { StockService, type IssueResult } from './stock.service';
+
+const OVERRIDE_PERMISSION = 'commerce.sales.discount_override';
+/** CGST Rule 46(e): from this taxable value an unregistered buyer's name and address are needed. */
+const BUYER_DETAILS_THRESHOLD_PAISE = 5_000_000;
+
+const TENDER_ACCOUNT = {
+  CASH: STARTER_COA_CODES.CASH,
+  BANK: STARTER_COA_CODES.BANK,
+  // Settled by the provider later, so it is not bank money yet.
+  UPI: STARTER_COA_CODES.PAYMENT_CLEARING,
+  CARD: STARTER_COA_CODES.PAYMENT_CLEARING,
+  CREDIT: STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
+  STORE_CREDIT: STARTER_COA_CODES.CUSTOMER_ADVANCES,
+} as const;
+
+interface PricedLine extends LineAmounts {
+  variantId: string;
+  uomId: string;
+  quantity: string;
+  baseQty: string;
+  description: string;
+  hsnSac: string | null;
+  listPricePaise: number;
+  priceSource: string;
+  priceIncludesTax: boolean;
+  unitPricePaise: number;
+  discountPaise: number;
+  taxRatePercent: string;
+  overrideReason: string | null;
+  allowExpired: boolean;
+  batchId?: string;
+}
+
+function conflict(message: string, details?: Record<string, unknown>) {
+  return new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, message, { details });
+}
+function invalid(message: string, details?: Record<string, unknown>) {
+  return new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message, { details });
+}
 
 function serializeSale(
   sale: typeof sales.$inferSelect,
@@ -50,6 +105,11 @@ function serializeSale(
     saleDate: sale.saleDate,
     dueDate: sale.dueDate,
     taxMode: sale.taxMode,
+    placeOfSupply: sale.placeOfSupply,
+    sellerGstin: sale.sellerGstin,
+    buyerName: sale.buyerName,
+    buyerGstin: sale.buyerGstin,
+    buyerAddress: sale.buyerAddress,
     subtotalPaise: bigintToPaise(sale.subtotalPaise),
     discountPaise: bigintToPaise(sale.discountPaise),
     cgstPaise: bigintToPaise(sale.cgstPaise),
@@ -68,6 +128,11 @@ function serializeSale(
       id: l.id,
       variantId: l.variantId,
       uomId: l.uomId,
+      description: l.description,
+      hsnSac: l.hsnSac,
+      listPricePaise: l.listPricePaise === null ? null : bigintToPaise(l.listPricePaise),
+      priceSource: l.priceSource,
+      priceIncludesTax: l.priceIncludesTax,
       quantity: l.quantity,
       baseQty: l.baseQty,
       returnedBaseQty: l.returnedBaseQty,
@@ -76,6 +141,9 @@ function serializeSale(
       taxablePaise: bigintToPaise(l.taxablePaise),
       taxRatePercent: l.taxRatePercent,
       taxPaise: bigintToPaise(l.taxPaise),
+      cgstPaise: bigintToPaise(l.cgstPaise),
+      sgstPaise: bigintToPaise(l.sgstPaise),
+      igstPaise: bigintToPaise(l.igstPaise),
       lineTotalPaise: bigintToPaise(l.lineTotalPaise),
       cogsPaise: bigintToPaise(l.cogsPaise),
     })),
@@ -94,6 +162,7 @@ export class SalesService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(CatalogService) private readonly catalog: CatalogService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(StockService) private readonly stock: StockService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(JournalService) private readonly journals: JournalService,
     @Inject(SequenceService) private readonly sequences: SequenceService,
@@ -101,6 +170,150 @@ export class SalesService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(IdempotencyService) private readonly idempotency: IdempotencyService,
   ) {}
+
+  /** Prices a cart exactly as posting would, without recording anything. */
+  async quoteSale(businessId: string, permissions: readonly string[], rawBody: unknown) {
+    const dto = parseWithZod(QuoteSaleSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const { customer: _customer, lines, ...quote } = await this.priceSaleInTx(tx, businessId, permissions, dto, false);
+      return {
+        ...quote,
+        lines: lines.map(({ allowExpired: _a, batchId: _b, overrideReason: _o, ...line }) => line),
+      };
+    });
+  }
+
+  private async priceSaleInTx(
+    tx: DbTransaction,
+    businessId: string,
+    permissions: readonly string[],
+    dto: QuoteSaleDto,
+    lockCustomer: boolean,
+  ) {
+    const canOverride = permissions.includes(OVERRIDE_PERMISSION);
+    if (dto.dueDate && dto.dueDate < dto.saleDate) throw invalid('dueDate cannot be before saleDate');
+
+    let customer: typeof businessCustomers.$inferSelect | null = null;
+    if (dto.customerId) {
+      const query = tx
+        .select()
+        .from(businessCustomers)
+        .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, dto.customerId)));
+      // Locked while posting so two credit sales cannot both pass the limit check.
+      customer = (lockCustomer ? await query.for('update') : await query)[0] ?? null;
+      if (!customer) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
+      if (customer.status !== 'ACTIVE') throw conflict('This customer is inactive');
+    }
+
+    const [business] = await tx
+      .select({ gstin: businesses.gstin })
+      .from(businesses)
+      .where(eq(businesses.id, businessId));
+    const sellerGstin = business?.gstin ?? null;
+    const { taxMode, placeOfSupply, mismatch } = resolveTaxMode({
+      requested: dto.taxMode,
+      sellerGstin,
+      placeOfSupply: dto.placeOfSupply,
+    });
+    if (mismatch) {
+      throw invalid(`taxMode ${taxMode} does not match place of supply ${placeOfSupply} for this seller`);
+    }
+
+    const taxRates = await this.catalog.effectiveTaxRatesInTx(tx, businessId, dto.saleDate);
+    const lines: PricedLine[] = [];
+    for (const input of dto.lines) {
+      const { variant, product } = await this.inventory.getVariantWithProductInTx(tx, businessId, input.variantId);
+      if (!variant.isActive || product.status !== 'ACTIVE') {
+        throw conflict(`"${product.name}" is no longer sold`, { variantId: variant.id });
+      }
+      if (input.allowExpiredOverride) {
+        if (!canOverride) {
+          throw new ApiException(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, 'Selling expired stock needs override permission');
+        }
+        if (!input.overrideReason) throw invalid('A reason is required to sell expired stock');
+      }
+
+      const uomId = input.uomId ?? product.baseUomId;
+      const baseQty = await this.catalog.convertToBaseQtyInTx(tx, businessId, input.quantity, uomId, product.baseUomId);
+      const list = await this.catalog.resolveListPriceInTx(tx, {
+        businessId,
+        variant,
+        uomId,
+        baseUomId: product.baseUomId,
+        quantity: input.quantity,
+        priceListId: customer?.priceListId ?? null,
+        onDate: dto.saleDate,
+      });
+      const unitPricePaise = input.unitPricePaise ?? list.pricePaise;
+      const grossPaise = multiplyQtyByPaise(input.quantity, unitPricePaise);
+      const listGrossPaise = multiplyQtyByPaise(input.quantity, list.pricePaise);
+      if (input.discountPaise > grossPaise) throw invalid('Line discount cannot exceed gross line amount');
+
+      const discountPct = computeDiscountPercent(
+        listGrossPaise,
+        effectiveDiscountPaise(listGrossPaise, grossPaise, input.discountPaise),
+      );
+      const maxDiscountPct = Number(variant.maxDiscountPercent);
+      if (discountPct > maxDiscountPct && !canOverride) {
+        throw new ApiException(
+          HttpStatus.FORBIDDEN,
+          ErrorCodes.FORBIDDEN,
+          `Discount ${discountPct}% off the list price exceeds max allowed ${maxDiscountPct}% without override permission`,
+        );
+      }
+
+      const taxRatePercent = taxRates.get(product.id) ?? product.taxRatePercent;
+      const amounts = variant.priceIncludesTax
+        ? computeInclusiveLineTax({ netPaise: grossPaise - input.discountPaise, taxRatePercent, taxMode })
+        : computeLineTax({ grossPaise, discountPaise: input.discountPaise, taxRatePercent, taxMode });
+      lines.push({
+        ...amounts,
+        variantId: variant.id,
+        uomId,
+        quantity: input.quantity,
+        baseQty,
+        description: `${product.name} - ${variant.name}`,
+        hsnSac: product.hsnSac,
+        listPricePaise: list.pricePaise,
+        priceSource: unitPricePaise === list.pricePaise ? list.source : 'OVERRIDE',
+        priceIncludesTax: variant.priceIncludesTax,
+        unitPricePaise,
+        discountPaise: input.discountPaise,
+        taxRatePercent,
+        overrideReason: input.overrideReason ?? null,
+        allowExpired: input.allowExpiredOverride,
+        batchId: input.batchId,
+      });
+    }
+
+    const sum = (pick: (l: PricedLine) => number) => lines.reduce((t, l) => t + pick(l), 0);
+    const subtotalPaise = sum((l) => l.taxablePaise);
+    const buyerName = dto.buyerName ?? customer?.displayName ?? null;
+    const warnings: string[] = [];
+    if (sellerGstin && !customer?.gstin && subtotalPaise >= BUYER_DETAILS_THRESHOLD_PAISE && !(buyerName && dto.buyerAddress)) {
+      warnings.push('GST invoices of Rs 50,000 or more need the buyer\'s name and address');
+    }
+    if (sellerGstin && taxMode !== 'EXEMPT' && lines.some((l) => !l.hsnSac)) {
+      warnings.push('Some items have no HSN code');
+    }
+    return {
+      customer,
+      taxMode,
+      placeOfSupply,
+      sellerGstin,
+      buyerName,
+      buyerGstin: customer?.gstin ?? null,
+      buyerAddress: dto.buyerAddress ?? null,
+      subtotalPaise,
+      discountPaise: sum((l) => l.discountPaise),
+      cgstPaise: sum((l) => l.cgstPaise),
+      sgstPaise: sum((l) => l.sgstPaise),
+      igstPaise: sum((l) => l.igstPaise),
+      totalPaise: sum((l) => l.lineTotalPaise),
+      lines,
+      warnings,
+    };
+  }
 
   async createSale(
     businessId: string,
@@ -111,214 +324,79 @@ export class SalesService {
     idempotencyKey?: string,
   ) {
     const dto = parseWithZod(CreateSaleSchema, rawBody);
-    const key = idempotencyKey ?? crypto.randomUUID();
-    const canOverrideDiscount = permissions.includes('commerce.sales.discount_override');
 
     const res = await this.idempotency.execute({
       businessId,
       actorId,
-      idempotencyKey: key,
+      idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
       payload: dto,
       responseStatus: HttpStatus.CREATED,
       handler: async (tx) => {
         const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
-        const seq = await this.sequences.nextNumber(tx, businessId, 'INV', dto.saleDate);
-        const saleId = crypto.randomUUID();
+        const priced = await this.priceSaleInTx(tx, businessId, permissions, dto, true);
+        const { customer, totalPaise } = priced;
+        if (totalPaise <= 0) throw invalid('Invoice total must be more than zero');
 
-        let subtotalPaise = 0;
-        let discountPaise = 0;
-        let cgstPaise = 0;
-        let sgstPaise = 0;
-        let igstPaise = 0;
-        let totalPaise = 0;
-        let totalCogsPaise = 0;
-
-        interface PreparedLine {
-          variantId: string;
-          uomId: string;
-          quantity: string;
-          baseQty: string;
-          unitPricePaise: number;
-          discountPaise: number;
-          taxablePaise: number;
-          taxRatePercent: string;
-          taxPaise: number;
-          lineTotalPaise: number;
-          cogsPaise: number;
-          allowExpiredOverride: boolean;
-        }
-        const prepared: PreparedLine[] = [];
-
-        for (const input of dto.lines) {
-          const { variant, product } = await this.inventory.getVariantWithProductInTx(
-            tx,
-            businessId,
-            input.variantId,
-          );
-          const uomId = input.uomId ?? product.baseUomId;
-          const baseQty = await this.catalog.convertToBaseQtyInTx(
-            tx,
-            businessId,
-            input.quantity,
-            uomId,
-            product.baseUomId,
-          );
-          const unitPricePaise = input.unitPricePaise ?? bigintToPaise(variant.sellingPricePaise);
-          const grossPaise = multiplyQtyByPaise(input.quantity, unitPricePaise);
-          const lineDiscountPaise = input.discountPaise ?? 0;
-          const taxMode = dto.taxMode ?? 'INTRASTATE';
-          const allowExpiredOverride = input.allowExpiredOverride ?? false;
-
-          if (lineDiscountPaise > grossPaise) {
-            throw new ApiException(
-              HttpStatus.BAD_REQUEST,
-              ErrorCodes.VALIDATION_ERROR,
-              'Line discount cannot exceed gross line amount',
-            );
-          }
-
-          const discountPct = computeDiscountPercent(grossPaise, lineDiscountPaise);
-          const maxDiscountPct = Number(variant.maxDiscountPercent);
-          if (discountPct > maxDiscountPct && !canOverrideDiscount) {
-            throw new ApiException(
-              HttpStatus.FORBIDDEN,
-              ErrorCodes.FORBIDDEN,
-              `Discount ${discountPct}% exceeds max allowed ${maxDiscountPct}% without override permission`,
-            );
-          }
-
-          const tax = computeLineTax({
-            grossPaise,
-            discountPaise: lineDiscountPaise,
-            taxRatePercent: product.taxRatePercent,
-            taxMode,
-          });
-
-          const consumed = await this.inventory.consumeFifoLayersInTx(tx, {
-            businessId,
-            locationId: location.id,
-            variantId: variant.id,
-            movementType: 'SALE_ISSUE',
-            requestedBaseQty: baseQty,
-            sourceType: 'SALE',
-            sourceId: saleId,
-            actorId,
-            correlationId,
-            asOfDate: dto.saleDate,
-            allowExpiredOverride: allowExpiredOverride && canOverrideDiscount,
-            recordShortageOnDeficit: true,
-          });
-
-          subtotalPaise += tax.taxablePaise;
-          discountPaise += lineDiscountPaise;
-          cgstPaise += tax.cgstPaise;
-          sgstPaise += tax.sgstPaise;
-          igstPaise += tax.igstPaise;
-          totalPaise += tax.lineTotalPaise;
-          totalCogsPaise += consumed.totalCostPaise;
-
-          prepared.push({
-            variantId: variant.id,
-            uomId,
-            quantity: input.quantity,
-            baseQty,
-            unitPricePaise,
-            discountPaise: lineDiscountPaise,
-            taxablePaise: tax.taxablePaise,
-            taxRatePercent: product.taxRatePercent,
-            taxPaise: tax.taxPaise,
-            lineTotalPaise: tax.lineTotalPaise,
-            cogsPaise: consumed.totalCostPaise,
-            allowExpiredOverride,
-          });
-        }
-
-        const tenders =
-          dto.tenders && dto.tenders.length > 0
-            ? dto.tenders
-            : [{ tenderType: 'CASH' as const, amountPaise: totalPaise }];
-
+        const tenders = dto.tenders ?? [{ tenderType: 'CASH' as const, amountPaise: totalPaise, reference: undefined }];
         const tenderSum = tenders.reduce((sum, t) => sum + t.amountPaise, 0);
         if (tenderSum !== totalPaise) {
-          throw new ApiException(
-            HttpStatus.BAD_REQUEST,
-            ErrorCodes.VALIDATION_ERROR,
-            `Tender sum (${tenderSum}) must equal sale totalPaise (${totalPaise})`,
+          throw invalid(`Tender sum (${tenderSum}) must equal sale totalPaise (${totalPaise})`, { tenderSum, totalPaise });
+        }
+        const creditPaise = tenders.reduce((sum, t) => sum + (t.tenderType === 'CREDIT' ? t.amountPaise : 0), 0);
+        const paidPaise = totalPaise - creditPaise;
+        if (creditPaise > 0 && !customer) throw invalid('customerId is required for credit sales');
+        const creditOverride =
+          customer && creditPaise > 0
+            ? await this.checkCreditLimitInTx(tx, customer, creditPaise, permissions, dto.creditOverrideReason)
+            : null;
+
+        await this.stock.lockVariantsInTx(tx, businessId, priced.lines.map((l) => l.variantId));
+        const saleId = crypto.randomUUID();
+        const issues: IssueResult[] = [];
+        for (const line of priced.lines) {
+          issues.push(
+            await this.stock.issueInTx(tx, {
+              businessId,
+              locationId: location.id,
+              variantId: line.variantId,
+              movementType: 'SALE_ISSUE',
+              baseQty: line.baseQty,
+              sourceType: 'SALE',
+              sourceId: saleId,
+              actorId,
+              correlationId,
+              asOfDate: dto.saleDate,
+              allowExpired: line.allowExpired,
+              batchId: line.batchId,
+              onDeficit: 'SHORTAGE',
+            }),
           );
         }
+        const cogsPaise = issues.reduce((sum, i) => sum + i.totalCostPaise, 0);
+        const seq = await this.sequences.nextNumber(tx, businessId, 'INV', dto.saleDate);
 
-        let paidPaise = 0;
-        let creditPaise = 0;
+        const journalLines: JournalLineInput[] = [];
         for (const t of tenders) {
-          if (t.tenderType === 'CREDIT') {
-            creditPaise += t.amountPaise;
-          } else {
-            paidPaise += t.amountPaise;
-          }
-        }
-
-        if (creditPaise > 0 && !dto.customerId) {
-          throw new ApiException(
-            HttpStatus.BAD_REQUEST,
-            ErrorCodes.VALIDATION_ERROR,
-            'customerId is required for credit sales',
-          );
-        }
-
-        // Build balanced Revenue + GST journal
-        const cashAcc = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.CASH);
-        const bankAcc = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.BANK);
-        const clearingAcc = await this.accounts.getByCodeInTx(
-          tx,
-          businessId,
-          STARTER_COA_CODES.PAYMENT_CLEARING,
-        );
-        const arAcc = await this.accounts.getByCodeInTx(
-          tx,
-          businessId,
-          STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
-        );
-        const revAcc = await this.accounts.getByCodeInTx(
-          tx,
-          businessId,
-          STARTER_COA_CODES.SALES_REVENUE,
-        );
-        const outCgst = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OUTPUT_CGST);
-        const outSgst = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OUTPUT_SGST);
-        const outIgst = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OUTPUT_IGST);
-
-        const revLines: JournalLineInput[] = [];
-        for (const t of tenders) {
-          const acc =
-            t.tenderType === 'CASH'
-              ? cashAcc
-              : t.tenderType === 'BANK'
-                ? bankAcc
-                : t.tenderType === 'UPI'
-                  ? clearingAcc
-                  : arAcc;
-          revLines.push({
-            accountId: acc.id,
+          const isCredit = t.tenderType === 'CREDIT';
+          journalLines.push({
+            accountId: await this.accountId(tx, businessId, TENDER_ACCOUNT[t.tenderType]),
             debitPaise: t.amountPaise,
             creditPaise: 0,
-            partyType: t.tenderType === 'CREDIT' ? 'CUSTOMER' : null,
-            partyId: t.tenderType === 'CREDIT' ? dto.customerId ?? null : null,
+            partyType: isCredit ? 'CUSTOMER' : null,
+            partyId: isCredit ? customer!.id : null,
             memo: `${t.tenderType} tender for ${seq.formatted}`,
           });
         }
-        if (subtotalPaise > 0) {
-          revLines.push({ accountId: revAcc.id, debitPaise: 0, creditPaise: subtotalPaise });
+        for (const [code, amount] of [
+          [STARTER_COA_CODES.SALES_REVENUE, priced.subtotalPaise],
+          [STARTER_COA_CODES.OUTPUT_CGST, priced.cgstPaise],
+          [STARTER_COA_CODES.OUTPUT_SGST, priced.sgstPaise],
+          [STARTER_COA_CODES.OUTPUT_IGST, priced.igstPaise],
+        ] as const) {
+          if (amount > 0) {
+            journalLines.push({ accountId: await this.accountId(tx, businessId, code), debitPaise: 0, creditPaise: amount });
+          }
         }
-        if (cgstPaise > 0) {
-          revLines.push({ accountId: outCgst.id, debitPaise: 0, creditPaise: cgstPaise });
-        }
-        if (sgstPaise > 0) {
-          revLines.push({ accountId: outSgst.id, debitPaise: 0, creditPaise: sgstPaise });
-        }
-        if (igstPaise > 0) {
-          revLines.push({ accountId: outIgst.id, debitPaise: 0, creditPaise: igstPaise });
-        }
-
         const revJournal = await this.journals.postJournalInTx(tx, {
           businessId,
           actorId,
@@ -327,15 +405,12 @@ export class SalesService {
           description: `POS sale ${seq.formatted}`,
           sourceType: 'SALE',
           sourceId: saleId,
-          lines: revLines,
+          lines: journalLines,
         });
 
-        // Build balanced COGS + Inventory journal
         let cogsJournalId: string | null = null;
-        if (totalCogsPaise > 0) {
-          const cogsAcc = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.COGS);
-          const invAcc = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.INVENTORY);
-          const cogsJournal = await this.journals.postJournalInTx(tx, {
+        if (cogsPaise > 0) {
+          const journal = await this.journals.postJournalInTx(tx, {
             businessId,
             actorId,
             correlationId,
@@ -344,16 +419,15 @@ export class SalesService {
             sourceType: 'SALE_COGS',
             sourceId: saleId,
             lines: [
-              { accountId: cogsAcc.id, debitPaise: totalCogsPaise, creditPaise: 0 },
-              { accountId: invAcc.id, debitPaise: 0, creditPaise: totalCogsPaise },
+              { accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.COGS), debitPaise: cogsPaise, creditPaise: 0 },
+              { accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.INVENTORY), debitPaise: 0, creditPaise: cogsPaise },
             ],
           });
-          cogsJournalId = cogsJournal.id;
+          cogsJournalId = journal.id;
         }
 
-        // Create AR subledger document for credit portion
         let arDocId: string | null = null;
-        if (creditPaise > 0 && dto.customerId) {
+        if (creditPaise > 0) {
           const [arDoc] = await tx
             .insert(subledgerDocuments)
             .values({
@@ -362,7 +436,7 @@ export class SalesService {
               docType: 'INVOICE',
               docNumber: seq.formatted,
               partyType: 'CUSTOMER',
-              partyId: dto.customerId,
+              partyId: customer!.id,
               journalEntryId: revJournal.id,
               docDate: dto.saleDate,
               dueDate: dto.dueDate ?? dto.saleDate,
@@ -378,20 +452,26 @@ export class SalesService {
             id: saleId,
             businessId,
             invoiceNumber: seq.formatted,
-            customerId: dto.customerId ?? null,
+            customerId: customer?.id ?? null,
             saleDate: dto.saleDate,
             dueDate: dto.dueDate ?? null,
-            taxMode: dto.taxMode ?? 'INTRASTATE',
-            subtotalPaise: paiseToBigint(subtotalPaise),
-            discountPaise: paiseToBigint(discountPaise),
-            cgstPaise: paiseToBigint(cgstPaise),
-            sgstPaise: paiseToBigint(sgstPaise),
-            igstPaise: paiseToBigint(igstPaise),
+            taxMode: priced.taxMode,
+            placeOfSupply: priced.placeOfSupply,
+            sellerGstin: priced.sellerGstin,
+            buyerName: priced.buyerName,
+            buyerGstin: priced.buyerGstin,
+            buyerAddress: priced.buyerAddress,
+            subtotalPaise: paiseToBigint(priced.subtotalPaise),
+            discountPaise: paiseToBigint(priced.discountPaise),
+            cgstPaise: paiseToBigint(priced.cgstPaise),
+            sgstPaise: paiseToBigint(priced.sgstPaise),
+            igstPaise: paiseToBigint(priced.igstPaise),
             totalPaise: paiseToBigint(totalPaise),
             paidPaise: paiseToBigint(paidPaise),
             creditPaise: paiseToBigint(creditPaise),
-            cogsPaise: paiseToBigint(totalCogsPaise),
+            cogsPaise: paiseToBigint(cogsPaise),
             status: 'POSTED',
+            description: dto.description ?? null,
             notes: dto.notes ?? null,
             journalEntryId: revJournal.id,
             cogsJournalEntryId: cogsJournalId,
@@ -400,43 +480,48 @@ export class SalesService {
           })
           .returning();
 
-        const insertedLines: Array<typeof saleLines.$inferSelect> = [];
-        for (const l of prepared) {
-          const [sl] = await tx
-            .insert(saleLines)
-            .values({
+        const insertedLines = await tx
+          .insert(saleLines)
+          .values(
+            priced.lines.map((l, i) => ({
               businessId,
               saleId,
               variantId: l.variantId,
               uomId: l.uomId,
               quantity: l.quantity,
               baseQty: l.baseQty,
+              description: l.description,
+              hsnSac: l.hsnSac,
+              listPricePaise: paiseToBigint(l.listPricePaise),
+              priceSource: l.priceSource,
+              priceIncludesTax: l.priceIncludesTax,
+              overrideReason: l.overrideReason,
               unitPricePaise: paiseToBigint(l.unitPricePaise),
               discountPaise: paiseToBigint(l.discountPaise),
               taxablePaise: paiseToBigint(l.taxablePaise),
               taxRatePercent: l.taxRatePercent,
               taxPaise: paiseToBigint(l.taxPaise),
+              cgstPaise: paiseToBigint(l.cgstPaise),
+              sgstPaise: paiseToBigint(l.sgstPaise),
+              igstPaise: paiseToBigint(l.igstPaise),
               lineTotalPaise: paiseToBigint(l.lineTotalPaise),
-              cogsPaise: paiseToBigint(l.cogsPaise),
-            })
-            .returning();
-          insertedLines.push(sl!);
-        }
-
-        const insertedTenders: Array<typeof saleTenders.$inferSelect> = [];
-        for (const t of tenders) {
-          const [st] = await tx
-            .insert(saleTenders)
-            .values({
+              cogsPaise: paiseToBigint(issues[i]!.totalCostPaise),
+              issueMovementId: issues[i]!.movementId,
+            })),
+          )
+          .returning();
+        const insertedTenders = await tx
+          .insert(saleTenders)
+          .values(
+            tenders.map((t) => ({
               businessId,
               saleId,
               tenderType: t.tenderType,
               amountPaise: paiseToBigint(t.amountPaise),
               reference: t.reference ?? null,
-            })
-            .returning();
-          insertedTenders.push(st!);
-        }
+            })),
+          )
+          .returning();
 
         await this.audit.record(tx, {
           businessId,
@@ -446,9 +531,25 @@ export class SalesService {
           entityType: 'sale',
           entityId: saleId,
           correlationId,
-          metadata: { invoiceNumber: seq.formatted, totalPaise, cogsPaise: totalCogsPaise },
+          metadata: {
+            invoiceNumber: seq.formatted,
+            totalPaise,
+            cogsPaise,
+            creditOverride,
+            priceOverrides: priced.lines
+              .filter((l) => l.priceSource === 'OVERRIDE' || l.discountPaise > 0)
+              .map((l) => ({
+                variantId: l.variantId,
+                listPricePaise: l.listPricePaise,
+                unitPricePaise: l.unitPricePaise,
+                discountPaise: l.discountPaise,
+                reason: l.overrideReason,
+              })),
+            expiredOverrides: priced.lines
+              .filter((l) => l.allowExpired)
+              .map((l) => ({ variantId: l.variantId, reason: l.overrideReason })),
+          },
         });
-
         await this.outbox.enqueue(tx, {
           eventId: crypto.randomUUID(),
           eventType: 'sales.sale.posted.v1',
@@ -458,16 +559,20 @@ export class SalesService {
           aggregate: { type: 'sale', id: saleId, version: 1 },
           correlationId,
           causationId: saleId,
-          data: { saleId, invoiceNumber: seq.formatted, totalPaise, cogsPaise: totalCogsPaise },
+          data: { saleId, invoiceNumber: seq.formatted, totalPaise, cogsPaise },
         });
 
-        return serializeSale(saleRow!, insertedLines, insertedTenders);
+        return { ...serializeSale(saleRow!, insertedLines, insertedTenders), warnings: priced.warnings };
       },
     });
 
     return res.response;
   }
 
+  /**
+   * Returns goods against the original sale line, at the original price, tax and cost. The unpaid
+   * part of the invoice is reduced first; anything left is refunded or kept as store credit.
+   */
   async createReturn(
     businessId: string,
     saleId: string,
@@ -477,153 +582,152 @@ export class SalesService {
     idempotencyKey?: string,
   ) {
     const dto = parseWithZod(CreateSalesReturnSchema, rawBody);
-    const key = idempotencyKey ?? crypto.randomUUID();
 
     const res = await this.idempotency.execute({
       businessId,
       actorId,
-      idempotencyKey: key,
+      idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
       payload: { saleId, ...dto },
       responseStatus: HttpStatus.CREATED,
       handler: async (tx) => {
-        const saleRows = await tx
+        const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
+        const ownLines = and(eq(saleLines.businessId, businessId), eq(saleLines.saleId, saleId));
+        const soldVariants = await tx.select({ id: saleLines.variantId }).from(saleLines).where(ownLines);
+        // Stock first, then the sale: goods receipts take the same order when they settle shortages.
+        await this.stock.lockVariantsInTx(tx, businessId, soldVariants.map((v) => v.id));
+        const [sale] = await tx
           .select()
           .from(sales)
           .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)))
-          .limit(1);
-        const sale = saleRows[0];
-        if (!sale) {
-          throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
-        }
+          .for('update');
+        if (!sale) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
+        if (dto.returnDate < sale.saleDate) throw invalid('returnDate cannot be before the sale date');
 
-        const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
-        const cnSeq = await this.sequences.nextNumber(tx, businessId, 'CN', dto.returnDate);
+        const taxMode = sale.taxMode as TaxMode;
+        const gstAdjusted = dto.returnDate <= gstCreditNoteDeadline(sale.saleDate);
+        const lines = new Map((await tx.select().from(saleLines).where(ownLines)).map((l) => [l.id, l]));
         const returnId = crypto.randomUUID();
+        const totals = { subtotal: 0, tax: 0, cgst: 0, sgst: 0, igst: 0, restocked: 0, writtenOff: 0 };
+        const returned: Array<Omit<typeof salesReturnLines.$inferInsert, 'businessId' | 'salesReturnId'>> = [];
 
-        let refundSubtotal = 0;
-        let refundTax = 0;
-        let cogsReversedTotal = 0;
-
-        const retLineRecords: Array<{
-          saleLineId: string;
-          variantId: string;
-          quantity: string;
-          baseQty: string;
-          refundSubtotalPaise: number;
-          refundTaxPaise: number;
-          cogsReversedPaise: number;
-        }> = [];
-
-        for (const reqLine of dto.lines) {
-          const slRows = await tx
-            .select()
-            .from(saleLines)
-            .where(
-              and(
-                eq(saleLines.businessId, businessId),
-                eq(saleLines.saleId, saleId),
-                eq(saleLines.id, reqLine.saleLineId),
-              ),
-            )
-            .limit(1);
-          const sl = slRows[0];
-          if (!sl) {
-            throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale line not found');
+        for (const request of dto.lines) {
+          const line = lines.get(request.saleLineId);
+          if (!line) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale line not found');
+          const qty = request.quantity;
+          const returnable = subDecimals(line.baseQty, line.returnedBaseQty);
+          if (compareDecimals(qty, returnable) > 0) {
+            throw conflict('Return quantity exceeds remaining returnable quantity', { saleLineId: line.id, returnable });
           }
 
-          const remainingReturnable = subDecimals(sl.baseQty, sl.returnedBaseQty);
-          if (compareDecimals(reqLine.quantity, remainingReturnable) > 0) {
-            throw new ApiException(
-              HttpStatus.CONFLICT,
-              ErrorCodes.CONFLICT,
-              'Return quantity exceeds remaining returnable quantity',
-            );
+          const taxable = takeShare(line.taxablePaise - line.returnedTaxablePaise, qty, returnable);
+          const tax = takeShare(line.taxPaise - line.returnedTaxPaise, qty, returnable);
+          // Splitting the running total keeps each GST head equal to the original after the last return.
+          const before = splitGstPaise(bigintToPaise(line.returnedTaxPaise), taxMode);
+          const after = splitGstPaise(bigintToPaise(line.returnedTaxPaise + tax), taxMode);
+
+          // Units oversold without cost: give those back first, since no cost was ever charged.
+          const shortage = line.issueMovementId
+            ? await this.stock.getOpenShortageInTx(tx, businessId, line.issueMovementId)
+            : null;
+          const openShortage = shortage?.openQty ?? '0.000000';
+          const costedLeft = subDecimals(returnable, openShortage);
+          let costedQty = compareDecimals(costedLeft, '0') > 0 ? costedLeft : '0.000000';
+          if (request.disposition === 'RESTOCK') {
+            const uncosted = compareDecimals(qty, openShortage) < 0 ? qty : openShortage;
+            if (shortage && compareDecimals(uncosted, '0') > 0) {
+              await this.stock.cancelShortageInTx(tx, {
+                businessId, shortageId: shortage.id, quantity: uncosted, sourceId: returnId, date: dto.returnDate,
+              });
+            }
+            const restock = subDecimals(qty, uncosted);
+            const cogs =
+              compareDecimals(restock, '0') > 0
+                ? takeShare(line.cogsPaise - line.returnedCogsPaise, restock, costedQty)
+                : 0n;
+            await this.restockInTx(tx, {
+              businessId, locationId: location.id, variantId: line.variantId, issueMovementId: line.issueMovementId,
+              quantity: restock, costPaise: cogs, returnId, actorId, correlationId,
+            });
+            line.returnedCogsPaise += cogs;
+            totals.restocked += bigintToPaise(cogs);
+            returned.push({ saleLineId: line.id, variantId: line.variantId, quantity: qty, baseQty: qty, refundSubtotalPaise: taxable, refundTaxPaise: tax, cogsReversedPaise: cogs, disposition: 'RESTOCK' });
+          } else {
+            // Unsaleable goods stay out of stock; only their cost moves from COGS to shrinkage.
+            if (compareDecimals(costedQty, qty) > 0) costedQty = qty;
+            const pool = compareDecimals(costedLeft, '0') > 0 ? costedLeft : '0.000000';
+            const cogs =
+              compareDecimals(costedQty, '0') > 0
+                ? takeShare(line.cogsPaise - line.returnedCogsPaise, costedQty, pool)
+                : 0n;
+            line.returnedCogsPaise += cogs;
+            totals.writtenOff += bigintToPaise(cogs);
+            const issuedMovements = await tx.execute(sql`
+              SELECT id FROM inventory_movements
+              WHERE business_id = ${businessId} AND source_id = ${saleId}
+                AND variant_id = ${line.variantId} AND movement_type = 'SALE_ISSUE'
+            `);
+            await recordStockLossInTx(tx, {
+              businessId, actorId, lossDate: dto.returnDate, variantId: line.variantId, quantity: qty,
+              costPaise: bigintToPaise(cogs), reason: request.writeOffReason ?? 'THEFT_DAMAGE',
+              sourceType: 'SALES_RETURN', sourceId: returnId,
+              movementIds: (issuedMovements.rows as Array<{ id: string }>).map((r) => r.id),
+            });
+            returned.push({ saleLineId: line.id, variantId: line.variantId, quantity: qty, baseQty: qty, refundSubtotalPaise: taxable, refundTaxPaise: tax, cogsReversedPaise: cogs, disposition: 'WRITE_OFF' });
           }
 
-          const lineBaseScaled = parseDecimalToScaled(sl.baseQty, 6);
-          const retQtyScaled = parseDecimalToScaled(reqLine.quantity, 6);
-
-          const lineRefundSub = bigintToPaise(
-            roundDivHalfUp(sl.taxablePaise * retQtyScaled, lineBaseScaled),
-          );
-          const lineRefundTax = bigintToPaise(
-            roundDivHalfUp(sl.taxPaise * retQtyScaled, lineBaseScaled),
-          );
-          const lineCogsRev = bigintToPaise(
-            roundDivHalfUp(sl.cogsPaise * retQtyScaled, lineBaseScaled),
-          );
-
-          const unitCostDecimal = formatScaled(
-            roundDivHalfUp(BigInt(lineCogsRev) * 1_000_000n * 1_000_000n, retQtyScaled),
-            6,
-          );
-
-          await this.inventory.recordReceiptLayerInTx(tx, {
-            businessId,
-            locationId: location.id,
-            variantId: sl.variantId,
-            movementType: 'SALES_RETURN',
-            baseQty: reqLine.quantity,
-            unitCostPaiseDecimal: unitCostDecimal,
-            totalCostPaise: lineCogsRev,
-            sourceType: 'SALES_RETURN',
-            sourceId: returnId,
-            actorId,
-            correlationId,
-          });
-
+          line.returnedBaseQty = addDecimals(line.returnedBaseQty, qty);
+          line.returnedTaxablePaise += taxable;
+          line.returnedTaxPaise += tax;
           await tx
             .update(saleLines)
-            .set({ returnedBaseQty: addDecimals(sl.returnedBaseQty, reqLine.quantity) })
-            .where(and(eq(saleLines.businessId, businessId), eq(saleLines.id, sl.id)));
+            .set({
+              returnedBaseQty: line.returnedBaseQty,
+              returnedTaxablePaise: line.returnedTaxablePaise,
+              returnedTaxPaise: line.returnedTaxPaise,
+              returnedCogsPaise: line.returnedCogsPaise,
+            })
+            .where(and(eq(saleLines.businessId, businessId), eq(saleLines.id, line.id)));
 
-          refundSubtotal += lineRefundSub;
-          refundTax += lineRefundTax;
-          cogsReversedTotal += lineCogsRev;
-
-          retLineRecords.push({
-            saleLineId: sl.id,
-            variantId: sl.variantId,
-            quantity: reqLine.quantity,
-            baseQty: reqLine.quantity,
-            refundSubtotalPaise: lineRefundSub,
-            refundTaxPaise: lineRefundTax,
-            cogsReversedPaise: lineCogsRev,
-          });
+          totals.subtotal += bigintToPaise(taxable);
+          totals.tax += bigintToPaise(tax);
+          totals.cgst += after.cgstPaise - before.cgstPaise;
+          totals.sgst += after.sgstPaise - before.sgstPaise;
+          totals.igst += after.igstPaise - before.igstPaise;
         }
 
-        const totalPaise = refundSubtotal + refundTax;
-        const taxSplit = splitGstPaise(refundTax, sale.taxMode as 'INTRASTATE' | 'INTERSTATE' | 'EXEMPT');
+        const totalPaise = totals.subtotal + totals.tax;
+        if (totalPaise <= 0) throw invalid('These lines had no value, so there is nothing to credit');
 
-        const retAcc = await this.accounts.getByCodeInTx(
-          tx,
-          businessId,
-          STARTER_COA_CODES.SALES_RETURNS_DISCOUNTS,
-        );
-        const outCgst = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OUTPUT_CGST);
-        const outSgst = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OUTPUT_SGST);
-        const outIgst = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.OUTPUT_IGST);
-        const creditAcc =
-          sale.creditPaise > 0n
-            ? await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.ACCOUNTS_RECEIVABLE)
-            : await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.CASH);
+        const settlement = await this.planReturnSettlementInTx(tx, sale, totalPaise, dto.refundMode);
+        const cnSeq = await this.sequences.nextNumber(tx, businessId, 'CN', dto.returnDate);
 
-        const revLines: JournalLineInput[] = [];
-        if (refundSubtotal > 0) {
-          revLines.push({ accountId: retAcc.id, debitPaise: refundSubtotal, creditPaise: 0 });
+        const journalLines: JournalLineInput[] = [];
+        for (const [code, amount] of [
+          // Past the GST deadline the customer is still repaid, but the tax can no longer be reclaimed.
+          [STARTER_COA_CODES.SALES_RETURNS_DISCOUNTS, totals.subtotal + (gstAdjusted ? 0 : totals.tax)],
+          [STARTER_COA_CODES.OUTPUT_CGST, gstAdjusted ? totals.cgst : 0],
+          [STARTER_COA_CODES.OUTPUT_SGST, gstAdjusted ? totals.sgst : 0],
+          [STARTER_COA_CODES.OUTPUT_IGST, gstAdjusted ? totals.igst : 0],
+        ] as const) {
+          if (amount > 0) {
+            journalLines.push({ accountId: await this.accountId(tx, businessId, code), debitPaise: amount, creditPaise: 0 });
+          }
         }
-        if (taxSplit.cgstPaise > 0) {
-          revLines.push({ accountId: outCgst.id, debitPaise: taxSplit.cgstPaise, creditPaise: 0 });
+        for (const [code, amount, hasParty] of [
+          [STARTER_COA_CODES.ACCOUNTS_RECEIVABLE, settlement.arAppliedPaise, true],
+          [settlement.refundMode ? TENDER_ACCOUNT[settlement.refundMode] : STARTER_COA_CODES.CASH, settlement.refundPaise, settlement.refundMode === 'STORE_CREDIT'],
+        ] as const) {
+          if (amount > 0) {
+            journalLines.push({
+              accountId: await this.accountId(tx, businessId, code),
+              debitPaise: 0,
+              creditPaise: amount,
+              partyType: hasParty ? 'CUSTOMER' : null,
+              partyId: hasParty ? sale.customerId : null,
+            });
+          }
         }
-        if (taxSplit.sgstPaise > 0) {
-          revLines.push({ accountId: outSgst.id, debitPaise: taxSplit.sgstPaise, creditPaise: 0 });
-        }
-        if (taxSplit.igstPaise > 0) {
-          revLines.push({ accountId: outIgst.id, debitPaise: taxSplit.igstPaise, creditPaise: 0 });
-        }
-        revLines.push({ accountId: creditAcc.id, debitPaise: 0, creditPaise: totalPaise });
-
-        const jrn = await this.journals.postJournalInTx(tx, {
+        const journal = await this.journals.postJournalInTx(tx, {
           businessId,
           actorId,
           correlationId,
@@ -631,14 +735,21 @@ export class SalesService {
           description: `Sales return ${cnSeq.formatted} for ${sale.invoiceNumber}`,
           sourceType: 'SALES_RETURN',
           sourceId: returnId,
-          lines: revLines,
+          lines: journalLines,
         });
 
+        const cogsReversedPaise = totals.restocked + totals.writtenOff;
         let cogsJournalId: string | null = null;
-        if (cogsReversedTotal > 0) {
-          const invAcc = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.INVENTORY);
-          const cogsAcc = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.COGS);
-          const cogsJrn = await this.journals.postJournalInTx(tx, {
+        if (cogsReversedPaise > 0) {
+          const costLines: JournalLineInput[] = [];
+          if (totals.restocked > 0) {
+            costLines.push({ accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.INVENTORY), debitPaise: totals.restocked, creditPaise: 0 });
+          }
+          if (totals.writtenOff > 0) {
+            costLines.push({ accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.INVENTORY_SHRINKAGE), debitPaise: totals.writtenOff, creditPaise: 0 });
+          }
+          costLines.push({ accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.COGS), debitPaise: 0, creditPaise: cogsReversedPaise });
+          const cogsJournal = await this.journals.postJournalInTx(tx, {
             businessId,
             actorId,
             correlationId,
@@ -646,52 +757,59 @@ export class SalesService {
             description: `COGS reversal for ${cnSeq.formatted}`,
             sourceType: 'SALES_RETURN_COGS',
             sourceId: returnId,
-            lines: [
-              { accountId: invAcc.id, debitPaise: cogsReversedTotal, creditPaise: 0 },
-              { accountId: cogsAcc.id, debitPaise: 0, creditPaise: cogsReversedTotal },
-            ],
+            lines: costLines,
           });
-          cogsJournalId = cogsJrn.id;
+          cogsJournalId = cogsJournal.id;
         }
 
-        const [retRow] = await tx
-          .insert(salesReturns)
-          .values({
-            id: returnId,
-            businessId,
-            creditNoteNumber: cnSeq.formatted,
-            saleId,
-            returnDate: dto.returnDate,
-            reason: dto.reason,
-            subtotalPaise: paiseToBigint(refundSubtotal),
-            taxPaise: paiseToBigint(refundTax),
-            totalPaise: paiseToBigint(totalPaise),
-            cogsReversedPaise: paiseToBigint(cogsReversedTotal),
-            journalEntryId: jrn.id,
-            cogsJournalEntryId: cogsJournalId,
-            createdByActorId: actorId,
-          })
-          .returning();
+        const subledgerDocumentId = await this.recordReturnDocumentsInTx(tx, {
+          sale,
+          settlement,
+          docNumber: cnSeq.formatted,
+          docDate: dto.returnDate,
+          journalEntryId: journal.id,
+        });
 
-        for (const rl of retLineRecords) {
-          await tx.insert(salesReturnLines).values({
-            businessId,
-            salesReturnId: returnId,
-            saleLineId: rl.saleLineId,
-            variantId: rl.variantId,
-            quantity: rl.quantity,
-            baseQty: rl.baseQty,
-            refundSubtotalPaise: paiseToBigint(rl.refundSubtotalPaise),
-            refundTaxPaise: paiseToBigint(rl.refundTaxPaise),
-            cogsReversedPaise: paiseToBigint(rl.cogsReversedPaise),
-          });
-        }
+        await tx.insert(salesReturns).values({
+          id: returnId,
+          businessId,
+          creditNoteNumber: cnSeq.formatted,
+          saleId,
+          returnDate: dto.returnDate,
+          reason: dto.reason,
+          subtotalPaise: paiseToBigint(totals.subtotal),
+          taxPaise: paiseToBigint(totals.tax),
+          totalPaise: paiseToBigint(totalPaise),
+          cogsReversedPaise: paiseToBigint(cogsReversedPaise),
+          gstAdjusted,
+          arAppliedPaise: paiseToBigint(settlement.arAppliedPaise),
+          refundPaise: paiseToBigint(settlement.refundPaise),
+          refundMode: settlement.refundMode,
+          subledgerDocumentId,
+          journalEntryId: journal.id,
+          cogsJournalEntryId: cogsJournalId,
+          createdByActorId: actorId,
+        });
+        await tx.insert(salesReturnLines).values(returned.map((r) => ({ ...r, businessId, salesReturnId: returnId })));
 
+        const saleStatus = [...lines.values()].every((l) => compareDecimals(l.returnedBaseQty, l.baseQty) >= 0)
+          ? 'RETURNED'
+          : 'PARTIALLY_RETURNED';
         await tx
           .update(sales)
-          .set({ status: 'PARTIALLY_RETURNED' })
+          .set({ status: saleStatus })
           .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)));
 
+        await this.audit.record(tx, {
+          businessId,
+          actorType: 'USER',
+          actorId,
+          action: 'SALES_RETURN_POSTED',
+          entityType: 'sales_return',
+          entityId: returnId,
+          correlationId,
+          metadata: { saleId, creditNoteNumber: cnSeq.formatted, totalPaise, gstAdjusted, reason: dto.reason, ...settlement },
+        });
         await this.outbox.enqueue(tx, {
           eventId: crypto.randomUUID(),
           eventType: 'sales.return.posted.v1',
@@ -704,21 +822,205 @@ export class SalesService {
           data: { returnId, saleId, creditNoteNumber: cnSeq.formatted, totalPaise },
         });
 
+        const warnings: string[] = [];
+        if (!gstAdjusted && totals.tax > 0) {
+          warnings.push('The GST deadline for this sale has passed, so output tax was not reduced');
+        } else if (sale.buyerGstin && totals.tax > 0) {
+          warnings.push('Output tax may only be reduced once this GST-registered buyer has reversed their input credit');
+        }
         return {
-          id: retRow!.id,
-          creditNoteNumber: retRow!.creditNoteNumber,
+          id: returnId,
+          creditNoteNumber: cnSeq.formatted,
           saleId,
-          subtotalPaise: refundSubtotal,
-          taxPaise: refundTax,
+          originalInvoiceNumber: sale.invoiceNumber,
+          originalInvoiceDate: sale.saleDate,
+          saleStatus,
+          subtotalPaise: totals.subtotal,
+          taxPaise: totals.tax,
           totalPaise,
-          cogsReversedPaise: cogsReversedTotal,
-          journalEntryId: jrn.id,
+          gstAdjusted,
+          ...settlement,
+          cogsReversedPaise,
+          journalEntryId: journal.id,
           cogsJournalEntryId: cogsJournalId,
+          warnings,
         };
       },
     });
 
     return res.response;
+  }
+
+  // --- internals ---
+
+  private async accountId(tx: DbTransaction, businessId: string, code: string): Promise<string> {
+    return (await this.accounts.getByCodeInTx(tx, businessId, code)).id;
+  }
+
+  /** Requires the customer row to be locked. Returns override details when the limit was exceeded. */
+  private async checkCreditLimitInTx(
+    tx: DbTransaction,
+    customer: typeof businessCustomers.$inferSelect,
+    newCreditPaise: number,
+    permissions: readonly string[],
+    reason?: string,
+  ) {
+    const limitPaise = bigintToPaise(customer.creditLimitPaise);
+    if (limitPaise === 0) return null; // No limit set.
+    const res = await tx.execute(sql`
+      SELECT COALESCE(SUM(CASE WHEN d.doc_type = 'INVOICE'
+        THEN d.total_paise - COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
+          WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)
+        ELSE COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
+          WHERE a.business_id = d.business_id AND a.source_doc_id = d.id), 0) - d.total_paise
+      END), 0)::bigint AS exposure
+      FROM subledger_documents d
+      WHERE d.business_id = ${customer.businessId} AND d.party_id = ${customer.id}
+        AND d.ledger_type = 'AR' AND d.doc_type IN ('INVOICE', 'ADVANCE')
+    `);
+    const outstandingPaise = bigintToPaise(BigInt((res.rows[0] as { exposure: string }).exposure));
+    const exposurePaise = outstandingPaise + newCreditPaise;
+    if (exposurePaise <= limitPaise) return null;
+    if (!permissions.includes(OVERRIDE_PERMISSION) || !reason) {
+      throw conflict('This sale would take the customer over their credit limit; an authorised override with a reason is needed', {
+        limitPaise,
+        outstandingPaise,
+        newCreditPaise,
+      });
+    }
+    return { limitPaise, exposurePaise, reason };
+  }
+
+  /** Puts returned units back into the batches they were sold from, at the cost they left with. */
+  private async restockInTx(
+    tx: DbTransaction,
+    input: {
+      businessId: string;
+      locationId: string;
+      variantId: string;
+      issueMovementId: string | null;
+      quantity: string;
+      costPaise: bigint;
+      returnId: string;
+      actorId: string;
+      correlationId: string;
+    },
+  ) {
+    if (compareDecimals(input.quantity, '0') <= 0) return;
+    const parts = input.issueMovementId
+      ? await this.stock.returnToBatchesInTx(tx, input.businessId, input.issueMovementId, input.quantity)
+      : [{ batchCode: null, expiryDate: null, quantity: input.quantity }];
+    let qtyLeft = input.quantity;
+    let costLeft = input.costPaise;
+    for (const part of parts) {
+      const cost = takeShare(costLeft, part.quantity, qtyLeft);
+      await this.stock.receiveInTx(tx, {
+        businessId: input.businessId,
+        locationId: input.locationId,
+        variantId: input.variantId,
+        movementType: 'SALES_RETURN',
+        baseQty: part.quantity,
+        totalCostPaise: bigintToPaise(cost),
+        sourceType: 'SALES_RETURN',
+        sourceId: input.returnId,
+        batchCode: part.batchCode,
+        expiryDate: part.expiryDate,
+        actorId: input.actorId,
+        correlationId: input.correlationId,
+      });
+      costLeft -= cost;
+      qtyLeft = subDecimals(qtyLeft, part.quantity);
+    }
+  }
+
+  private async planReturnSettlementInTx(
+    tx: DbTransaction,
+    sale: typeof sales.$inferSelect,
+    totalPaise: number,
+    requestedMode?: 'CASH' | 'BANK' | 'UPI' | 'CARD' | 'STORE_CREDIT',
+  ) {
+    let arAppliedPaise = 0;
+    if (sale.arDocumentId) {
+      const [doc] = await tx
+        .select()
+        .from(subledgerDocuments)
+        .where(and(eq(subledgerDocuments.businessId, sale.businessId), eq(subledgerDocuments.id, sale.arDocumentId)))
+        .for('update');
+      const [paid] = await tx
+        .select({ total: sql<string>`COALESCE(SUM(${subledgerAllocations.amountPaise}), 0)` })
+        .from(subledgerAllocations)
+        .where(and(eq(subledgerAllocations.businessId, sale.businessId), eq(subledgerAllocations.targetDocId, sale.arDocumentId)));
+      const open = bigintToPaise(doc!.totalPaise - BigInt(paid!.total));
+      arAppliedPaise = Math.min(Math.max(0, open), totalPaise);
+    }
+    const refundPaise = totalPaise - arAppliedPaise;
+    if (refundPaise === 0) return { arAppliedPaise, refundPaise, refundMode: null };
+
+    let refundMode = requestedMode;
+    if (!refundMode) {
+      // Default to how most of the sale was paid.
+      const [tender] = await tx
+        .select()
+        .from(saleTenders)
+        .where(
+          and(
+            eq(saleTenders.businessId, sale.businessId),
+            eq(saleTenders.saleId, sale.id),
+            sql`${saleTenders.tenderType} <> 'CREDIT'`,
+          ),
+        )
+        .orderBy(desc(saleTenders.amountPaise))
+        .limit(1);
+      refundMode = (tender?.tenderType as 'CASH' | 'BANK' | 'UPI' | 'CARD' | undefined) ?? 'STORE_CREDIT';
+    }
+    if (refundMode === 'STORE_CREDIT' && !sale.customerId) {
+      throw invalid('Store credit needs a customer on the original sale');
+    }
+    return { arAppliedPaise, refundPaise, refundMode };
+  }
+
+  private async recordReturnDocumentsInTx(
+    tx: DbTransaction,
+    input: {
+      sale: typeof sales.$inferSelect;
+      settlement: { arAppliedPaise: number; refundPaise: number; refundMode: string | null };
+      docNumber: string;
+      docDate: string;
+      journalEntryId: string;
+    },
+  ): Promise<string | null> {
+    const { sale, settlement } = input;
+    const insertDoc = async (docType: 'CREDIT_NOTE' | 'ADVANCE', amountPaise: number) => {
+      const [doc] = await tx
+        .insert(subledgerDocuments)
+        .values({
+          businessId: sale.businessId,
+          ledgerType: 'AR',
+          docType,
+          docNumber: input.docNumber,
+          partyType: 'CUSTOMER',
+          partyId: sale.customerId!,
+          journalEntryId: input.journalEntryId,
+          docDate: input.docDate,
+          totalPaise: paiseToBigint(amountPaise),
+        })
+        .returning();
+      return doc!.id;
+    };
+    let creditNoteId: string | null = null;
+    if (settlement.arAppliedPaise > 0) {
+      creditNoteId = await insertDoc('CREDIT_NOTE', settlement.arAppliedPaise);
+      await tx.insert(subledgerAllocations).values({
+        businessId: sale.businessId,
+        sourceDocId: creditNoteId,
+        targetDocId: sale.arDocumentId!,
+        amountPaise: paiseToBigint(settlement.arAppliedPaise),
+        journalEntryId: input.journalEntryId,
+      });
+    }
+    const advanceId =
+      settlement.refundMode === 'STORE_CREDIT' ? await insertDoc('ADVANCE', settlement.refundPaise) : null;
+    return creditNoteId ?? advanceId;
   }
 
   async listSales(businessId: string) {

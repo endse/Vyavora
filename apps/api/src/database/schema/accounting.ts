@@ -13,6 +13,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { businesses } from './identity';
@@ -263,7 +264,12 @@ export const subledgerDocuments = pgTable(
   },
   (t) => [
     unique('uq_subledger_documents_biz_id').on(t.businessId, t.id),
-    unique('uq_subledger_documents_biz_number').on(t.businessId, t.docType, t.docNumber),
+    uniqueIndex('uq_subledger_documents_biz_number')
+      .on(t.businessId, t.docType, t.docNumber)
+      .where(sql`${t.docType} <> 'BILL'`),
+    uniqueIndex('uq_subledger_documents_biz_supplier_bill')
+      .on(t.businessId, t.partyId, t.docNumber)
+      .where(sql`${t.docType} = 'BILL'`),
     foreignKey({
       columns: [t.businessId, t.journalEntryId],
       foreignColumns: [journalEntries.businessId, journalEntries.id],

@@ -74,6 +74,16 @@ export class TotpService {
     otpauthUri: string;
     qrCodeDataUrl: string;
   }> {
+    // The newest verified factor wins, so allowing a second enrolment would let a stolen
+    // access token silently replace the owner's authenticator.
+    if (await this.hasActiveTotp(userId)) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        'TOTP is already active; disable it before enrolling a new authenticator',
+      );
+    }
+
     const secret = new OTPAuth.Secret({ size: 20 });
     const secretBase32 = secret.base32;
     const totp = this.buildTotp(secretBase32, email);
@@ -113,6 +123,10 @@ export class TotpService {
     email: string,
     code: string,
   ): Promise<{ factorId: string; verified: true; verifiedAt: string }> {
+    if (await this.hasActiveTotp(userId)) {
+      throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, 'TOTP is already active');
+    }
+
     const pending = await this.db.withSystemTx(async (tx) => {
       const rows = await tx
         .select()
@@ -161,6 +175,38 @@ export class TotpService {
       verified: true,
       verifiedAt: verifiedAt.toISOString(),
     };
+  }
+
+  async hasActiveTotp(userId: string): Promise<boolean> {
+    return (await this.getTotpStatus(userId)).enabled;
+  }
+
+  async getTotpStatus(userId: string): Promise<{ enabled: boolean; verifiedAt: string | null }> {
+    const rows = await this.db.withSystemTx(async (tx) =>
+      tx
+        .select({ verifiedAt: mfaFactors.verifiedAt })
+        .from(mfaFactors)
+        .where(
+          and(
+            eq(mfaFactors.userId, userId),
+            eq(mfaFactors.factorType, 'TOTP'),
+            isNotNull(mfaFactors.verifiedAt),
+          ),
+        )
+        .orderBy(desc(mfaFactors.verifiedAt))
+        .limit(1),
+    );
+    const verifiedAt = rows[0]?.verifiedAt ?? null;
+    return { enabled: verifiedAt !== null, verifiedAt: verifiedAt?.toISOString() ?? null };
+  }
+
+  /** Removes every TOTP factor, including abandoned enrolments. Callers must verify a code first. */
+  async removeTotp(userId: string): Promise<void> {
+    await this.db.withSystemTx(async (tx) => {
+      await tx
+        .delete(mfaFactors)
+        .where(and(eq(mfaFactors.userId, userId), eq(mfaFactors.factorType, 'TOTP')));
+    });
   }
 
   async verifyActiveTotp(userId: string, email: string, code: string): Promise<boolean> {

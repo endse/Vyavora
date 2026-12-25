@@ -684,28 +684,33 @@ export function VyavoraProvider({
         pushToast("Sign in required", "Connect live backend to post sales", "warning");
         return;
       }
-      const totalPaise = Math.round(sale.total * 100);
-      void apiRequest("/api/v1/commerce/sales", {
-        method: "POST",
-        token: session.accessToken,
-        businessId: activeBusinessId || session.businessId,
-        idempotencyKey: `web-sale-${Date.now()}`,
-        body: {
-          customerId: sale.customer.id === "walk-in" ? undefined : sale.customer.id,
-          saleDate: new Date().toISOString().slice(0, 10),
-          taxMode: "INTRASTATE",
-          description: sale.description,
-          lines: sale.items.map((i) => ({
-            variantId: i.productId,
-            quantity: `${i.quantity}.000000`,
-            unitPricePaise: Math.round(i.rate * 100),
-            discountPaise: 0,
-          })),
-          tenders: [
-            { tenderType: sale.status === "unpaid" ? "CREDIT" : "CASH", amountPaise: totalPaise },
-          ],
-        },
-      })
+      const auth = { token: session.accessToken, businessId: activeBusinessId || session.businessId };
+      const body = {
+        customerId: sale.customer.id === "walk-in" ? undefined : sale.customer.id,
+        saleDate: new Date().toISOString().slice(0, 10),
+        description: sale.description,
+        lines: sale.items.map((i) => ({
+          variantId: i.productId,
+          quantity: i.quantity.toFixed(6),
+          unitPricePaise: Math.round(i.rate * 100),
+          discountPaise: 0,
+        })),
+      };
+      // The server knows each item's tax rate, so it works out what the customer pays.
+      void apiRequest<{ totalPaise: number }>("/api/v1/commerce/sales/quote", { method: "POST", ...auth, body })
+        .then((quote) =>
+          apiRequest("/api/v1/commerce/sales", {
+            method: "POST",
+            ...auth,
+            idempotencyKey: `web-sale-${Date.now()}`,
+            body: {
+              ...body,
+              tenders: [
+                { tenderType: sale.status === "unpaid" ? "CREDIT" : "CASH", amountPaise: quote.data.totalPaise },
+              ],
+            },
+          }),
+        )
         .then(() => {
           pushToast("Sale posted to PostgreSQL", sale.number, "success");
           void refreshLiveData();

@@ -56,7 +56,7 @@ export interface ModuleSheetsProps {
   onSwitchBusiness: (next: { id: string; displayName: string }) => Promise<void>;
   onSelectLanguage: (lang: string) => void;
   onSelectMode: (mode: 'priority' | 'performance' | 'operations') => void;
-  onLogin: (email: string, password: string) => Promise<void>;
+  onLogin: (email: string, password: string, totpCode?: string) => Promise<void>;
   onQuickDemo: () => Promise<void>;
   onSignOut: () => void;
   onOpenQuickAction: (action: 'sale' | 'stock' | 'expense' | 'customer') => void;
@@ -86,6 +86,7 @@ export function ModuleSheets({
 }: ModuleSheetsProps): ReactElement {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [textA, setTextA] = useState('');
   const [numA, setNumA] = useState('500');
   const [busy, setBusy] = useState(false);
@@ -191,7 +192,8 @@ export function ModuleSheets({
                 <Text style={styles.muted}>Sign in to PostgreSQL 17 or seed a live demo store.</Text>
                 <TextInput style={styles.input} placeholder="Email" placeholderTextColor={palette.faint} value={email} onChangeText={setEmail} autoCapitalize="none" />
                 <TextInput style={styles.input} placeholder="Password" placeholderTextColor={palette.faint} value={password} onChangeText={setPassword} secureTextEntry />
-                <Pressable style={styles.primaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onLogin(email, password); onClose(); })}>
+                <TextInput style={styles.input} placeholder="Authenticator code (if enabled)" placeholderTextColor={palette.faint} value={totpCode} onChangeText={setTotpCode} keyboardType="number-pad" maxLength={6} />
+                <Pressable style={styles.primaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onLogin(email, password, totpCode.trim() || undefined); setTotpCode(''); onClose(); })}>
                   <Text style={styles.primaryText}>{busy ? 'Signing in...' : 'Sign In'}</Text>
                 </Pressable>
                 <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onQuickDemo(); onClose(); })}>

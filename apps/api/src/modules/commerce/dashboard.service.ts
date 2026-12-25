@@ -9,6 +9,7 @@ import {
   stocktakes,
   supplierBills,
 } from '../../database/schema';
+import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { InventoryService } from './inventory.service';
 
 @Injectable()
@@ -140,12 +141,24 @@ export class DashboardService {
     return this.db.withTenant(businessId, async (tx) => {
       const kpiRes = await tx.execute(sql`
         SELECT
-          (SELECT COALESCE(SUM(total_paise), 0)::bigint FROM sales WHERE business_id = ${businessId}) AS total_sales_paise,
-          (SELECT COALESCE(SUM(cogs_paise), 0)::bigint FROM sales WHERE business_id = ${businessId}) AS total_cogs_paise,
-          (SELECT COALESCE(SUM(credit_paise), 0)::bigint FROM sales WHERE business_id = ${businessId}) AS total_credit_sales_paise,
+          (SELECT COALESCE(SUM(total_paise - cgst_paise - sgst_paise - igst_paise), 0) FROM sales WHERE business_id = ${businessId})
+            - (SELECT COALESCE(SUM(total_paise - tax_paise), 0) FROM sales_returns WHERE business_id = ${businessId}) AS net_sales_paise,
+          (SELECT COALESCE(SUM(cogs_paise), 0) FROM sales WHERE business_id = ${businessId})
+            - (SELECT COALESCE(SUM(cogs_reversed_paise), 0) FROM sales_returns WHERE business_id = ${businessId}) AS net_cogs_paise,
           (SELECT COUNT(*)::int FROM sales WHERE business_id = ${businessId}) AS sales_count,
-          (SELECT COALESCE(SUM(total_paise), 0)::bigint FROM expenses WHERE business_id = ${businessId}) AS total_expenses_paise,
-          (SELECT COALESCE(SUM(total_paise), 0)::bigint FROM supplier_bills WHERE business_id = ${businessId}) AS total_bills_paise,
+          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM expenses WHERE business_id = ${businessId}) AS total_expenses_paise,
+          (SELECT COALESCE(SUM(d.total_paise - COALESCE((
+              SELECT SUM(a.amount_paise) FROM subledger_allocations a
+              WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
+            FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'INVOICE') AS receivables_paise,
+          (SELECT COALESCE(SUM(d.total_paise - COALESCE((
+              SELECT SUM(a.amount_paise) FROM subledger_allocations a
+              WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
+            FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'BILL')
+            - (SELECT COALESCE(SUM(d.total_paise - COALESCE((
+                SELECT SUM(a.amount_paise) FROM subledger_allocations a
+                WHERE a.business_id = d.business_id AND a.source_doc_id = d.id), 0)), 0)
+              FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'DEBIT_NOTE') AS payables_paise,
           (SELECT COUNT(*)::int FROM business_customers WHERE business_id = ${businessId}) AS customer_count,
           (SELECT COUNT(*)::int FROM business_suppliers WHERE business_id = ${businessId}) AS supplier_count,
           (SELECT COUNT(*)::int FROM products WHERE business_id = ${businessId}) AS product_count,
@@ -154,21 +167,29 @@ export class DashboardService {
       `);
       const k = (kpiRes.rows[0] ?? {}) as Record<string, string | number>;
 
+      const today = getCurrentIstDateString();
       const trendRes = await tx.execute(sql`
         WITH days AS (
-          SELECT generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, '1 day')::date AS day
+          SELECT generate_series(${today}::date - 6, ${today}::date, INTERVAL '1 day')::date AS day
         )
         SELECT
           d.day::text AS date,
-          COALESCE((SELECT SUM(s.total_paise) FROM sales s WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)::bigint AS sales_paise,
-          COALESCE((SELECT SUM(e.total_paise) FROM expenses e WHERE e.business_id = ${businessId} AND e.expense_date = d.day), 0)::bigint AS expenses_paise,
-          COALESCE((SELECT SUM(s.cogs_paise) FROM sales s WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)::bigint AS cogs_paise
+          COALESCE((SELECT SUM(s.total_paise - s.cgst_paise - s.sgst_paise - s.igst_paise) FROM sales s
+              WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)
+            - COALESCE((SELECT SUM(r.total_paise - r.tax_paise) FROM sales_returns r
+              WHERE r.business_id = ${businessId} AND r.return_date = d.day), 0) AS sales_paise,
+          COALESCE((SELECT SUM(e.subtotal_paise) FROM expenses e
+              WHERE e.business_id = ${businessId} AND e.expense_date = d.day), 0) AS expenses_paise,
+          COALESCE((SELECT SUM(s.cogs_paise) FROM sales s
+              WHERE s.business_id = ${businessId} AND s.sale_date = d.day), 0)
+            - COALESCE((SELECT SUM(r.cogs_reversed_paise) FROM sales_returns r
+              WHERE r.business_id = ${businessId} AND r.return_date = d.day), 0) AS cogs_paise
         FROM days d
         ORDER BY d.day ASC
       `);
 
-      const totalSalesPaise = bigintToPaise(BigInt(k.total_sales_paise ?? 0));
-      const totalCogsPaise = bigintToPaise(BigInt(k.total_cogs_paise ?? 0));
+      const totalSalesPaise = bigintToPaise(BigInt(k.net_sales_paise ?? 0));
+      const totalCogsPaise = bigintToPaise(BigInt(k.net_cogs_paise ?? 0));
       const totalExpensesPaise = bigintToPaise(BigInt(k.total_expenses_paise ?? 0));
       const estimatedProfitPaise = totalSalesPaise - totalCogsPaise - totalExpensesPaise;
 
@@ -186,8 +207,8 @@ export class DashboardService {
           cogsPaise: totalCogsPaise,
           expensesPaise: totalExpensesPaise,
           profitPaise: estimatedProfitPaise,
-          receivablesPaise: bigintToPaise(BigInt(k.total_credit_sales_paise ?? 0)),
-          payablesPaise: bigintToPaise(BigInt(k.total_bills_paise ?? 0)),
+          receivablesPaise: bigintToPaise(BigInt(k.receivables_paise ?? 0)),
+          payablesPaise: bigintToPaise(BigInt(k.payables_paise ?? 0)),
           inventoryValuePaise: valuation.totalValuePaise,
           salesCount: Number(k.sales_count ?? 0),
           expenseCount: Number(expCountRes[0]?.count ?? 0),

@@ -10,7 +10,15 @@ const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
-const IsoDateSchema = z.string().regex(ISO_DATE_REGEX, 'Date must be in YYYY-MM-DD format');
+const IsoDateSchema = z
+  .string()
+  .regex(ISO_DATE_REGEX, 'Date must be in YYYY-MM-DD format')
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, 'Date must be a real calendar date');
+/** Two-digit GST state code, e.g. 27 for Maharashtra. */
+export const GstStateCodeSchema = z.string().regex(/^\d{2}$/, 'State code must be 2 digits');
 
 export const PositiveQuantityDecimalSchema = QuantityDecimalSchema.refine(
   (value) => Number(value) > 0,
@@ -29,7 +37,9 @@ export const CreateCustomerSchema = z.object({
   phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').optional(),
   email: z.string().trim().email().optional(),
   gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
+  /** 0 means no limit has been set. */
   creditLimitPaise: NonNegativePaiseSchema.default(0),
+  priceListId: z.string().uuid().optional(),
 });
 export type CreateCustomerDto = z.infer<typeof CreateCustomerSchema>;
 
@@ -40,6 +50,7 @@ export const CreateSupplierSchema = z.object({
   email: z.string().trim().email().optional(),
   gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
   creditTermsDays: z.number().int().min(0).max(365).default(30),
+  poAcceptanceMethod: z.enum(['VERBAL', 'DIGITAL', 'BOTH']).default('BOTH'),
 });
 export type CreateSupplierDto = z.infer<typeof CreateSupplierSchema>;
 
@@ -71,6 +82,8 @@ export const CreateVariantInputSchema = z.object({
   sellingPricePaise: NonNegativePaiseSchema,
   purchasePricePaise: NonNegativePaiseSchema.default(0),
   maxDiscountPercent: RateDecimalSchema.default('10.0000'),
+  /** When true the selling price already contains GST (typical for MRP goods). */
+  priceIncludesTax: z.boolean().default(false),
 });
 export type CreateVariantInputDto = z.infer<typeof CreateVariantInputSchema>;
 
@@ -93,7 +106,7 @@ export type CreateProductDto = z.infer<typeof CreateProductSchema>;
 // --- Sales & POS ---
 
 export const TaxModeSchema = z.enum(['INTRASTATE', 'INTERSTATE', 'EXEMPT']);
-export const SaleTenderTypeSchema = z.enum(['CASH', 'BANK', 'UPI', 'CREDIT']);
+export const SaleTenderTypeSchema = z.enum(['CASH', 'BANK', 'UPI', 'CARD', 'CREDIT']);
 
 export const SaleLineInputSchema = z.object({
   variantId: z.string().uuid(),
@@ -101,6 +114,9 @@ export const SaleLineInputSchema = z.object({
   quantity: PositiveQuantityDecimalSchema,
   unitPricePaise: NonNegativePaiseSchema.optional(),
   discountPaise: NonNegativePaiseSchema.default(0),
+  /** Sell from a specific batch instead of the automatic earliest-expiry pick. */
+  batchId: z.string().uuid().optional(),
+  /** Needs the override permission and an overrideReason. */
   allowExpiredOverride: z.boolean().default(false),
   overrideReason: z.string().trim().max(300).optional(),
 });
@@ -117,21 +133,48 @@ export const CreateSaleSchema = z.object({
   customerId: z.string().uuid().optional(),
   saleDate: IsoDateSchema,
   dueDate: IsoDateSchema.optional(),
-  taxMode: TaxModeSchema.default('INTRASTATE'),
+  /** Leave out to let the server work it out from placeOfSupply. */
+  taxMode: TaxModeSchema.optional(),
+  /** Defaults to the seller's own state (goods handed over at the counter). */
+  placeOfSupply: GstStateCodeSchema.optional(),
+  buyerName: z.string().trim().min(1).max(160).optional(),
+  buyerAddress: z.string().trim().min(1).max(500).optional(),
+  description: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(500).optional(),
+  /** Lets an authorised user exceed the customer's credit limit; recorded in the audit log. */
+  creditOverrideReason: z.string().trim().min(3).max(300).optional(),
   lines: z.array(SaleLineInputSchema).min(1),
   tenders: z.array(SaleTenderInputSchema).min(1).optional(),
 });
 export type CreateSaleDto = z.infer<typeof CreateSaleSchema>;
 
+export const QuoteSaleSchema = CreateSaleSchema.omit({ tenders: true });
+export type QuoteSaleDto = z.infer<typeof QuoteSaleSchema>;
+
+/** Why stock was written off. A miscount reverses no GST credit because the goods never left. */
+export const StockLossReasonSchema = z.enum([
+  'THEFT_DAMAGE',
+  'EXPIRED',
+  'SAMPLE_GIFT',
+  'UNEXPLAINED_SHORTAGE',
+  'MISCOUNT',
+]);
+export type StockLossReason = z.infer<typeof StockLossReasonSchema>;
+
 export const SalesReturnLineInputSchema = z.object({
   saleLineId: z.string().uuid(),
+  /** In the product's base unit. */
   quantity: PositiveQuantityDecimalSchema,
+  /** WRITE_OFF: goods came back damaged or unsaleable, so they do not re-enter stock. */
+  disposition: z.enum(['RESTOCK', 'WRITE_OFF']).default('RESTOCK'),
+  writeOffReason: StockLossReasonSchema.optional(),
 });
 
 export const CreateSalesReturnSchema = z.object({
   returnDate: IsoDateSchema,
   reason: z.string().trim().min(1).max(500),
+  /** How to give back whatever is left after reducing the unpaid part of the invoice. */
+  refundMode: z.enum(['CASH', 'BANK', 'UPI', 'CARD', 'STORE_CREDIT']).optional(),
   lines: z.array(SalesReturnLineInputSchema).min(1),
 });
 export type CreateSalesReturnDto = z.infer<typeof CreateSalesReturnSchema>;
@@ -154,11 +197,27 @@ export const CreatePurchaseOrderSchema = z.object({
 });
 export type CreatePurchaseOrderDto = z.infer<typeof CreatePurchaseOrderSchema>;
 
+export const AcceptPurchaseOrderSchema = z.object({
+  acceptedVia: z.enum(['VERBAL', 'DIGITAL']),
+  evidence: z.string().trim().min(3).max(500),
+});
+export type AcceptPurchaseOrderDto = z.infer<typeof AcceptPurchaseOrderSchema>;
+
+export const ClosePurchaseOrderSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+export type ClosePurchaseOrderDto = z.infer<typeof ClosePurchaseOrderSchema>;
+
 export const GoodsReceiptLineInputSchema = z.object({
   poLineId: z.string().uuid().optional(),
   variantId: z.string().uuid(),
   uomId: z.string().uuid().optional(),
+  /** Quantity accepted into stock. */
   quantity: PositiveQuantityDecimalSchema,
+  /** Short, damaged or wrong quantity that was not accepted; same unit as quantity. */
+  rejectedQuantity: NonNegativeQuantityDecimalSchema.optional(),
+  discrepancyReason: z.enum(['SHORT', 'DAMAGED', 'WRONG_ITEM', 'EXPIRED', 'OTHER']).optional(),
+  discrepancyNote: z.string().trim().max(500).optional(),
   unitCostPaise: NonNegativePaiseSchema,
   batchCode: z.string().trim().max(64).optional(),
   expiryDate: IsoDateSchema.optional(),
@@ -166,6 +225,8 @@ export const GoodsReceiptLineInputSchema = z.object({
 
 export const CreateGoodsReceiptSchema = z.object({
   poId: z.string().uuid().optional(),
+  /** The supplier bill these goods belong to, when the bill was entered before they arrived. */
+  billId: z.string().uuid().optional(),
   supplierId: z.string().uuid(),
   receiptDate: IsoDateSchema,
   notes: z.string().trim().max(500).optional(),
@@ -179,6 +240,10 @@ export const CreateSupplierBillSchema = z.object({
   billDate: IsoDateSchema,
   dueDate: IsoDateSchema.optional(),
   grnId: z.string().uuid().optional(),
+  /** False when more bills will follow for the same goods receipt. */
+  finalForReceipt: z.boolean().default(true),
+  /** Required when a final bill differs from the received value. */
+  varianceReason: z.string().trim().min(3).max(500).optional(),
   taxMode: TaxModeSchema.default('INTRASTATE'),
   subtotalPaise: PositivePaiseSchema,
   taxPaise: NonNegativePaiseSchema.default(0),
@@ -226,8 +291,17 @@ export const SubmitStocktakeCountSchema = z.object({
 });
 export type SubmitStocktakeCountDto = z.infer<typeof SubmitStocktakeCountSchema>;
 
+export const RecountStocktakeSchema = z.object({
+  /** Omit to recount every line. */
+  variantIds: z.array(z.string().uuid()).min(1).optional(),
+  reason: z.string().trim().min(3).max(500),
+});
+export type RecountStocktakeDto = z.infer<typeof RecountStocktakeSchema>;
+
 export const ApproveStocktakeSchema = z.object({
   notes: z.string().trim().max(500).optional(),
+  /** Items with less stock than the books show; those not listed count as unexplained. */
+  lossReasons: z.array(z.object({ variantId: z.string().uuid(), reason: StockLossReasonSchema })).optional(),
 });
 export type ApproveStocktakeDto = z.infer<typeof ApproveStocktakeSchema>;
 
@@ -237,6 +311,11 @@ export const RepackJobSchema = z.object({
   sourceQty: PositiveQuantityDecimalSchema,
   targetVariantId: z.string().uuid(),
   targetQty: PositiveQuantityDecimalSchema,
+  /** Output the job should have produced; the difference is recorded as variance. */
+  expectedTargetQty: PositiveQuantityDecimalSchema.optional(),
+  /** ABSORB spreads normal loss over the output; EXPENSE charges the shortfall to shrinkage. */
+  lossTreatment: z.enum(['ABSORB', 'EXPENSE']).default('ABSORB'),
+  lossReason: StockLossReasonSchema.optional(),
   notes: z.string().trim().max(500).optional(),
 });
 export type RepackJobDto = z.infer<typeof RepackJobSchema>;
@@ -262,5 +341,45 @@ export const CreateExpenseSchema = z.object({
   paymentMode: z.enum(['CASH', 'BANK', 'UPI']).optional(),
   dueDate: IsoDateSchema.optional(),
   reference: z.string().trim().max(120).optional(),
+  /** Post even though a matching expense already exists. */
+  confirmDuplicate: z.boolean().default(false),
 });
 export type CreateExpenseDto = z.infer<typeof CreateExpenseSchema>;
+
+// --- Price lists ---
+
+export const CreatePriceListSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+export type CreatePriceListDto = z.infer<typeof CreatePriceListSchema>;
+
+export const PriceListItemInputSchema = z
+  .object({
+    variantId: z.string().uuid(),
+    /** Defaults to the product's base unit. */
+    uomId: z.string().uuid().optional(),
+    minQty: NonNegativeQuantityDecimalSchema.default('0.000000'),
+    pricePaise: NonNegativePaiseSchema,
+    validFrom: IsoDateSchema,
+    validTo: IsoDateSchema.optional(),
+  })
+  .refine((v) => !v.validTo || v.validTo >= v.validFrom, {
+    message: 'validTo cannot be before validFrom',
+    path: ['validTo'],
+  });
+
+export const SetPriceListItemsSchema = z.object({
+  items: z.array(PriceListItemInputSchema).min(1).max(500),
+});
+export type SetPriceListItemsDto = z.infer<typeof SetPriceListItemsSchema>;
+
+// --- Commerce controls (stored as the business policy "commerce.controls") ---
+
+export const COMMERCE_CONTROLS_POLICY_KEY = 'commerce.controls';
+export const CommerceControlsSchema = z.object({
+  /** The person who created or counted a stocktake may not approve it. */
+  preventSelfApproval: z.boolean().default(false),
+  /** How far a receipt may exceed the ordered quantity. */
+  overReceiptPercent: z.number().min(0).max(100).default(0),
+});
+export type CommerceControls = z.infer<typeof CommerceControlsSchema>;

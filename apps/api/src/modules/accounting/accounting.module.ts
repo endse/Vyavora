@@ -3,6 +3,7 @@ import { AccountingBootstrapService } from './accounting-bootstrap.service';
 import { AccountingController } from './accounting.controller';
 import { AccountsService } from './accounts.service';
 import { CashBankService } from './cash-bank.service';
+import { CloseChecklistService } from './close-checklist.service';
 import { JournalService } from './journal.service';
 import { PeriodsService } from './periods.service';
 import { ReportsController } from './reports.controller';
@@ -16,6 +17,7 @@ import { SubledgerService } from './subledger.service';
     SequenceService,
     AccountingBootstrapService,
     AccountsService,
+    CloseChecklistService,
     PeriodsService,
     JournalService,
     CashBankService,

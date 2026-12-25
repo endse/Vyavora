@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { apiRequest, type WebAuthSession } from '@/lib/api-client';
+import { ApiClientError, apiRequest, type WebAuthSession } from '@/lib/api-client';
 
 export interface AuthModalProps {
   open: boolean;
@@ -11,6 +11,8 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [fullName, setFullName] = useState('');
   const [businessName, setBusinessName] = useState('My Vyavora Store');
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
           user: { email: string; fullName: string };
         }>('/api/v1/auth/login', {
           method: 'POST',
-          body: { email, password },
+          body: { email, password, ...(mfaRequired ? { totpCode } : {}) },
         });
         const bizRes = await apiRequest<{ businesses: Array<{ id: string; displayName: string }> }>(
           '/api/v1/businesses',
@@ -96,6 +98,9 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
         onClose();
       }
     } catch (e) {
+      if (e instanceof ApiClientError && e.error.code === 'MFA_REQUIRED') {
+        setMfaRequired(true);
+      }
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
@@ -194,7 +199,11 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
             <input
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setMfaRequired(false);
+                setTotpCode('');
+              }}
               placeholder="owner@store.in"
               className="w-full rounded-lg border border-line bg-surface2 px-3 py-2 text-sm text-ink outline-none focus:border-lime"
             />
@@ -209,6 +218,23 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
               className="w-full rounded-lg border border-line bg-surface2 px-3 py-2 text-sm text-ink outline-none focus:border-lime"
             />
           </div>
+          {mode === 'login' && mfaRequired && (
+            <div>
+              <label htmlFor="auth-totp" className="mb-1 block text-xs text-muted">
+                Authenticator code
+              </label>
+              <input
+                id="auth-totp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                placeholder="123456"
+                className="w-full rounded-lg border border-line bg-surface2 px-3 py-2 text-sm text-ink outline-none focus:border-lime"
+              />
+            </div>
+          )}
         </div>
 
         {error && <p className="mt-3 rounded-lg border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}

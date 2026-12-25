@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
+import { OutboxWorker } from './common/outbox.worker';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
@@ -20,6 +21,11 @@ async function bootstrap(): Promise<void> {
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);
+
+  if (process.env['OUTBOX_RELAY_ENABLED'] === 'true') {
+    app.enableShutdownHooks();
+    app.get(OutboxWorker).start();
+  }
 
   const port = Number(process.env['API_PORT'] ?? 3000);
   await app.listen(port);

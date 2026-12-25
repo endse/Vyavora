@@ -213,7 +213,7 @@ export class DevSeederController {
       `demo-exp-${nonce}`,
     );
 
-    await this.inventory.createStocktake(businessId, userId, {
+    await this.inventory.createStocktake(businessId, userId, corr, {
       stocktakeDate: today,
       blindCount: true,
       variantIds: [v2],

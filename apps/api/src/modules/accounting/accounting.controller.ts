@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Inject,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -57,8 +58,19 @@ export class AccountingController {
   @RequirePermissions('accounting.accounts.write')
   @HttpCode(HttpStatus.CREATED)
   async createAccount(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const { businessId } = requireAuth(req);
-    return this.accounts.create(businessId, body);
+    const { businessId, userId, correlationId } = requireAuth(req);
+    return this.accounts.create(businessId, userId, correlationId, body);
+  }
+
+  @Patch('accounts/:accountId')
+  @RequirePermissions('accounting.accounts.write')
+  async updateAccount(
+    @Req() req: AuthenticatedRequest,
+    @Param('accountId') accountId: string,
+    @Body() body: unknown,
+  ) {
+    const { businessId, userId, correlationId } = requireAuth(req);
+    return this.accounts.update(businessId, accountId, userId, correlationId, body);
   }
 
   @Get('periods')
@@ -66,6 +78,24 @@ export class AccountingController {
   async listPeriods(@Req() req: AuthenticatedRequest) {
     const { businessId } = requireAuth(req);
     return this.periods.list(businessId);
+  }
+
+  @Post('periods/open-fiscal-year')
+  @RequirePermissions('accounting.periods.manage')
+  @HttpCode(HttpStatus.OK)
+  async openFiscalYear(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = requireAuth(req);
+    return this.periods.openFiscalYear(businessId, userId, correlationId, body);
+  }
+
+  @Get('periods/:periodId/close-checklist')
+  @RequirePermissions('accounting.periods.manage')
+  async getCloseChecklist(
+    @Req() req: AuthenticatedRequest,
+    @Param('periodId') periodId: string,
+  ) {
+    const { businessId } = requireAuth(req);
+    return this.periods.getCloseChecklist(businessId, periodId);
   }
 
   @Post('periods/:periodId/close')
@@ -157,8 +187,8 @@ export class AccountingController {
   @RequirePermissions('accounting.accounts.write')
   @HttpCode(HttpStatus.CREATED)
   async createCashBankAccount(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const { businessId } = requireAuth(req);
-    return this.cashBank.register(businessId, body);
+    const { businessId, userId, correlationId } = requireAuth(req);
+    return this.cashBank.register(businessId, userId, correlationId, body);
   }
 
   @Get('cash-bank-accounts')
@@ -209,6 +239,26 @@ export class AccountingController {
     const idempotencyKey = req.header('idempotency-key');
     return this.subledger.recordSupplierPayment(
       businessId,
+      userId,
+      correlationId,
+      body,
+      idempotencyKey,
+    );
+  }
+
+  @Post('subledger/documents/:docId/reverse')
+  @RequirePermissions('accounting.subledger.write', 'accounting.journals.reverse')
+  @HttpCode(HttpStatus.CREATED)
+  async reverseSubledgerDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('docId') docId: string,
+    @Body() body: unknown,
+  ) {
+    const { businessId, userId, correlationId } = requireAuth(req);
+    const idempotencyKey = req.header('idempotency-key');
+    return this.subledger.reverseDocument(
+      businessId,
+      docId,
       userId,
       correlationId,
       body,

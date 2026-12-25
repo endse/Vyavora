@@ -6,13 +6,16 @@ import type {
   InviteMemberDto,
   UpdateBusinessDto,
   UpdatePolicyDto,
+  UpdateRoleDto,
 } from '@vyavora/contracts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
-import { DatabaseService } from '../../database/database.service';
+import { buildCursorPage, decodeCursor, parsePageLimit } from '../../common/pagination';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
+  auditEvents,
   businesses,
   businessMemberships,
   businessPolicies,
@@ -29,6 +32,7 @@ import {
   type OwnerSummaryProvider,
 } from './business.tokens';
 import { PERMISSION_CATALOG, PREDEFINED_ROLES } from './rbac-catalog';
+import { missingPermissions } from './rbac-rules';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -370,6 +374,7 @@ export class BusinessService {
   async inviteMember(
     businessId: string,
     actorUserId: string,
+    actorPermissions: readonly string[],
     dto: InviteMemberDto,
     correlationId: string,
   ) {
@@ -406,6 +411,7 @@ export class BusinessService {
             'Role not found in this business',
           );
         }
+        await this.assertWithinActorAuthority(tx, businessId, [role.id], actorPermissions);
 
         const [membership] = await tx
           .insert(businessMemberships)
@@ -475,6 +481,7 @@ export class BusinessService {
     businessId: string,
     membershipId: string,
     actorUserId: string,
+    actorPermissions: readonly string[],
     dto: UpdateMemberInput,
     correlationId: string,
   ) {
@@ -486,6 +493,13 @@ export class BusinessService {
           : undefined;
 
     return this.db.withTenant(businessId, async (tx) => {
+      // Serialise membership changes so two owners cannot demote each other at the same time.
+      await tx
+        .select({ id: businesses.id })
+        .from(businesses)
+        .where(eq(businesses.id, businessId))
+        .for('no key update');
+
       const existingRows = await tx
         .select()
         .from(businessMemberships)
@@ -505,6 +519,23 @@ export class BusinessService {
           'Membership not found in this business',
         );
       }
+
+      // Neither the member's current roles nor the new ones may exceed what the actor holds.
+      const heldRoles = await tx
+        .select({ roleId: membershipRoles.roleId })
+        .from(membershipRoles)
+        .where(
+          and(
+            eq(membershipRoles.businessId, businessId),
+            eq(membershipRoles.membershipId, membershipId),
+          ),
+        );
+      await this.assertWithinActorAuthority(
+        tx,
+        businessId,
+        [...heldRoles.map((r) => r.roleId), ...(requestedRoleIds ?? [])],
+        actorPermissions,
+      );
 
       let updated = existing;
       if (dto.status !== undefined) {
@@ -564,6 +595,8 @@ export class BusinessService {
         );
       }
 
+      await this.assertActiveOwnerRemains(tx, businessId);
+
       const currentRoles = await tx
         .select({ id: roles.id, name: roles.name })
         .from(membershipRoles)
@@ -598,6 +631,264 @@ export class BusinessService {
           roles: currentRoles,
         },
       };
+    });
+  }
+
+  private assertHoldsPermissions(
+    codes: readonly string[],
+    actorPermissions: readonly string[],
+  ): void {
+    const missing = missingPermissions(codes, actorPermissions);
+    if (missing.length > 0) {
+      throw new ApiException(
+        HttpStatus.FORBIDDEN,
+        ErrorCodes.FORBIDDEN,
+        'You cannot grant or manage access beyond your own permissions',
+        { details: { missing } },
+      );
+    }
+  }
+
+  private async assertWithinActorAuthority(
+    tx: DbTransaction,
+    businessId: string,
+    roleIds: readonly string[],
+    actorPermissions: readonly string[],
+  ): Promise<void> {
+    if (roleIds.length === 0) return;
+    const rows = await tx
+      .selectDistinct({ code: permissions.code })
+      .from(rolePermissions)
+      .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+      .where(
+        and(
+          eq(rolePermissions.businessId, businessId),
+          inArray(rolePermissions.roleId, Array.from(new Set(roleIds))),
+        ),
+      );
+    this.assertHoldsPermissions(
+      rows.map((r) => r.code),
+      actorPermissions,
+    );
+  }
+
+  private async assertActiveOwnerRemains(tx: DbTransaction, businessId: string): Promise<void> {
+    const owners = await tx
+      .select({ id: businessMemberships.id })
+      .from(businessMemberships)
+      .innerJoin(membershipRoles, eq(membershipRoles.membershipId, businessMemberships.id))
+      .innerJoin(roles, eq(roles.id, membershipRoles.roleId))
+      .where(
+        and(
+          eq(businessMemberships.businessId, businessId),
+          eq(businessMemberships.status, 'ACTIVE'),
+          eq(roles.name, 'OWNER'),
+          eq(roles.isSystem, true),
+        ),
+      )
+      .limit(1);
+    if (owners.length === 0) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        'A business must keep at least one active owner',
+      );
+    }
+  }
+
+  private async resolvePermissionCodes(codes: readonly string[]) {
+    const uniqueCodes = Array.from(new Set(codes)).sort();
+    const permIdByCode = await this.ensurePermissionsCatalog();
+    const unknownCodes = uniqueCodes.filter((code) => !permIdByCode.has(code));
+    if (unknownCodes.length > 0) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        `Unknown permission codes: ${unknownCodes.join(', ')}`,
+        { details: { unknownCodes } },
+      );
+    }
+    return { uniqueCodes, permIdByCode };
+  }
+
+  private async lockCustomRole(
+    tx: DbTransaction,
+    businessId: string,
+    roleId: string,
+    actorPermissions: readonly string[],
+  ) {
+    const [role] = await tx
+      .select()
+      .from(roles)
+      .where(and(eq(roles.businessId, businessId), eq(roles.id, roleId)))
+      .limit(1)
+      .for('update');
+    if (!role) {
+      throw new ApiException(
+        HttpStatus.NOT_FOUND,
+        ErrorCodes.NOT_FOUND,
+        'Role not found in this business',
+      );
+    }
+    if (role.isSystem) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `${role.name} is a predefined role and cannot be changed; create a custom role instead`,
+      );
+    }
+    await this.assertWithinActorAuthority(tx, businessId, [roleId], actorPermissions);
+    return role;
+  }
+
+  async updateRole(
+    businessId: string,
+    roleId: string,
+    actorUserId: string,
+    actorPermissions: readonly string[],
+    dto: UpdateRoleDto,
+    correlationId: string,
+  ) {
+    const resolved = dto.permissions
+      ? await this.resolvePermissionCodes(dto.permissions)
+      : undefined;
+    if (resolved) this.assertHoldsPermissions(resolved.uniqueCodes, actorPermissions);
+
+    try {
+      await this.db.withTenant(businessId, async (tx) => {
+        const role = await this.lockCustomRole(tx, businessId, roleId, actorPermissions);
+        await tx
+          .update(roles)
+          .set({
+            name: dto.name ?? role.name,
+            description: dto.description === undefined ? role.description : dto.description,
+          })
+          .where(and(eq(roles.businessId, businessId), eq(roles.id, roleId)));
+
+        if (resolved) {
+          await tx
+            .delete(rolePermissions)
+            .where(
+              and(eq(rolePermissions.businessId, businessId), eq(rolePermissions.roleId, roleId)),
+            );
+          await tx.insert(rolePermissions).values(
+            resolved.uniqueCodes.map((code) => ({
+              businessId,
+              roleId,
+              permissionId: resolved.permIdByCode.get(code)!,
+            })),
+          );
+        }
+
+        await this.auditService.record(tx, {
+          businessId,
+          actorType: 'USER',
+          actorId: actorUserId,
+          action: 'ROLE_UPDATED',
+          entityType: 'role',
+          entityId: roleId,
+          correlationId,
+          metadata: { previousName: role.name, changes: dto },
+        });
+      });
+    } catch (err) {
+      const pgErr = err as { code?: string; cause?: { code?: string } };
+      if ((pgErr.code ?? pgErr.cause?.code) === '23505') {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          `Role "${dto.name}" already exists in this business`,
+        );
+      }
+      throw err;
+    }
+
+    return (await this.listRoles(businessId)).find((r) => r.id === roleId)!;
+  }
+
+  async deleteRole(
+    businessId: string,
+    roleId: string,
+    actorUserId: string,
+    actorPermissions: readonly string[],
+    correlationId: string,
+  ): Promise<void> {
+    await this.db.withTenant(businessId, async (tx) => {
+      const role = await this.lockCustomRole(tx, businessId, roleId, actorPermissions);
+      const assigned = await tx
+        .select({ membershipId: membershipRoles.membershipId })
+        .from(membershipRoles)
+        .where(and(eq(membershipRoles.businessId, businessId), eq(membershipRoles.roleId, roleId)))
+        .limit(1);
+      if (assigned.length > 0) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          `Role "${role.name}" is still assigned; move its members to another role first`,
+        );
+      }
+      await tx
+        .delete(rolePermissions)
+        .where(and(eq(rolePermissions.businessId, businessId), eq(rolePermissions.roleId, roleId)));
+      await tx.delete(roles).where(and(eq(roles.businessId, businessId), eq(roles.id, roleId)));
+      await this.auditService.record(tx, {
+        businessId,
+        actorType: 'USER',
+        actorId: actorUserId,
+        action: 'ROLE_DELETED',
+        entityType: 'role',
+        entityId: roleId,
+        correlationId,
+        metadata: { name: role.name },
+      });
+    });
+  }
+
+  async listAuditEvents(
+    businessId: string,
+    query: {
+      entityType?: string;
+      entityId?: string;
+      action?: string;
+      actorId?: string;
+      cursor?: string;
+      limit?: string;
+    },
+  ) {
+    const limit = parsePageLimit(query.limit);
+    const cursor = decodeCursor(query.cursor);
+    if (
+      (query.actorId && !UUID_REGEX.test(query.actorId)) ||
+      (cursor && !UUID_REGEX.test(cursor.id))
+    ) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        'actorId and cursor must reference valid UUIDs',
+      );
+    }
+
+    return this.db.withTenant(businessId, async (tx) => {
+      // Page on milliseconds, the precision a cursor can carry; id breaks ties.
+      const createdMs = sql`date_trunc('milliseconds', ${auditEvents.createdAt})`;
+      const conditions = [eq(auditEvents.businessId, businessId)];
+      if (query.entityType) conditions.push(eq(auditEvents.entityType, query.entityType));
+      if (query.entityId) conditions.push(eq(auditEvents.entityId, query.entityId));
+      if (query.action) conditions.push(eq(auditEvents.action, query.action));
+      if (query.actorId) conditions.push(eq(auditEvents.actorId, query.actorId));
+      if (cursor) {
+        conditions.push(
+          sql`(${createdMs}, ${auditEvents.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)`,
+        );
+      }
+      const rows = await tx
+        .select()
+        .from(auditEvents)
+        .where(and(...conditions))
+        .orderBy(desc(createdMs), desc(auditEvents.id))
+        .limit(limit + 1);
+      const { pageRows, pagination } = buildCursorPage(rows, limit);
+      return { items: pageRows, pagination };
     });
   }
 
@@ -639,21 +930,12 @@ export class BusinessService {
   async createRole(
     businessId: string,
     actorUserId: string,
+    actorPermissions: readonly string[],
     dto: CreateRoleDto,
     correlationId: string,
   ) {
-    const uniqueCodes = Array.from(new Set(dto.permissions));
-    const permIdByCode = await this.ensurePermissionsCatalog();
-    const unknownCodes = uniqueCodes.filter((code) => !permIdByCode.has(code));
-
-    if (unknownCodes.length > 0) {
-      throw new ApiException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCodes.VALIDATION_ERROR,
-        `Unknown permission codes: ${unknownCodes.join(', ')}`,
-        { details: { unknownCodes } },
-      );
-    }
+    const { uniqueCodes, permIdByCode } = await this.resolvePermissionCodes(dto.permissions);
+    this.assertHoldsPermissions(uniqueCodes, actorPermissions);
 
     try {
       return await this.db.withTenant(businessId, async (tx) => {

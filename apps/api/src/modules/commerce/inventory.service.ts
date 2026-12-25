@@ -3,6 +3,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   ApproveStocktakeSchema,
   CreateStocktakeSchema,
+  RecountStocktakeSchema,
   RepackJobSchema,
   SubmitStocktakeCountSchema,
 } from '@vyavora/contracts';
@@ -12,26 +13,25 @@ import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
-import { OutboxService } from '../../common/outbox.service';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
-  inventoryCostLayerConsumptions,
-  inventoryCostLayers,
-  inventoryMovements,
   inventoryShortages,
   products,
   productVariants,
+  repackingJobs,
+  stocktakeCounts,
   stocktakeLines,
   stocktakes,
 } from '../../database/schema';
 import { AccountsService } from '../accounting/accounts.service';
 import { parseWithZod } from '../accounting/accounting.types';
 import { STARTER_COA_CODES } from '../accounting/coa-template';
-import { JournalService } from '../accounting/journal.service';
-import { SequenceService } from '../accounting/sequence.service';
+import { JournalService, type JournalLineInput } from '../accounting/journal.service';
+import { getCurrentIstDateString, SequenceService } from '../accounting/sequence.service';
 import { CatalogService } from './catalog.service';
+import { loadCommerceControlsInTx } from './commerce-controls';
+import { takeShare, unitCostDecimal } from './commerce-rules';
 import {
-  addDecimals,
   compareDecimals,
   formatScaled,
   multiplyQtyByDecimalPaise,
@@ -39,353 +39,71 @@ import {
   roundDivHalfUp,
   subDecimals,
 } from './pricing-tax';
-
-export interface LayerConsumptionResult {
-  movementId: string;
-  consumedQty: string;
-  shortageQty: string;
-  totalCostPaise: number;
-}
+import { recordStockLossInTx } from './stock-loss';
+import { LAYER_VALUE_SQL, StockService } from './stock.service';
 
 @Injectable()
 export class InventoryService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(CatalogService) private readonly catalog: CatalogService,
+    @Inject(StockService) private readonly stock: StockService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(JournalService) private readonly journals: JournalService,
     @Inject(SequenceService) private readonly sequences: SequenceService,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(IdempotencyService) private readonly idempotency: IdempotencyService,
   ) {}
 
-  async recordReceiptLayerInTx(
-    tx: DbTransaction,
-    input: {
-      businessId: string;
-      locationId: string;
-      variantId: string;
-      movementType: 'GRN_RECEIPT' | 'SALES_RETURN' | 'REPACK_IN' | 'STOCKTAKE_ADJUSTMENT' | 'OPENING_BALANCE';
-      baseQty: string;
-      unitCostPaiseDecimal: string;
-      totalCostPaise: number;
-      sourceType: string;
-      sourceId: string;
-      batchCode?: string | null;
-      expiryDate?: string | null;
-      actorId: string;
-      correlationId: string;
-    },
-  ): Promise<{ movementId: string; layerId: string }> {
-    const [movement] = await tx
-      .insert(inventoryMovements)
-      .values({
-        businessId: input.businessId,
-        locationId: input.locationId,
-        variantId: input.variantId,
-        movementType: input.movementType,
-        quantity: input.baseQty,
-        unitCostPaise: input.unitCostPaiseDecimal,
-        totalCostPaise: paiseToBigint(input.totalCostPaise),
-        sourceType: input.sourceType,
-        sourceId: input.sourceId,
-        batchCode: input.batchCode ?? null,
-        expiryDate: input.expiryDate ?? null,
-        actorId: input.actorId,
-      })
-      .returning();
-
-    const [layer] = await tx
-      .insert(inventoryCostLayers)
-      .values({
-        businessId: input.businessId,
-        locationId: input.locationId,
-        variantId: input.variantId,
-        batchCode: input.batchCode ?? null,
-        expiryDate: input.expiryDate ?? null,
-        sourceMovementId: movement!.id,
-        originalQty: input.baseQty,
-        remainingQty: input.baseQty,
-        unitCostPaise: input.unitCostPaiseDecimal,
-      })
-      .returning();
-
-    await this.outbox.enqueue(tx, {
-      eventId: crypto.randomUUID(),
-      eventType: 'inventory.movement.recorded.v1',
-      occurredAt: new Date().toISOString(),
-      businessId: input.businessId,
-      actor: { type: 'user', id: input.actorId },
-      aggregate: { type: 'inventory_movement', id: movement!.id, version: 1 },
-      correlationId: input.correlationId,
-      causationId: input.sourceId,
-      data: {
-        movementId: movement!.id,
-        variantId: input.variantId,
-        movementType: input.movementType,
-        quantity: input.baseQty,
-        totalCostPaise: input.totalCostPaise,
-      },
-    });
-
-    return { movementId: movement!.id, layerId: layer!.id };
-  }
-
-  /**
-   * Consumes FIFO cost layers with row-level FOR UPDATE locking.
-   * If remaining stock is insufficient, consumes all available layers and records
-   * an explicit OPEN inventory_shortages row without dropping the sale or inventing cost.
-   */
-  async consumeFifoLayersInTx(
-    tx: DbTransaction,
-    input: {
-      businessId: string;
-      locationId: string;
-      variantId: string;
-      movementType: 'SALE_ISSUE' | 'PURCHASE_RETURN' | 'REPACK_OUT' | 'STOCKTAKE_ADJUSTMENT';
-      requestedBaseQty: string;
-      sourceType: string;
-      sourceId: string;
-      actorId: string;
-      correlationId: string;
-      asOfDate: string;
-      allowExpiredOverride?: boolean;
-      recordShortageOnDeficit?: boolean;
-    },
-  ): Promise<LayerConsumptionResult> {
-    const lockedRes = await tx.execute(sql`
-      SELECT
-        l.id,
-        l.remaining_qty,
-        l.unit_cost_paise,
-        l.expiry_date,
-        (
-          m.total_cost_paise - COALESCE((
-            SELECT SUM(c.total_cost_paise)
-            FROM inventory_cost_layer_consumptions c
-            WHERE c.business_id = l.business_id
-              AND c.layer_id = l.id
-          ), 0)
-        )::bigint AS remaining_value_paise
-      FROM inventory_cost_layers l
-      INNER JOIN inventory_movements m
-        ON m.business_id = l.business_id
-        AND m.id = l.source_movement_id
-      WHERE l.business_id = ${input.businessId}
-        AND l.location_id = ${input.locationId}
-        AND l.variant_id = ${input.variantId}
-        AND l.remaining_qty > 0
-      ORDER BY l.received_at ASC, l.id ASC
-      FOR UPDATE OF l
-    `);
-
-    const layers = lockedRes.rows as Array<{
-      id: string;
-      remaining_qty: string;
-      unit_cost_paise: string;
-      expiry_date: string | null;
-      remaining_value_paise: string | bigint;
-    }>;
-
-    let remainingToConsume = input.requestedBaseQty;
-    let totalCostPaise = 0;
-    const plan: Array<{ layerId: string; takeQty: string; newRemaining: string; unitCost: string; costPaise: number }> = [];
-
-    for (const layer of layers) {
-      if (compareDecimals(remainingToConsume, '0') <= 0) {
-        break;
-      }
-      if (layer.expiry_date && layer.expiry_date < input.asOfDate && !input.allowExpiredOverride) {
-        throw new ApiException(
-          HttpStatus.CONFLICT,
-          ErrorCodes.CONFLICT,
-          `Expired batch encountered (${layer.expiry_date}); authorized override required`,
-        );
-      }
-      const takeQty =
-        compareDecimals(layer.remaining_qty, remainingToConsume) <= 0
-          ? layer.remaining_qty
-          : remainingToConsume;
-      const newRemaining = subDecimals(layer.remaining_qty, takeQty);
-      const remainingValuePaise = bigintToPaise(BigInt(layer.remaining_value_paise));
-      const computedCost = multiplyQtyByDecimalPaise(takeQty, layer.unit_cost_paise);
-      // On full layer depletion, consume exact remaining layer value to avoid half-paise GL 1200 drift.
-      const costPaise =
-        compareDecimals(newRemaining, '0') === 0
-          ? remainingValuePaise
-          : Math.min(computedCost, remainingValuePaise);
-
-      plan.push({
-        layerId: layer.id,
-        takeQty,
-        newRemaining,
-        unitCost: layer.unit_cost_paise,
-        costPaise,
-      });
-
-      totalCostPaise += costPaise;
-      remainingToConsume = subDecimals(remainingToConsume, takeQty);
-    }
-
-    const consumedQty = subDecimals(input.requestedBaseQty, remainingToConsume);
-    const shortageQty = compareDecimals(remainingToConsume, '0') > 0 ? remainingToConsume : '0.000000';
-
-    const avgUnitCostScaled =
-      compareDecimals(consumedQty, '0') > 0
-        ? roundDivHalfUp(
-            BigInt(totalCostPaise) * 1_000_000n * 1_000_000n,
-            parseDecimalToScaled(consumedQty, 6),
-          )
-        : 0n;
-    const avgUnitCostDecimal = formatScaled(avgUnitCostScaled, 6);
-
-    const negQty = `-${input.requestedBaseQty.replace(/^-/, '')}`;
-
-    const [movement] = await tx
-      .insert(inventoryMovements)
-      .values({
-        businessId: input.businessId,
-        locationId: input.locationId,
-        variantId: input.variantId,
-        movementType: input.movementType,
-        quantity: negQty,
-        unitCostPaise: avgUnitCostDecimal,
-        totalCostPaise: paiseToBigint(-totalCostPaise),
-        sourceType: input.sourceType,
-        sourceId: input.sourceId,
-        actorId: input.actorId,
-      })
-      .returning();
-
-    for (const step of plan) {
-      await tx.execute(sql`
-        UPDATE inventory_cost_layers
-        SET remaining_qty = ${step.newRemaining}::numeric(20,6)
-        WHERE business_id = ${input.businessId}
-          AND id = ${step.layerId}
-      `);
-
-      await tx.insert(inventoryCostLayerConsumptions).values({
-        businessId: input.businessId,
-        layerId: step.layerId,
-        issueMovementId: movement!.id,
-        quantity: step.takeQty,
-        unitCostPaise: step.unitCost,
-        totalCostPaise: paiseToBigint(step.costPaise),
-      });
-    }
-
-    if (compareDecimals(shortageQty, '0') > 0 && input.recordShortageOnDeficit !== false) {
-      await tx.insert(inventoryShortages).values({
-        businessId: input.businessId,
-        variantId: input.variantId,
-        sourceType: input.sourceType,
-        sourceId: input.sourceId,
-        shortageQty,
-        status: 'OPEN',
-      });
-
-      await this.outbox.enqueue(tx, {
-        eventId: crypto.randomUUID(),
-        eventType: 'inventory.stock.shortage.v1',
-        occurredAt: new Date().toISOString(),
-        businessId: input.businessId,
-        actor: { type: 'user', id: input.actorId },
-        aggregate: { type: 'inventory_shortage', id: input.sourceId, version: 1 },
-        correlationId: input.correlationId,
-        causationId: input.sourceId,
-        data: {
-          variantId: input.variantId,
-          shortageQty,
-          sourceType: input.sourceType,
-          sourceId: input.sourceId,
-        },
-      });
-    }
-
-    await this.outbox.enqueue(tx, {
-      eventId: crypto.randomUUID(),
-      eventType: 'inventory.movement.recorded.v1',
-      occurredAt: new Date().toISOString(),
-      businessId: input.businessId,
-      actor: { type: 'user', id: input.actorId },
-      aggregate: { type: 'inventory_movement', id: movement!.id, version: 1 },
-      correlationId: input.correlationId,
-      causationId: input.sourceId,
-      data: {
-        movementId: movement!.id,
-        variantId: input.variantId,
-        movementType: input.movementType,
-        quantity: negQty,
-        totalCostPaise: -totalCostPaise,
-      },
-    });
-
-    return {
-      movementId: movement!.id,
-      consumedQty,
-      shortageQty,
-      totalCostPaise,
-    };
-  }
-
   async getValuation(businessId: string) {
     return this.db.withTenant(businessId, async (tx) => {
-      const layerRes = await tx.execute(sql`
-        SELECT
-          l.variant_id,
-          l.remaining_qty,
-          (
-            m.total_cost_paise - COALESCE((
-              SELECT SUM(c.total_cost_paise)
-              FROM inventory_cost_layer_consumptions c
-              WHERE c.business_id = l.business_id
-                AND c.layer_id = l.id
-            ), 0)
-          ) AS remaining_value_paise
+      const res = await tx.execute(sql`
+        SELECT l.variant_id, SUM(l.remaining_qty)::numeric(20,6) AS qty,
+               SUM(${LAYER_VALUE_SQL})::bigint AS value_paise, COUNT(*)::int AS layers
         FROM inventory_cost_layers l
-        INNER JOIN inventory_movements m
-          ON m.business_id = l.business_id
-          AND m.id = l.source_movement_id
-        WHERE l.business_id = ${businessId}
-          AND l.remaining_qty > 0
-        ORDER BY l.variant_id ASC, l.received_at ASC
+        JOIN inventory_movements m ON m.business_id = l.business_id AND m.id = l.source_movement_id
+        WHERE l.business_id = ${businessId} AND l.remaining_qty > 0
+        GROUP BY l.variant_id
+        ORDER BY l.variant_id
       `);
-
-      const layerRows = layerRes.rows as Array<{
-        variant_id: string;
-        remaining_qty: string;
-        remaining_value_paise: string | bigint;
-      }>;
-
-      const byVariant = new Map<string, { qty: string; valuePaise: number; layers: number }>();
-      let totalValuePaise = 0;
-
-      for (const layer of layerRows) {
-        const value = bigintToPaise(BigInt(layer.remaining_value_paise));
-        totalValuePaise += value;
-        const curr = byVariant.get(layer.variant_id) ?? { qty: '0.000000', valuePaise: 0, layers: 0 };
-        byVariant.set(layer.variant_id, {
-          qty: addDecimals(curr.qty, layer.remaining_qty),
-          valuePaise: curr.valuePaise + value,
-          layers: curr.layers + 1,
-        });
-      }
-
-      const positions = Array.from(byVariant.entries()).map(([variantId, stats]) => ({
-        variantId,
-        quantityOnHand: stats.qty,
-        valuePaise: stats.valuePaise,
-        layerCount: stats.layers,
+      const positions = (
+        res.rows as Array<{ variant_id: string; qty: string; value_paise: string; layers: number }>
+      ).map((r) => ({
+        variantId: r.variant_id,
+        quantityOnHand: r.qty,
+        valuePaise: bigintToPaise(BigInt(r.value_paise)),
+        layerCount: r.layers,
       }));
-
       return {
         businessId,
         currency: 'INR' as const,
         valuationMethod: 'FIFO' as const,
-        totalValuePaise,
+        totalValuePaise: positions.reduce((sum, p) => sum + p.valuePaise, 0),
         positions,
+      };
+    });
+  }
+
+  /** What is physically on the shelf, earliest expiry first. */
+  async listBatches(businessId: string, variantId?: string) {
+    const today = getCurrentIstDateString();
+    return this.db.withTenant(businessId, async (tx) => {
+      const res = await tx.execute(sql`
+        SELECT id, variant_id, batch_code, expiry_date::text AS expiry_date, on_hand_qty
+        FROM inventory_batches
+        WHERE business_id = ${businessId} AND on_hand_qty > 0
+          ${variantId ? sql`AND variant_id = ${variantId}` : sql``}
+        ORDER BY expiry_date NULLS LAST, first_received_at, id
+      `);
+      return {
+        batches: (res.rows as Array<Record<string, string | null>>).map((b) => ({
+          id: b.id,
+          variantId: b.variant_id,
+          batchCode: b.batch_code || null,
+          expiryDate: b.expiry_date,
+          onHandQty: b.on_hand_qty,
+          isExpired: Boolean(b.expiry_date && b.expiry_date < today),
+        })),
       };
     });
   }
@@ -401,155 +119,328 @@ export class InventoryService {
     return { shortages: rows };
   }
 
-  async createStocktake(businessId: string, actorId: string, rawBody: unknown) {
-    const dto = parseWithZod(CreateStocktakeSchema, rawBody);
-
+  /**
+   * Closes a shortage as "goods were in the shop but never recorded". The missing units are brought
+   * in at the last known cost and issued to the sale, so the estimate is explicit and audited.
+   */
+  async resolveShortage(
+    businessId: string,
+    shortageId: string,
+    actorId: string,
+    correlationId: string,
+    input: { approve: boolean; notes?: string },
+  ) {
     return this.db.withTenant(businessId, async (tx) => {
+      const peek = await tx
+        .select()
+        .from(inventoryShortages)
+        .where(and(eq(inventoryShortages.businessId, businessId), eq(inventoryShortages.id, shortageId)))
+        .limit(1);
+      if (!peek[0]) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Shortage not found');
+      const { variantId } = peek[0];
+
+      if (!input.approve) {
+        await this.audit.record(tx, {
+          businessId, actorType: 'USER', actorId, action: 'SHORTAGE_KEPT_OPEN',
+          entityType: 'inventory_shortage', entityId: shortageId, correlationId,
+          metadata: { notes: input.notes ?? null },
+        });
+        return { id: shortageId, status: peek[0].status };
+      }
+
       const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
-      const seq = await this.sequences.nextNumber(tx, businessId, 'ST', dto.stocktakeDate);
+      const ref = { businessId, locationId: location.id, variantId };
+      await this.stock.lockVariantsInTx(tx, businessId, [variantId]);
+      const [shortage] = await tx
+        .select()
+        .from(inventoryShortages)
+        .where(and(eq(inventoryShortages.businessId, businessId), eq(inventoryShortages.id, shortageId)))
+        .for('update');
+      if (shortage!.status !== 'OPEN') {
+        throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, 'Shortage is already resolved');
+      }
 
-      const variantQuery =
-        dto.variantIds && dto.variantIds.length > 0
-          ? await tx
-              .select()
-              .from(productVariants)
-              .where(
-                and(
-                  eq(productVariants.businessId, businessId),
-                  inArray(productVariants.id, dto.variantIds),
-                ),
-              )
-          : await tx
-              .select()
-              .from(productVariants)
-              .where(eq(productVariants.businessId, businessId));
+      const missingQty = subDecimals(shortage!.shortageQty, shortage!.settledQty);
+      const unitCost = await this.lastKnownUnitCostInTx(tx, ref);
+      const costPaise = multiplyQtyByDecimalPaise(missingQty, unitCost);
+      if (costPaise <= 0) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          'No cost is known for this item: record its goods receipt, or set a purchase price first',
+        );
+      }
+      const today = getCurrentIstDateString();
+      await this.stock.receiveInTx(tx, {
+        ...ref, movementType: 'STOCKTAKE_ADJUSTMENT', baseQty: missingQty, totalCostPaise: costPaise,
+        sourceType: 'SHORTAGE', sourceId: shortageId, actorId, correlationId,
+      });
+      await this.postAdjustmentInTx(tx, {
+        businessId, actorId, correlationId, date: today, sourceType: 'SHORTAGE_RESOLUTION',
+        sourceId: shortageId, description: 'Unrecorded stock found for an oversold item',
+        gainPaise: costPaise, lossPaise: 0,
+      });
+      const settlements = await this.stock.settleShortagesInTx(tx, {
+        ...ref, shortageId, asOfDate: today, resolution: 'ESTIMATED_COST',
+      });
+      if (settlements.length === 0) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          ErrorCodes.CONFLICT,
+          'This older shortage is not linked to one sale line; correct it with a stocktake',
+        );
+      }
+      await this.stock.postSettlementsInTx(tx, {
+        businessId, actorId, correlationId, date: today, sourceType: 'SHORTAGE_RESOLUTION',
+        sourceId: shortageId, description: 'Cost of oversold item (estimated)', settlements,
+      });
+      await this.audit.record(tx, {
+        businessId, actorType: 'USER', actorId, action: 'SHORTAGE_RESOLVED',
+        entityType: 'inventory_shortage', entityId: shortageId, correlationId,
+        metadata: { quantity: missingQty, estimatedCostPaise: costPaise, notes: input.notes ?? null },
+      });
+      return { id: shortageId, status: 'RESOLVED', estimatedCostPaise: costPaise };
+    });
+  }
 
-      const [st] = await tx
-        .insert(stocktakes)
-        .values({
-          businessId,
-          locationId: location.id,
-          stocktakeNumber: seq.formatted,
-          stocktakeDate: dto.stocktakeDate,
-          blindCount: dto.blindCount,
-          status: 'DRAFT',
-          notes: dto.notes ?? null,
-          createdByActorId: actorId,
-        })
-        .returning();
+  // --- Stocktakes ---
 
-      const linesOut: Array<Record<string, unknown>> = [];
-      for (const v of variantQuery) {
-        const layers = await tx
+  async createStocktake(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ) {
+    const dto = parseWithZod(CreateStocktakeSchema, rawBody);
+    const res = await this.idempotency.execute({
+      businessId, actorId, idempotencyKey: idempotencyKey ?? crypto.randomUUID(), payload: dto,
+      responseStatus: HttpStatus.CREATED,
+      handler: async (tx) => {
+        const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
+        const requested = [...new Set(dto.variantIds ?? [])];
+        const variants = await tx
           .select()
-          .from(inventoryCostLayers)
+          .from(productVariants)
           .where(
             and(
-              eq(inventoryCostLayers.businessId, businessId),
-              eq(inventoryCostLayers.variantId, v.id),
-              sql`${inventoryCostLayers.remainingQty} > 0`,
+              eq(productVariants.businessId, businessId),
+              ...(requested.length > 0 ? [inArray(productVariants.id, requested)] : []),
             ),
-          );
-
-        let sysQty = '0.000000';
-        let totalVal = 0;
-        for (const l of layers) {
-          sysQty = addDecimals(sysQty, l.remainingQty);
-          totalVal += multiplyQtyByDecimalPaise(l.remainingQty, l.unitCostPaise);
+          )
+          .orderBy(asc(productVariants.sku));
+        if (requested.length > 0 && variants.length !== requested.length) {
+          throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Some of the items to count were not found');
         }
-        const unitCost =
-          compareDecimals(sysQty, '0') > 0
-            ? formatScaled(
-                roundDivHalfUp(
-                  BigInt(totalVal) * 1_000_000n * 1_000_000n,
-                  parseDecimalToScaled(sysQty, 6),
-                ),
-                6,
-              )
-            : `${bigintToPaise(v.purchasePricePaise)}.000000`;
+        if (variants.length === 0) {
+          throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'There are no items to count');
+        }
 
-        const [line] = await tx
-          .insert(stocktakeLines)
+        const seq = await this.sequences.nextNumber(tx, businessId, 'ST', dto.stocktakeDate);
+        const [st] = await tx
+          .insert(stocktakes)
           .values({
-            businessId,
-            stocktakeId: st!.id,
-            variantId: v.id,
-            systemQty: sysQty,
-            unitCostPaise: unitCost,
+            businessId, locationId: location.id, stocktakeNumber: seq.formatted,
+            stocktakeDate: dto.stocktakeDate, blindCount: dto.blindCount, status: 'DRAFT',
+            notes: dto.notes ?? null, createdByActorId: actorId,
           })
           .returning();
 
-        linesOut.push({
-          id: line!.id,
-          variantId: line!.variantId,
-          // Blind count hides systemQty until approval!
-          ...(dto.blindCount ? {} : { systemQty: line!.systemQty }),
-          countedQty: line!.countedQty,
+        const lines: Array<Record<string, unknown>> = [];
+        for (const variant of variants) {
+          const ref = { businessId, locationId: location.id, variantId: variant.id };
+          const { onHandQty } = await this.stock.getPositionInTx(tx, ref);
+          const [line] = await tx
+            .insert(stocktakeLines)
+            .values({
+              businessId, stocktakeId: st!.id, variantId: variant.id, systemQty: onHandQty,
+              unitCostPaise: await this.lastKnownUnitCostInTx(tx, ref),
+            })
+            .returning();
+          lines.push({
+            id: line!.id,
+            variantId: variant.id,
+            // A blind count must not reveal the expected quantity to the person counting.
+            ...(dto.blindCount ? {} : { systemQty: onHandQty }),
+            countedQty: line!.countedQty,
+          });
+        }
+        await this.audit.record(tx, {
+          businessId, actorType: 'USER', actorId, action: 'STOCKTAKE_CREATED',
+          entityType: 'stocktake', entityId: st!.id, correlationId,
+          metadata: { stocktakeNumber: seq.formatted, items: lines.length, blindCount: dto.blindCount },
         });
-      }
+        return {
+          id: st!.id, stocktakeNumber: st!.stocktakeNumber, stocktakeDate: st!.stocktakeDate,
+          blindCount: st!.blindCount, status: st!.status, lines,
+        };
+      },
+    });
+    return res.response;
+  }
 
+  async getStocktake(businessId: string, stocktakeId: string, permissions: readonly string[]) {
+    return this.db.withTenant(businessId, async (tx) => {
+      const [st] = await tx
+        .select()
+        .from(stocktakes)
+        .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)));
+      if (!st) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake not found');
+      const lines = await tx
+        .select()
+        .from(stocktakeLines)
+        .where(and(eq(stocktakeLines.businessId, businessId), eq(stocktakeLines.stocktakeId, stocktakeId)));
+      const showBook =
+        !st.blindCount || st.status === 'APPROVED' || permissions.includes('commerce.stocktake.approve');
       return {
-        id: st!.id,
-        stocktakeNumber: st!.stocktakeNumber,
-        stocktakeDate: st!.stocktakeDate,
-        blindCount: st!.blindCount,
-        status: st!.status,
-        lines: linesOut,
+        id: st.id, stocktakeNumber: st.stocktakeNumber, stocktakeDate: st.stocktakeDate,
+        blindCount: st.blindCount, status: st.status, notes: st.notes,
+        adjustmentJournalId: st.adjustmentJournalId,
+        lines: lines.map((l) => ({
+          id: l.id, variantId: l.variantId, countedQty: l.countedQty, countRound: l.countRound,
+          needsRecount: l.needsRecount,
+          ...(showBook
+            ? {
+                systemQty: l.systemQty, varianceQty: l.varianceQty,
+                varianceValuePaise: l.varianceValuePaise === null ? null : bigintToPaise(l.varianceValuePaise),
+              }
+            : {}),
+        })),
       };
     });
   }
 
-  async submitStocktakeCount(businessId: string, stocktakeId: string, rawBody: unknown) {
+  /**
+   * Records counts against the book quantity at this moment. Trading can continue afterwards:
+   * approval applies the difference found here, it never overwrites the current stock.
+   */
+  async submitStocktakeCount(
+    businessId: string,
+    stocktakeId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+  ) {
     const dto = parseWithZod(SubmitStocktakeCountSchema, rawBody);
+    const variantIds = dto.lines.map((l) => l.variantId);
+    if (new Set(variantIds).size !== variantIds.length) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Each item can be counted once per submission');
+    }
 
     return this.db.withTenant(businessId, async (tx) => {
-      const stRows = await tx
-        .select()
-        .from(stocktakes)
-        .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)))
-        .limit(1);
-      const st = stRows[0];
-      if (!st) {
-        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake not found');
-      }
+      const st = await this.lockStocktakeInTx(tx, businessId, stocktakeId);
       if (st.status === 'APPROVED' || st.status === 'CANCELLED') {
         throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, `Stocktake already ${st.status}`);
       }
+      await this.stock.lockVariantsInTx(tx, businessId, variantIds);
+      const lines = await tx
+        .select()
+        .from(stocktakeLines)
+        .where(and(eq(stocktakeLines.businessId, businessId), eq(stocktakeLines.stocktakeId, stocktakeId)));
+      const byVariant = new Map(lines.map((l) => [l.variantId, l]));
 
       for (const entry of dto.lines) {
-        const lineRows = await tx
-          .select()
-          .from(stocktakeLines)
-          .where(
-            and(
-              eq(stocktakeLines.businessId, businessId),
-              eq(stocktakeLines.stocktakeId, stocktakeId),
-              eq(stocktakeLines.variantId, entry.variantId),
-            ),
-          )
-          .limit(1);
-        const line = lineRows[0];
+        const line = byVariant.get(entry.variantId);
         if (!line) {
           throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake line not found');
         }
-        const varianceQty = subDecimals(entry.countedQty, line.systemQty);
-        const varianceValuePaise = multiplyQtyByDecimalPaise(varianceQty, line.unitCostPaise);
+        const ref = { businessId, locationId: st.locationId, variantId: entry.variantId };
+        const { onHandQty: systemQty } = await this.stock.getPositionInTx(tx, ref);
+        const unitCostPaise = await this.lastKnownUnitCostInTx(tx, ref);
+        const varianceQty = subDecimals(entry.countedQty, systemQty);
+        const countRound = line.countRound + 1;
         await tx
           .update(stocktakeLines)
           .set({
-            countedQty: entry.countedQty,
-            varianceQty,
-            varianceValuePaise: paiseToBigint(varianceValuePaise),
+            systemQty, unitCostPaise, countedQty: entry.countedQty, varianceQty,
+            varianceValuePaise: paiseToBigint(multiplyQtyByDecimalPaise(varianceQty, unitCostPaise)),
+            countRound, needsRecount: false,
           })
           .where(and(eq(stocktakeLines.businessId, businessId), eq(stocktakeLines.id, line.id)));
+        await tx.insert(stocktakeCounts).values({
+          businessId, stocktakeId, variantId: entry.variantId, round: countRound,
+          countedQty: entry.countedQty, systemQty, countedByActorId: actorId,
+        });
       }
 
+      const counted = new Set(variantIds);
+      const recountPending = lines.filter((l) => l.needsRecount && !counted.has(l.variantId)).length;
+      const uncountedItems = lines.filter((l) => l.countedQty === null && !counted.has(l.variantId)).length;
+      const status = recountPending > 0 ? 'RECOUNT' : 'COUNTED';
       await tx
         .update(stocktakes)
-        .set({ status: 'COUNTED' })
+        .set({ status, countedByActorId: actorId })
         .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)));
+      await this.audit.record(tx, {
+        businessId, actorType: 'USER', actorId, action: 'STOCKTAKE_COUNTED',
+        entityType: 'stocktake', entityId: stocktakeId, correlationId,
+        metadata: { items: dto.lines.length, uncountedItems, recountPending },
+      });
+      return { id: stocktakeId, status, uncountedItems, recountPending };
+    });
+  }
 
-      return { id: stocktakeId, status: 'COUNTED' };
+  async requestRecount(
+    businessId: string,
+    stocktakeId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+  ) {
+    const dto = parseWithZod(RecountStocktakeSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const st = await this.lockStocktakeInTx(tx, businessId, stocktakeId);
+      if (st.status !== 'COUNTED' && st.status !== 'RECOUNT') {
+        throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, `A ${st.status} stocktake cannot be recounted`);
+      }
+      const marked = await tx
+        .update(stocktakeLines)
+        .set({ needsRecount: true })
+        .where(
+          and(
+            eq(stocktakeLines.businessId, businessId),
+            eq(stocktakeLines.stocktakeId, stocktakeId),
+            ...(dto.variantIds ? [inArray(stocktakeLines.variantId, dto.variantIds)] : []),
+          ),
+        )
+        .returning({ id: stocktakeLines.id });
+      if (marked.length !== new Set(dto.variantIds ?? marked.map((m) => m.id)).size) {
+        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake line not found');
+      }
+      await tx
+        .update(stocktakes)
+        .set({ status: 'RECOUNT' })
+        .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)));
+      await this.audit.record(tx, {
+        businessId, actorType: 'USER', actorId, action: 'STOCKTAKE_RECOUNT_REQUESTED',
+        entityType: 'stocktake', entityId: stocktakeId, correlationId,
+        metadata: { reason: dto.reason, items: marked.length },
+      });
+      return { id: stocktakeId, status: 'RECOUNT', items: marked.length };
+    });
+  }
+
+  async cancelStocktake(
+    businessId: string,
+    stocktakeId: string,
+    actorId: string,
+    correlationId: string,
+    notes?: string,
+  ) {
+    return this.db.withTenant(businessId, async (tx) => {
+      const st = await this.lockStocktakeInTx(tx, businessId, stocktakeId);
+      if (st.status === 'APPROVED' || st.status === 'CANCELLED') {
+        throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, `Stocktake already ${st.status}`);
+      }
+      await tx
+        .update(stocktakes)
+        .set({ status: 'CANCELLED', notes: notes ?? 'Rejected via approvals queue' })
+        .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)));
+      await this.audit.record(tx, {
+        businessId, actorType: 'USER', actorId, action: 'STOCKTAKE_REJECTED',
+        entityType: 'stocktake', entityId: stocktakeId, correlationId, metadata: { notes: notes ?? null },
+      });
+      return { id: stocktakeId, status: 'CANCELLED' };
     });
   }
 
@@ -562,187 +453,262 @@ export class InventoryService {
     idempotencyKey?: string,
   ) {
     const dto = parseWithZod(ApproveStocktakeSchema, rawBody ?? {});
-    const key = idempotencyKey ?? `st-approve-${stocktakeId}`;
-
     const result = await this.idempotency.execute({
-      businessId,
-      actorId,
-      idempotencyKey: key,
-      payload: { stocktakeId, notes: dto.notes ?? null },
+      businessId, actorId, idempotencyKey: idempotencyKey ?? `st-approve-${stocktakeId}`,
+      payload: { stocktakeId, notes: dto.notes ?? null, lossReasons: dto.lossReasons ?? [] },
       responseStatus: HttpStatus.OK,
       handler: async (tx) => {
-        const stRows = await tx
-          .select()
-          .from(stocktakes)
-          .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)))
-          .limit(1);
-        const st = stRows[0];
-        if (!st) {
-          throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake not found');
-        }
+        const st = await this.lockStocktakeInTx(tx, businessId, stocktakeId);
         if (st.status !== 'COUNTED') {
-          throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, `Stocktake must be COUNTED before approval (current: ${st.status})`);
+          throw new ApiException(
+            HttpStatus.CONFLICT,
+            ErrorCodes.CONFLICT,
+            `Stocktake must be COUNTED before approval (current: ${st.status})`,
+          );
+        }
+        const counters = await tx
+          .selectDistinct({ actorId: stocktakeCounts.countedByActorId })
+          .from(stocktakeCounts)
+          .where(and(eq(stocktakeCounts.businessId, businessId), eq(stocktakeCounts.stocktakeId, stocktakeId)));
+        const selfApproved = st.createdByActorId === actorId || counters.some((c) => c.actorId === actorId);
+        if (selfApproved && (await loadCommerceControlsInTx(tx, businessId)).preventSelfApproval) {
+          throw new ApiException(
+            HttpStatus.FORBIDDEN,
+            ErrorCodes.FORBIDDEN,
+            'Someone other than the person who created or counted this stocktake must approve it',
+          );
         }
 
         const lines = await tx
           .select()
           .from(stocktakeLines)
           .where(and(eq(stocktakeLines.businessId, businessId), eq(stocktakeLines.stocktakeId, stocktakeId)));
+        const changed = lines.filter((l) => l.varianceQty && compareDecimals(l.varianceQty, '0') !== 0);
+        await this.stock.lockVariantsInTx(tx, businessId, changed.map((l) => l.variantId));
 
-        let netAdjustmentPaise = 0;
-
-        for (const line of lines) {
-          if (!line.varianceQty || compareDecimals(line.varianceQty, '0') === 0) {
+        let gainPaise = 0;
+        let lossPaise = 0;
+        for (const line of changed) {
+          const varianceQty = line.varianceQty!;
+          const ref = { businessId, locationId: st.locationId, variantId: line.variantId };
+          if (compareDecimals(varianceQty, '0') > 0) {
+            const cost = multiplyQtyByDecimalPaise(varianceQty, line.unitCostPaise);
+            await this.stock.receiveInTx(tx, {
+              ...ref, movementType: 'STOCKTAKE_ADJUSTMENT', baseQty: varianceQty, totalCostPaise: cost,
+              sourceType: 'STOCKTAKE', sourceId: stocktakeId, actorId, correlationId,
+            });
+            gainPaise += cost;
             continue;
           }
-          if (compareDecimals(line.varianceQty, '0') < 0) {
-            const absQty = line.varianceQty.replace(/^-/, '');
-            const consumed = await this.consumeFifoLayersInTx(tx, {
-              businessId,
-              locationId: st.locationId,
-              variantId: line.variantId,
-              movementType: 'STOCKTAKE_ADJUSTMENT',
-              requestedBaseQty: absQty,
-              sourceType: 'STOCKTAKE',
-              sourceId: stocktakeId,
-              actorId,
-              correlationId,
-              asOfDate: st.stocktakeDate,
-              allowExpiredOverride: true,
-              recordShortageOnDeficit: false,
-            });
-            netAdjustmentPaise -= consumed.totalCostPaise;
-          } else {
-            const gainPaise = multiplyQtyByDecimalPaise(line.varianceQty, line.unitCostPaise);
-            await this.recordReceiptLayerInTx(tx, {
-              businessId,
-              locationId: st.locationId,
-              variantId: line.variantId,
-              movementType: 'STOCKTAKE_ADJUSTMENT',
-              baseQty: line.varianceQty,
-              unitCostPaiseDecimal: line.unitCostPaise,
-              totalCostPaise: gainPaise,
-              sourceType: 'STOCKTAKE',
-              sourceId: stocktakeId,
-              actorId,
-              correlationId,
-            });
-            netAdjustmentPaise += gainPaise;
+          const missingQty = varianceQty.slice(1);
+          const { onHandQty } = await this.stock.getPositionInTx(tx, ref);
+          if (compareDecimals(onHandQty, missingQty) < 0) {
+            throw new ApiException(
+              HttpStatus.CONFLICT,
+              ErrorCodes.CONFLICT,
+              'Stock has moved since the count and the adjustment would make it negative; recount this item',
+              { details: { variantId: line.variantId, onHandQty, missingQty } },
+            );
           }
-        }
-
-        let adjustmentJournalId: string | null = null;
-        if (netAdjustmentPaise !== 0) {
-          const invAccount = await this.accounts.getByCodeInTx(tx, businessId, STARTER_COA_CODES.INVENTORY);
-          const shrinkAccount = await this.accounts.getByCodeInTx(
-            tx,
-            businessId,
-            STARTER_COA_CODES.INVENTORY_SHRINKAGE,
-          );
-          const absAmount = Math.abs(netAdjustmentPaise);
-          const jrn = await this.journals.postJournalInTx(tx, {
-            businessId,
-            actorId,
-            correlationId,
-            entryDate: st.stocktakeDate,
-            description: `Stocktake adjustment ${st.stocktakeNumber}`,
-            sourceType: 'STOCKTAKE',
-            sourceId: stocktakeId,
-            lines:
-              netAdjustmentPaise < 0
-                ? [
-                    { accountId: shrinkAccount.id, debitPaise: absAmount, creditPaise: 0 },
-                    { accountId: invAccount.id, debitPaise: 0, creditPaise: absAmount },
-                  ]
-                : [
-                    { accountId: invAccount.id, debitPaise: absAmount, creditPaise: 0 },
-                    { accountId: shrinkAccount.id, debitPaise: 0, creditPaise: absAmount },
-                  ],
+          const issued = await this.stock.issueInTx(tx, {
+            ...ref, movementType: 'STOCKTAKE_ADJUSTMENT', baseQty: missingQty, sourceType: 'STOCKTAKE',
+            sourceId: stocktakeId, actorId, correlationId, asOfDate: st.stocktakeDate,
+            allowExpired: true, onDeficit: 'REJECT',
           });
-          adjustmentJournalId = jrn.id;
+          lossPaise += issued.totalCostPaise;
+          await recordStockLossInTx(tx, {
+            businessId, actorId, lossDate: st.stocktakeDate, variantId: line.variantId, quantity: missingQty,
+            costPaise: issued.totalCostPaise,
+            reason: dto.lossReasons?.find((r) => r.variantId === line.variantId)?.reason ?? 'UNEXPLAINED_SHORTAGE',
+            sourceType: 'STOCKTAKE', sourceId: stocktakeId, movementIds: [issued.movementId!],
+          });
         }
 
+        const adjustmentJournalId = await this.postAdjustmentInTx(tx, {
+          businessId, actorId, correlationId, date: st.stocktakeDate, sourceType: 'STOCKTAKE',
+          sourceId: stocktakeId, description: `Stocktake adjustment ${st.stocktakeNumber}`, gainPaise, lossPaise,
+        });
+        const netAdjustmentPaise = gainPaise - lossPaise;
         await tx
           .update(stocktakes)
-          .set({
-            status: 'APPROVED',
-            adjustmentJournalId,
-            approvedByActorId: actorId,
-            approvedAt: new Date(),
-          })
+          .set({ status: 'APPROVED', adjustmentJournalId, approvedByActorId: actorId, approvedAt: new Date() })
           .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)));
-
         await this.audit.record(tx, {
-          businessId,
-          actorType: 'USER',
-          actorId,
-          action: 'STOCKTAKE_APPROVED',
-          entityType: 'stocktake',
-          entityId: stocktakeId,
-          correlationId,
-          metadata: { netAdjustmentPaise, adjustmentJournalId },
+          businessId, actorType: 'USER', actorId, action: 'STOCKTAKE_APPROVED',
+          entityType: 'stocktake', entityId: stocktakeId, correlationId,
+          metadata: { gainPaise, lossPaise, netAdjustmentPaise, adjustmentJournalId, selfApproved, notes: dto.notes ?? null },
         });
-
         return {
-          id: stocktakeId,
-          status: 'APPROVED',
-          netAdjustmentPaise,
-          adjustmentJournalId,
+          id: stocktakeId, status: 'APPROVED', gainPaise, lossPaise, netAdjustmentPaise, adjustmentJournalId,
+          // Items nobody counted keep their book quantity.
+          uncountedItems: lines.filter((l) => l.countedQty === null).length,
         };
       },
     });
-
     return result.response;
   }
 
-  async repack(businessId: string, actorId: string, correlationId: string, rawBody: unknown) {
+  // --- Repacking ---
+
+  async repack(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ) {
     const dto = parseWithZod(RepackJobSchema, rawBody);
-    const jobId = crypto.randomUUID();
+    if (dto.sourceVariantId === dto.targetVariantId) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Repacking needs two different items');
+    }
+    if (dto.lossTreatment === 'EXPENSE' && !dto.expectedTargetQty) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'expectedTargetQty is needed to expense a loss');
+    }
+    const res = await this.idempotency.execute({
+      businessId, actorId, idempotencyKey: idempotencyKey ?? crypto.randomUUID(), payload: dto,
+      responseStatus: HttpStatus.CREATED,
+      handler: async (tx) => {
+        const jobId = crypto.randomUUID();
+        const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
+        await this.getVariantWithProductInTx(tx, businessId, dto.sourceVariantId);
+        await this.getVariantWithProductInTx(tx, businessId, dto.targetVariantId);
+        await this.stock.lockVariantsInTx(tx, businessId, [dto.sourceVariantId, dto.targetVariantId]);
 
-    return this.db.withTenant(businessId, async (tx) => {
-      const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
-      const consumed = await this.consumeFifoLayersInTx(tx, {
-        businessId,
-        locationId: location.id,
-        variantId: dto.sourceVariantId,
-        movementType: 'REPACK_OUT',
-        requestedBaseQty: dto.sourceQty,
-        sourceType: 'REPACK',
-        sourceId: jobId,
-        actorId,
-        correlationId,
-        asOfDate: dto.jobDate,
-      });
+        const issued = await this.stock.issueInTx(tx, {
+          businessId, locationId: location.id, variantId: dto.sourceVariantId, movementType: 'REPACK_OUT',
+          baseQty: dto.sourceQty, sourceType: 'REPACK', sourceId: jobId, actorId, correlationId,
+          asOfDate: dto.jobDate, onDeficit: 'REJECT',
+        });
 
-      const targetUnitCostDecimal = formatScaled(
-        roundDivHalfUp(
-          BigInt(consumed.totalCostPaise) * 1_000_000n * 1_000_000n,
-          parseDecimalToScaled(dto.targetQty, 6),
-        ),
-        6,
-      );
+        const varianceQty = dto.expectedTargetQty ? subDecimals(dto.targetQty, dto.expectedTargetQty) : null;
+        const shortfall = varianceQty && compareDecimals(varianceQty, '0') < 0 ? varianceQty.slice(1) : null;
+        const lossPaise =
+          dto.lossTreatment === 'EXPENSE' && shortfall
+            ? bigintToPaise(takeShare(BigInt(issued.totalCostPaise), shortfall, dto.expectedTargetQty!))
+            : 0;
+        const transferredCostPaise = issued.totalCostPaise - lossPaise;
+        if (lossPaise > 0) {
+          await recordStockLossInTx(tx, {
+            businessId, actorId, lossDate: dto.jobDate, variantId: dto.sourceVariantId,
+            // In source units: the share of the input that produced nothing.
+            quantity: formatScaled(
+              roundDivHalfUp(
+                parseDecimalToScaled(dto.sourceQty, 6) * parseDecimalToScaled(shortfall!, 6),
+                parseDecimalToScaled(dto.expectedTargetQty!, 6),
+              ),
+              6,
+            ),
+            costPaise: lossPaise, reason: dto.lossReason ?? 'THEFT_DAMAGE',
+            sourceType: 'REPACK', sourceId: jobId, movementIds: [issued.movementId!],
+          });
+        }
 
-      await this.recordReceiptLayerInTx(tx, {
-        businessId,
-        locationId: location.id,
-        variantId: dto.targetVariantId,
-        movementType: 'REPACK_IN',
-        baseQty: dto.targetQty,
-        unitCostPaiseDecimal: targetUnitCostDecimal,
-        totalCostPaise: consumed.totalCostPaise,
-        sourceType: 'REPACK',
-        sourceId: jobId,
-        actorId,
-        correlationId,
-      });
+        // New packs are only as fresh as the oldest stock that went into them.
+        const expiryDate =
+          issued.batches.map((b) => b.expiryDate).filter((d): d is string => d !== null).sort()[0] ?? null;
+        await this.stock.receiveInTx(tx, {
+          businessId, locationId: location.id, variantId: dto.targetVariantId, movementType: 'REPACK_IN',
+          baseQty: dto.targetQty, totalCostPaise: transferredCostPaise, sourceType: 'REPACK', sourceId: jobId,
+          batchCode: issued.batches.length === 1 ? issued.batches[0]!.batchCode : null, expiryDate,
+          actorId, correlationId,
+        });
 
-      return {
-        jobId,
-        sourceVariantId: dto.sourceVariantId,
-        targetVariantId: dto.targetVariantId,
-        transferredCostPaise: consumed.totalCostPaise,
-      };
+        const journalEntryId = await this.postAdjustmentInTx(tx, {
+          businessId, actorId, correlationId, date: dto.jobDate, sourceType: 'REPACK', sourceId: jobId,
+          description: 'Repacking loss', gainPaise: 0, lossPaise,
+        });
+        await tx.insert(repackingJobs).values({
+          id: jobId, businessId, jobDate: dto.jobDate,
+          sourceVariantId: dto.sourceVariantId, sourceQty: dto.sourceQty,
+          targetVariantId: dto.targetVariantId, targetQty: dto.targetQty,
+          expectedTargetQty: dto.expectedTargetQty ?? null, varianceQty,
+          sourceCostPaise: paiseToBigint(issued.totalCostPaise), lossPaise: paiseToBigint(lossPaise),
+          journalEntryId, notes: dto.notes ?? null, createdByActorId: actorId,
+        });
+
+        const settlements = await this.stock.settleShortagesInTx(tx, {
+          businessId, locationId: location.id, variantId: dto.targetVariantId,
+          asOfDate: dto.jobDate, resolution: 'RECEIPT',
+        });
+        await this.stock.postSettlementsInTx(tx, {
+          businessId, actorId, correlationId, date: dto.jobDate, sourceType: 'REPACK', sourceId: jobId,
+          description: 'Cost of items sold before they were repacked', settlements,
+        });
+        await this.audit.record(tx, {
+          businessId, actorType: 'USER', actorId, action: 'STOCK_REPACKED',
+          entityType: 'repacking_job', entityId: jobId, correlationId,
+          metadata: { sourceQty: dto.sourceQty, targetQty: dto.targetQty, varianceQty, lossPaise },
+        });
+        return {
+          jobId, sourceVariantId: dto.sourceVariantId, targetVariantId: dto.targetVariantId,
+          transferredCostPaise, varianceQty, lossPaise,
+        };
+      },
     });
+    return res.response;
+  }
+
+  // --- internals ---
+
+  private async lockStocktakeInTx(tx: DbTransaction, businessId: string, stocktakeId: string) {
+    const [st] = await tx
+      .select()
+      .from(stocktakes)
+      .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, stocktakeId)))
+      .for('update');
+    if (!st) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake not found');
+    return st;
+  }
+
+  /** Average cost of stock on hand, else the latest receipt's cost, else the purchase price. */
+  private async lastKnownUnitCostInTx(
+    tx: DbTransaction,
+    ref: { businessId: string; locationId: string; variantId: string },
+  ): Promise<string> {
+    const position = await this.stock.getPositionInTx(tx, ref);
+    if (compareDecimals(position.onHandQty, '0') > 0) {
+      return unitCostDecimal(position.valuePaise, position.onHandQty);
+    }
+    const res = await tx.execute(sql`
+      SELECT COALESCE(
+        (SELECT l.unit_cost_paise FROM inventory_cost_layers l
+          WHERE l.business_id = ${ref.businessId} AND l.variant_id = ${ref.variantId} AND l.unit_cost_paise > 0
+          ORDER BY l.received_at DESC, l.id DESC LIMIT 1),
+        (SELECT v.purchase_price_paise FROM product_variants v
+          WHERE v.business_id = ${ref.businessId} AND v.id = ${ref.variantId}),
+        0
+      )::numeric(20,6) AS unit_cost
+    `);
+    return (res.rows[0] as { unit_cost: string }).unit_cost;
+  }
+
+  /** Gains and losses stay separate in the ledger so one cannot hide the other. */
+  private async postAdjustmentInTx(
+    tx: DbTransaction,
+    input: {
+      businessId: string; actorId: string; correlationId: string; date: string;
+      sourceType: string; sourceId: string; description: string; gainPaise: number; lossPaise: number;
+    },
+  ): Promise<string | null> {
+    const { gainPaise, lossPaise } = input;
+    if (gainPaise === 0 && lossPaise === 0) return null;
+    const inventory = await this.accounts.getByCodeInTx(tx, input.businessId, STARTER_COA_CODES.INVENTORY);
+    const shrinkage = await this.accounts.getByCodeInTx(tx, input.businessId, STARTER_COA_CODES.INVENTORY_SHRINKAGE);
+    const lines: JournalLineInput[] = [];
+    if (lossPaise > 0) {
+      lines.push({ accountId: shrinkage.id, debitPaise: lossPaise, creditPaise: 0, memo: 'Stock loss' });
+      lines.push({ accountId: inventory.id, debitPaise: 0, creditPaise: lossPaise, memo: 'Stock loss' });
+    }
+    if (gainPaise > 0) {
+      lines.push({ accountId: inventory.id, debitPaise: gainPaise, creditPaise: 0, memo: 'Stock found' });
+      lines.push({ accountId: shrinkage.id, debitPaise: 0, creditPaise: gainPaise, memo: 'Stock found' });
+    }
+    const journal = await this.journals.postJournalInTx(tx, {
+      businessId: input.businessId, actorId: input.actorId, correlationId: input.correlationId,
+      entryDate: input.date, description: input.description, sourceType: input.sourceType,
+      sourceId: input.sourceId, lines,
+    });
+    return journal.id;
   }
 
   async getVariantWithProductInTx(tx: DbTransaction, businessId: string, variantId: string) {

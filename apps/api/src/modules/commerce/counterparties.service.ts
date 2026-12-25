@@ -8,11 +8,12 @@ import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
   businessCustomers,
   businessSuppliers,
   customerAccounts,
+  priceLists,
   supplierAccounts,
 } from '../../database/schema';
 import { isPgUniqueViolation, parseWithZod } from '../accounting/accounting.types';
@@ -27,6 +28,7 @@ function serializeCustomer(row: typeof businessCustomers.$inferSelect) {
     email: row.email,
     gstin: row.gstin,
     creditLimitPaise: bigintToPaise(row.creditLimitPaise),
+    priceListId: row.priceListId,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
   };
@@ -42,9 +44,18 @@ function serializeSupplier(row: typeof businessSuppliers.$inferSelect) {
     email: row.email,
     gstin: row.gstin,
     creditTermsDays: row.creditTermsDays,
+    poAcceptanceMethod: row.poAcceptanceMethod,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+export async function requirePriceListInTx(tx: DbTransaction, businessId: string, priceListId: string) {
+  const [list] = await tx
+    .select({ id: priceLists.id })
+    .from(priceLists)
+    .where(and(eq(priceLists.businessId, businessId), eq(priceLists.id, priceListId)));
+  if (!list) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Price list not found');
 }
 
 @Injectable()
@@ -86,6 +97,7 @@ export class CounterpartiesService {
 
     try {
       return await this.db.withTenant(businessId, async (tx) => {
+        if (dto.priceListId) await requirePriceListInTx(tx, businessId, dto.priceListId);
         const [row] = await tx
           .insert(businessCustomers)
           .values({
@@ -96,6 +108,7 @@ export class CounterpartiesService {
             email: dto.email ?? null,
             gstin: dto.gstin ?? null,
             creditLimitPaise: paiseToBigint(dto.creditLimitPaise ?? 0),
+            priceListId: dto.priceListId ?? null,
           })
           .returning();
 
@@ -195,6 +208,7 @@ export class CounterpartiesService {
           email: dto.email ?? null,
           gstin: dto.gstin ?? null,
           creditTermsDays: dto.creditTermsDays,
+          poAcceptanceMethod: dto.poAcceptanceMethod,
         })
         .returning();
 

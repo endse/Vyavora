@@ -135,6 +135,30 @@ export class CommerceController {
     return this.catalog.findVariantByBarcode(this.ctx(req).businessId, barcode);
   }
 
+  @Get('price-lists')
+  @RequirePermissions('commerce.catalog.read')
+  listPriceLists(@Req() req: IdentityRequest) {
+    return this.catalog.listPriceLists(this.ctx(req).businessId);
+  }
+
+  @Post('price-lists')
+  @RequirePermissions('commerce.catalog.write')
+  @HttpCode(HttpStatus.CREATED)
+  createPriceList(@Req() req: IdentityRequest, @Body() body: unknown) {
+    return this.catalog.createPriceList(this.ctx(req).businessId, body);
+  }
+
+  @Put('price-lists/:priceListId/items')
+  @RequirePermissions('commerce.catalog.write')
+  setPriceListItems(
+    @Req() req: IdentityRequest,
+    @Param('priceListId') priceListId: string,
+    @Body() body: unknown,
+  ) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.catalog.setPriceListItems(businessId, userId, correlationId, priceListId, body);
+  }
+
   // --- Inventory, Valuation, Shortages, Stocktakes & Repack ---
   @Get('inventory/valuation')
   @RequirePermissions('commerce.inventory.read')
@@ -148,20 +172,58 @@ export class CommerceController {
     return this.inventory.listShortages(this.ctx(req).businessId);
   }
 
+  @Get('inventory/batches')
+  @RequirePermissions('commerce.inventory.read')
+  listBatches(@Req() req: IdentityRequest, @Query('variantId') variantId?: string) {
+    return this.inventory.listBatches(this.ctx(req).businessId, variantId);
+  }
+
   @Post('inventory/repack')
   @RequirePermissions('commerce.inventory.adjust')
   @HttpCode(HttpStatus.CREATED)
   repack(@Req() req: IdentityRequest, @Body() body: unknown) {
-    const { businessId, userId, correlationId } = this.ctx(req);
-    return this.inventory.repack(businessId, userId, correlationId, body);
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.inventory.repack(businessId, userId, correlationId, body, idempotencyKey);
   }
 
   @Post('stocktakes')
   @RequirePermissions('commerce.inventory.adjust')
   @HttpCode(HttpStatus.CREATED)
   createStocktake(@Req() req: IdentityRequest, @Body() body: unknown) {
-    const { businessId, userId } = this.ctx(req);
-    return this.inventory.createStocktake(businessId, userId, body);
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.inventory.createStocktake(businessId, userId, correlationId, body, idempotencyKey);
+  }
+
+  @Get('stocktakes/:stocktakeId')
+  @RequirePermissions('commerce.inventory.read')
+  getStocktake(@Req() req: IdentityRequest, @Param('stocktakeId') stocktakeId: string) {
+    const { businessId, permissions } = this.ctx(req);
+    return this.inventory.getStocktake(businessId, stocktakeId, permissions);
+  }
+
+  @Post('stocktakes/:stocktakeId/recount')
+  @RequirePermissions('commerce.stocktake.approve')
+  @HttpCode(HttpStatus.OK)
+  requestRecount(
+    @Req() req: IdentityRequest,
+    @Param('stocktakeId') stocktakeId: string,
+    @Body() body: unknown,
+  ) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.inventory.requestRecount(businessId, stocktakeId, userId, correlationId, body);
+  }
+
+  @Post('stocktakes/:stocktakeId/cancel')
+  @RequirePermissions('commerce.stocktake.approve')
+  @HttpCode(HttpStatus.OK)
+  cancelStocktake(
+    @Req() req: IdentityRequest,
+    @Param('stocktakeId') stocktakeId: string,
+    @Body() body?: { notes?: unknown },
+  ) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    const notes = typeof body?.notes === 'string' ? body.notes.slice(0, 500) : undefined;
+    return this.inventory.cancelStocktake(businessId, stocktakeId, userId, correlationId, notes);
   }
 
   @Post('stocktakes/:stocktakeId/count')
@@ -172,7 +234,8 @@ export class CommerceController {
     @Param('stocktakeId') stocktakeId: string,
     @Body() body: unknown,
   ) {
-    return this.inventory.submitStocktakeCount(this.ctx(req).businessId, stocktakeId, body);
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.inventory.submitStocktakeCount(businessId, stocktakeId, userId, correlationId, body);
   }
 
   @Post('stocktakes/:stocktakeId/approve')
@@ -195,6 +258,14 @@ export class CommerceController {
   }
 
   // --- Sales & POS ---
+  @Post('sales/quote')
+  @RequirePermissions('commerce.sales.write')
+  @HttpCode(HttpStatus.OK)
+  quoteSale(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, permissions } = this.ctx(req);
+    return this.sales.quoteSale(businessId, permissions, body);
+  }
+
   @Post('sales')
   @RequirePermissions('commerce.sales.write')
   @HttpCode(HttpStatus.CREATED)
@@ -234,6 +305,36 @@ export class CommerceController {
   @RequirePermissions('commerce.procurement.read')
   listPos(@Req() req: IdentityRequest) {
     return this.procurement.listPurchaseOrders(this.ctx(req).businessId);
+  }
+
+  @Get('purchase-orders/:poId')
+  @RequirePermissions('commerce.procurement.read')
+  getPo(@Req() req: IdentityRequest, @Param('poId') poId: string) {
+    return this.procurement.getPurchaseOrder(this.ctx(req).businessId, poId);
+  }
+
+  @Post('purchase-orders/:poId/accept')
+  @RequirePermissions('commerce.procurement.write')
+  @HttpCode(HttpStatus.OK)
+  acceptPo(@Req() req: IdentityRequest, @Param('poId') poId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.procurement.acceptPurchaseOrder(businessId, userId, correlationId, poId, body);
+  }
+
+  @Post('purchase-orders/:poId/cancel')
+  @RequirePermissions('commerce.procurement.write')
+  @HttpCode(HttpStatus.OK)
+  cancelPo(@Req() req: IdentityRequest, @Param('poId') poId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.procurement.endPurchaseOrder(businessId, userId, correlationId, poId, 'CANCEL', body);
+  }
+
+  @Post('purchase-orders/:poId/close')
+  @RequirePermissions('commerce.procurement.write')
+  @HttpCode(HttpStatus.OK)
+  closePo(@Req() req: IdentityRequest, @Param('poId') poId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.procurement.endPurchaseOrder(businessId, userId, correlationId, poId, 'CLOSE', body);
   }
 
   @Post('goods-receipts')

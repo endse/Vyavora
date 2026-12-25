@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { CreateExpenseCategorySchema, CreateExpenseSchema } from '@vyavora/contracts';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
+import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
@@ -20,6 +21,7 @@ import { splitGstPaise } from './pricing-tax';
 export class ExpensesService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(AuditService) private readonly audit: AuditService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(JournalService) private readonly journals: JournalService,
     @Inject(SequenceService) private readonly sequences: SequenceService,
@@ -72,6 +74,13 @@ export class ExpensesService {
     idempotencyKey?: string,
   ) {
     const dto = parseWithZod(CreateExpenseSchema, rawBody);
+    if (dto.paymentStatus === 'UNPAID' && !dto.supplierId) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        'An unpaid expense needs the supplier it is owed to',
+      );
+    }
     const key = idempotencyKey ?? crypto.randomUUID();
 
     const res = await this.idempotency.execute({
@@ -94,6 +103,31 @@ export class ExpensesService {
         const cat = catRows[0];
         if (!cat) {
           throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Expense category not found');
+        }
+
+        if (!dto.confirmDuplicate) {
+          const [match] = await tx
+            .select({ expenseNumber: expenses.expenseNumber })
+            .from(expenses)
+            .where(
+              and(
+                eq(expenses.businessId, businessId),
+                eq(expenses.categoryId, dto.categoryId),
+                eq(expenses.expenseDate, dto.expenseDate),
+                sql`lower(${expenses.description}) = lower(${dto.description})`,
+                eq(expenses.totalPaise, paiseToBigint(dto.subtotalPaise + dto.taxPaise)),
+                dto.supplierId ? eq(expenses.supplierId, dto.supplierId) : isNull(expenses.supplierId),
+              ),
+            )
+            .limit(1);
+          if (match) {
+            throw new ApiException(
+              HttpStatus.CONFLICT,
+              ErrorCodes.CONFLICT,
+              `This looks like expense ${match.expenseNumber}; send confirmDuplicate to post it anyway`,
+              { details: { expenseNumber: match.expenseNumber } },
+            );
+          }
         }
 
         const seq = await this.sequences.nextNumber(tx, businessId, 'EXP', dto.expenseDate);
@@ -193,6 +227,21 @@ export class ExpensesService {
             createdByActorId: actorId,
           })
           .returning();
+
+        await this.audit.record(tx, {
+          businessId,
+          actorType: 'USER',
+          actorId,
+          action: 'EXPENSE_POSTED',
+          entityType: 'expense',
+          entityId: expId,
+          correlationId,
+          metadata: {
+            expenseNumber: seq.formatted,
+            totalPaise,
+            confirmedDuplicate: dto.confirmDuplicate,
+          },
+        });
 
         await this.outbox.enqueue(tx, {
           eventId: crypto.randomUUID(),

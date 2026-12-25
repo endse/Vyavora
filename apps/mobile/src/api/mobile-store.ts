@@ -158,20 +158,18 @@ export async function fetchMobileSnapshot(
 
 export async function createQuickSale(baseUrl: string, session: MobileSession, qty: number, unitPricePaise: number) {
   if (!session.defaultVariantId) throw new Error('No product variant ready');
-  const subtotal = Math.round(qty * unitPricePaise);
-  const tax = Math.round(subtotal * 0.18);
-  const total = subtotal + tax;
+  const sale = {
+    saleDate: todayIso(),
+    lines: [{ variantId: session.defaultVariantId, quantity: qty.toFixed(6), unitPricePaise, discountPaise: 0 }],
+  };
+  // The server knows the item's tax rate, so it works out what the customer pays.
+  const quote = await apiReq<{ totalPaise: number }>(baseUrl, 'POST', '/api/v1/commerce/sales/quote', session, sale);
   return apiReq<{ invoiceNumber: string; totalPaise: number }>(
     baseUrl,
     'POST',
     '/api/v1/commerce/sales',
     session,
-    {
-      saleDate: todayIso(),
-      taxMode: 'INTRASTATE',
-      lines: [{ variantId: session.defaultVariantId, quantity: `${qty}.000000`, unitPricePaise, discountPaise: 0 }],
-      tenders: [{ tenderType: 'CASH', amountPaise: total }],
-    },
+    { ...sale, tenders: [{ tenderType: 'CASH', amountPaise: quote.totalPaise }] },
     `mob-sale-${nonce()}`,
   );
 }
@@ -237,13 +235,14 @@ export async function loginLiveMobileStore(
   email: string,
   password: string,
   fetchImpl: typeof fetch = fetch,
+  totpCode?: string,
 ): Promise<MobileSession> {
   const login = await apiReq<{ accessToken: string; user: { email: string } }>(
     baseUrl,
     'POST',
     '/api/v1/auth/login',
     undefined,
-    { email, password },
+    { email, password, ...(totpCode ? { totpCode } : {}) },
     undefined,
     fetchImpl,
   );

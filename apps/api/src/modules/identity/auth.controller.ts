@@ -123,6 +123,21 @@ export class AuthController {
     return this.totpService.verifyAndActivateTotp(auth.userId, auth.email, dto.code);
   }
 
+  @Get('mfa')
+  @UseGuards(JwtAuthGuard)
+  async mfaStatus(@CurrentAuth() auth: AuthContext) {
+    return { totp: await this.totpService.getTotpStatus(auth.userId) };
+  }
+
+  @Post('mfa/totp/disable')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async disableTotp(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    const dto = parseBody(TotpVerifySchema, body);
+    await this.authService.disableTotp(auth.userId, auth.email, dto.code);
+    return { disabled: true };
+  }
+
   @Post('step-up')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -20,6 +21,7 @@ import {
   InviteMemberSchema,
   UpdateBusinessSchema,
   UpdatePolicySchema,
+  UpdateRoleSchema,
 } from '@vyavora/contracts';
 import { z } from 'zod';
 import { ApiException } from '../../common/api.exception';
@@ -58,6 +60,16 @@ function parseBody<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T>
     );
   }
   return parsed.data;
+}
+
+function assertUuid(value: string, name: string): void {
+  if (!UUID_REGEX.test(value)) {
+    throw new ApiException(
+      HttpStatus.BAD_REQUEST,
+      ErrorCodes.VALIDATION_ERROR,
+      `Invalid ${name} UUID`,
+    );
+  }
 }
 
 @Controller('businesses')
@@ -133,6 +145,7 @@ export class BusinessController {
     return this.businessService.inviteMember(
       auth.businessId!,
       auth.userId,
+      auth.permissions ?? [],
       dto,
       req.correlationId ?? crypto.randomUUID(),
     );
@@ -147,18 +160,13 @@ export class BusinessController {
     @Body() body: unknown,
     @Req() req: AuthenticatedRequest,
   ) {
-    if (!UUID_REGEX.test(membershipId)) {
-      throw new ApiException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCodes.VALIDATION_ERROR,
-        'Invalid membershipId UUID',
-      );
-    }
+    assertUuid(membershipId, 'membershipId');
     const dto = parseBody(UpdateMemberSchema, body);
     return this.businessService.updateMember(
       auth.businessId!,
       membershipId,
       auth.userId,
+      auth.permissions ?? [],
       dto,
       req.correlationId ?? crypto.randomUUID(),
     );
@@ -185,10 +193,75 @@ export class BusinessController {
     const role = await this.businessService.createRole(
       auth.businessId!,
       auth.userId,
+      auth.permissions ?? [],
       dto,
       req.correlationId ?? crypto.randomUUID(),
     );
     return { role };
+  }
+
+  @Patch(':businessId/roles/:roleId')
+  @UseGuards(BusinessScopeGuard, PermissionsGuard)
+  @RequirePermissions('roles.manage')
+  async updateRole(
+    @CurrentAuth() auth: AuthContext,
+    @Param('roleId') roleId: string,
+    @Body() body: unknown,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    assertUuid(roleId, 'roleId');
+    const dto = parseBody(UpdateRoleSchema, body);
+    const role = await this.businessService.updateRole(
+      auth.businessId!,
+      roleId,
+      auth.userId,
+      auth.permissions ?? [],
+      dto,
+      req.correlationId ?? crypto.randomUUID(),
+    );
+    return { role };
+  }
+
+  @Delete(':businessId/roles/:roleId')
+  @UseGuards(BusinessScopeGuard, PermissionsGuard)
+  @RequirePermissions('roles.manage')
+  @HttpCode(HttpStatus.OK)
+  async deleteRole(
+    @CurrentAuth() auth: AuthContext,
+    @Param('roleId') roleId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    assertUuid(roleId, 'roleId');
+    await this.businessService.deleteRole(
+      auth.businessId!,
+      roleId,
+      auth.userId,
+      auth.permissions ?? [],
+      req.correlationId ?? crypto.randomUUID(),
+    );
+    return { deleted: true, roleId };
+  }
+
+  @Get(':businessId/audit-events')
+  @UseGuards(BusinessScopeGuard, PermissionsGuard)
+  @RequirePermissions('business.manage')
+  async listAuditEvents(
+    @CurrentAuth() auth: AuthContext,
+    @Query('entityType') entityType?: string,
+    @Query('entityId') entityId?: string,
+    @Query('action') action?: string,
+    @Query('actorId') actorId?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.businessService.listAuditEvents(auth.businessId!, {
+      entityType,
+      entityId,
+      action,
+      actorId,
+      cursor,
+      limit,
+    });
   }
 
   @Get(':businessId/policies')

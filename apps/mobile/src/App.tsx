@@ -1408,8 +1408,8 @@ export function App({
           showToast(`Voice language: ${lang}`);
         }}
         onSelectMode={handleSelectMode}
-        onLogin={async (email, password) => {
-          const next = await loginLiveMobileStore(apiBaseUrl, email, password);
+        onLogin={async (email, password, totpCode) => {
+          const next = await loginLiveMobileStore(apiBaseUrl, email, password, undefined, totpCode);
           setSession(next);
           await refreshSnapshot(next);
           showToast(`Signed in: ${next.businessName}`);

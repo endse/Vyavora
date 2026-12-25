@@ -18,11 +18,18 @@ This register distinguishes genuinely unresolved product choices from implementa
 |---|---|---|---|
 | O-010 | Final chart of accounts and posting map | All P&L/balance sheet values depend on it | Review with practicing Indian CA |
 | O-011 | GRNI and purchase invoice/receipt recognition | Avoid double-count stock/AP | Choose receipt accrual and invoice matching model |
-| O-012 | Negative stock/backdating rules | Offline conflicts and late posting impact FIFO | Preserve sale, queue shortage; define costing/period adjustment rule |
+| O-012 | Negative stock/backdating rules | Offline conflicts and late posting impact FIFO | Implemented as a working default, pending confirmation: the sale is kept, a shortage is queued, and its cost is posted when goods arrive (or at an estimate on approval) |
 | O-013 | Amount storage canonical form (paise BIGINT vs NUMERIC) | API/schema consistency | Prefer integer paise if every INR amount limited to 2 decimals; rates/taxes NUMERIC |
 | O-014 | GST profiles, HSN/SAC, rate rules, exemptions and e-invoice eligibility | Legal tax correctness | Effective-dated configuration and CA sign-off |
 | O-015 | Statutory retention defaults and period-close obligations | Compliance and deletion workflow | Legal review, record type matrix and legal holds |
 | O-016 | Invoice sequence/document numbering per business/legal entity | Tax/document compliance | Define policy with CA; never reset or collide after failed issuance |
+
+Phase 2 working defaults, not yet confirmed by the owner or CA:
+
+- **D1 (written-off stock):** record the reason and an estimated input GST credit to reverse; warn at period close; post no tax entry.
+- **D2 (oversold cost):** post it when the goods arrive (see O-012).
+- **D3 (serial numbers):** deferred to P1.
+- **D4 (offline device queue):** stays in M4.
 
 ## 3. Voice and AI
 

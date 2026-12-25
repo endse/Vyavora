@@ -46,6 +46,7 @@ export const businessCustomers = pgTable(
     email: text('email'),
     gstin: text('gstin'),
     creditLimitPaise: bigint('credit_limit_paise', { mode: 'bigint' }).notNull().default(0n),
+    priceListId: uuid('price_list_id'),
     status: text('status').notNull().default('ACTIVE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -68,6 +69,7 @@ export const businessSuppliers = pgTable(
     email: text('email'),
     gstin: text('gstin'),
     creditTermsDays: integer('credit_terms_days').notNull().default(30),
+    poAcceptanceMethod: text('po_acceptance_method').notNull().default('BOTH'),
     status: text('status').notNull().default('ACTIVE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -188,6 +190,7 @@ export const productVariants = pgTable(
     maxDiscountPercent: numeric('max_discount_percent', { precision: 7, scale: 4 })
       .notNull()
       .default('10.0000'),
+    priceIncludesTax: boolean('price_includes_tax').notNull().default(false),
     reorderLevel: numeric('reorder_level', { precision: 20, scale: 6 }),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -246,6 +249,7 @@ export const inventoryCostLayers = pgTable(
     originalQty: numeric('original_qty', { precision: 20, scale: 6 }).notNull(),
     remainingQty: numeric('remaining_qty', { precision: 20, scale: 6 }).notNull(),
     unitCostPaise: numeric('unit_cost_paise', { precision: 20, scale: 6 }).notNull(),
+    adjustmentPaise: bigint('adjustment_paise', { mode: 'bigint' }).notNull().default(0n),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('uq_inv_cost_layers_biz_id').on(t.businessId, t.id)],
@@ -273,6 +277,9 @@ export const inventoryShortages = pgTable('inventory_shortages', {
   sourceType: text('source_type').notNull(),
   sourceId: uuid('source_id').notNull(),
   shortageQty: numeric('shortage_qty', { precision: 20, scale: 6 }).notNull(),
+  settledQty: numeric('settled_qty', { precision: 20, scale: 6 }).notNull().default('0'),
+  movementId: uuid('movement_id'),
+  resolution: text('resolution'),
   status: text('status').notNull().default('OPEN'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp('resolved_at', { withTimezone: true }),
@@ -293,6 +300,7 @@ export const stocktakes = pgTable(
     notes: text('notes'),
     adjustmentJournalId: uuid('adjustment_journal_id'),
     createdByActorId: uuid('created_by_actor_id').notNull(),
+    countedByActorId: uuid('counted_by_actor_id'),
     approvedByActorId: uuid('approved_by_actor_id'),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -317,6 +325,8 @@ export const stocktakeLines = pgTable(
     varianceQty: numeric('variance_qty', { precision: 20, scale: 6 }),
     unitCostPaise: numeric('unit_cost_paise', { precision: 20, scale: 6 }).notNull().default('0'),
     varianceValuePaise: bigint('variance_value_paise', { mode: 'bigint' }),
+    countRound: integer('count_round').notNull().default(0),
+    needsRecount: boolean('needs_recount').notNull().default(false),
   },
   (t) => [unique('uq_stocktake_lines_biz_pair').on(t.businessId, t.stocktakeId, t.variantId)],
 );
@@ -333,6 +343,11 @@ export const sales = pgTable(
     saleDate: date('sale_date').notNull(),
     dueDate: date('due_date'),
     taxMode: text('tax_mode').notNull(),
+    placeOfSupply: text('place_of_supply'),
+    sellerGstin: text('seller_gstin'),
+    buyerName: text('buyer_name'),
+    buyerGstin: text('buyer_gstin'),
+    buyerAddress: text('buyer_address'),
     subtotalPaise: bigint('subtotal_paise', { mode: 'bigint' }).notNull(),
     discountPaise: bigint('discount_paise', { mode: 'bigint' }).notNull().default(0n),
     cgstPaise: bigint('cgst_paise', { mode: 'bigint' }).notNull().default(0n),
@@ -387,6 +402,19 @@ export const saleLines = pgTable(
     taxPaise: bigint('tax_paise', { mode: 'bigint' }).notNull().default(0n),
     lineTotalPaise: bigint('line_total_paise', { mode: 'bigint' }).notNull(),
     cogsPaise: bigint('cogs_paise', { mode: 'bigint' }).notNull().default(0n),
+    description: text('description'),
+    hsnSac: text('hsn_sac'),
+    listPricePaise: bigint('list_price_paise', { mode: 'bigint' }),
+    priceSource: text('price_source'),
+    priceIncludesTax: boolean('price_includes_tax').notNull().default(false),
+    overrideReason: text('override_reason'),
+    cgstPaise: bigint('cgst_paise', { mode: 'bigint' }).notNull().default(0n),
+    sgstPaise: bigint('sgst_paise', { mode: 'bigint' }).notNull().default(0n),
+    igstPaise: bigint('igst_paise', { mode: 'bigint' }).notNull().default(0n),
+    issueMovementId: uuid('issue_movement_id'),
+    returnedTaxablePaise: bigint('returned_taxable_paise', { mode: 'bigint' }).notNull().default(0n),
+    returnedTaxPaise: bigint('returned_tax_paise', { mode: 'bigint' }).notNull().default(0n),
+    returnedCogsPaise: bigint('returned_cogs_paise', { mode: 'bigint' }).notNull().default(0n),
   },
   (t) => [unique('uq_sale_lines_biz_id').on(t.businessId, t.id)],
 );
@@ -418,6 +446,11 @@ export const salesReturns = pgTable(
     taxPaise: bigint('tax_paise', { mode: 'bigint' }).notNull().default(0n),
     totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
     cogsReversedPaise: bigint('cogs_reversed_paise', { mode: 'bigint' }).notNull().default(0n),
+    gstAdjusted: boolean('gst_adjusted').notNull().default(true),
+    arAppliedPaise: bigint('ar_applied_paise', { mode: 'bigint' }).notNull().default(0n),
+    refundPaise: bigint('refund_paise', { mode: 'bigint' }).notNull().default(0n),
+    refundMode: text('refund_mode'),
+    subledgerDocumentId: uuid('subledger_document_id'),
     journalEntryId: uuid('journal_entry_id').notNull(),
     cogsJournalEntryId: uuid('cogs_journal_entry_id'),
     createdByActorId: uuid('created_by_actor_id').notNull(),
@@ -442,6 +475,7 @@ export const salesReturnLines = pgTable('sales_return_lines', {
   refundSubtotalPaise: bigint('refund_subtotal_paise', { mode: 'bigint' }).notNull(),
   refundTaxPaise: bigint('refund_tax_paise', { mode: 'bigint' }).notNull().default(0n),
   cogsReversedPaise: bigint('cogs_reversed_paise', { mode: 'bigint' }).notNull().default(0n),
+  disposition: text('disposition').notNull().default('RESTOCK'),
 });
 
 export const purchaseOrders = pgTable(
@@ -458,6 +492,10 @@ export const purchaseOrders = pgTable(
     status: text('status').notNull().default('OPEN'),
     expectedTotalPaise: bigint('expected_total_paise', { mode: 'bigint' }).notNull().default(0n),
     notes: text('notes'),
+    acceptedVia: text('accepted_via'),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptanceEvidence: text('acceptance_evidence'),
+    closedReason: text('closed_reason'),
     createdByActorId: uuid('created_by_actor_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -480,6 +518,8 @@ export const purchaseOrderLines = pgTable(
     uomId: uuid('uom_id').notNull(),
     orderedQty: numeric('ordered_qty', { precision: 20, scale: 6 }).notNull(),
     receivedQty: numeric('received_qty', { precision: 20, scale: 6 }).notNull().default('0'),
+    orderedBaseQty: numeric('ordered_base_qty', { precision: 20, scale: 6 }).notNull(),
+    receivedBaseQty: numeric('received_base_qty', { precision: 20, scale: 6 }).notNull().default('0'),
     unitCostPaise: bigint('unit_cost_paise', { mode: 'bigint' }).notNull(),
     lineTotalPaise: bigint('line_total_paise', { mode: 'bigint' }).notNull(),
   },
@@ -498,6 +538,9 @@ export const goodsReceipts = pgTable(
     supplierId: uuid('supplier_id').notNull(),
     receiptDate: date('receipt_date').notNull(),
     totalCostPaise: bigint('total_cost_paise', { mode: 'bigint' }).notNull(),
+    grniClearedPaise: bigint('grni_cleared_paise', { mode: 'bigint' }).notNull().default(0n),
+    billingStatus: text('billing_status').notNull().default('UNBILLED'),
+    billId: uuid('bill_id'),
     notes: text('notes'),
     journalEntryId: uuid('journal_entry_id').notNull(),
     createdByActorId: uuid('created_by_actor_id').notNull(),
@@ -525,6 +568,10 @@ export const goodsReceiptLines = pgTable('goods_receipt_lines', {
   batchCode: text('batch_code'),
   expiryDate: date('expiry_date'),
   costLayerId: uuid('cost_layer_id'),
+  rejectedQty: numeric('rejected_qty', { precision: 20, scale: 6 }).notNull().default('0'),
+  discrepancyReason: text('discrepancy_reason'),
+  discrepancyNote: text('discrepancy_note'),
+  returnedBaseQty: numeric('returned_base_qty', { precision: 20, scale: 6 }).notNull().default('0'),
 });
 
 export const supplierBills = pgTable(
@@ -547,6 +594,11 @@ export const supplierBills = pgTable(
     igstPaise: bigint('igst_paise', { mode: 'bigint' }).notNull().default(0n),
     totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
     reviewStatus: text('review_status').notNull().default('REVIEW'),
+    supplierInvoiceKey: text('supplier_invoice_key').notNull(),
+    fiscalYear: text('fiscal_year').notNull(),
+    grniClearedPaise: bigint('grni_cleared_paise', { mode: 'bigint' }).notNull().default(0n),
+    priceVariancePaise: bigint('price_variance_paise', { mode: 'bigint' }).notNull().default(0n),
+    varianceReason: text('variance_reason'),
     notes: text('notes'),
     journalEntryId: uuid('journal_entry_id').notNull(),
     apDocumentId: uuid('ap_document_id').notNull(),
@@ -556,7 +608,12 @@ export const supplierBills = pgTable(
   (t) => [
     unique('uq_supplier_bills_biz_id').on(t.businessId, t.id),
     unique('uq_supplier_bills_biz_number').on(t.businessId, t.billNumber),
-    unique('uq_supplier_bills_biz_sup_inv').on(t.businessId, t.supplierId, t.supplierInvoiceNumber),
+    unique('uq_supplier_bills_biz_sup_inv').on(
+      t.businessId,
+      t.supplierId,
+      t.fiscalYear,
+      t.supplierInvoiceKey,
+    ),
   ],
 );
 
@@ -574,6 +631,9 @@ export const purchaseReturns = pgTable(
     returnDate: date('return_date').notNull(),
     reason: text('reason').notNull(),
     totalCostPaise: bigint('total_cost_paise', { mode: 'bigint' }).notNull(),
+    supplierCreditPaise: bigint('supplier_credit_paise', { mode: 'bigint' }).notNull(),
+    grniAppliedPaise: bigint('grni_applied_paise', { mode: 'bigint' }).notNull().default(0n),
+    subledgerDocumentId: uuid('subledger_document_id'),
     taxPaise: bigint('tax_paise', { mode: 'bigint' }).notNull().default(0n),
     totalPaise: bigint('total_paise', { mode: 'bigint' }).notNull(),
     journalEntryId: uuid('journal_entry_id').notNull(),
@@ -653,3 +713,133 @@ export const expenses = pgTable(
     unique('uq_expenses_biz_number').on(t.businessId, t.expenseNumber),
   ],
 );
+
+// --- Phase 2 controls (0007) ---
+
+export const inventoryBatches = pgTable('inventory_batches', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  locationId: uuid('location_id').notNull(),
+  variantId: uuid('variant_id').notNull(),
+  batchCode: text('batch_code').notNull().default(''),
+  expiryDate: date('expiry_date'),
+  onHandQty: numeric('on_hand_qty', { precision: 20, scale: 6 }).notNull().default('0'),
+  firstReceivedAt: timestamp('first_received_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const inventoryBatchAllocations = pgTable('inventory_batch_allocations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  batchId: uuid('batch_id').notNull(),
+  movementId: uuid('movement_id').notNull(),
+  quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
+  returnedQty: numeric('returned_qty', { precision: 20, scale: 6 }).notNull().default('0'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const inventoryShortageSettlements = pgTable('inventory_shortage_settlements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  shortageId: uuid('shortage_id').notNull(),
+  quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
+  costPaise: bigint('cost_paise', { mode: 'bigint' }).notNull(),
+  sourceType: text('source_type').notNull(),
+  sourceId: uuid('source_id').notNull(),
+  settledOn: date('settled_on').notNull(),
+  journalEntryId: uuid('journal_entry_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const repackingJobs = pgTable('repacking_jobs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  jobDate: date('job_date').notNull(),
+  sourceVariantId: uuid('source_variant_id').notNull(),
+  sourceQty: numeric('source_qty', { precision: 20, scale: 6 }).notNull(),
+  targetVariantId: uuid('target_variant_id').notNull(),
+  targetQty: numeric('target_qty', { precision: 20, scale: 6 }).notNull(),
+  expectedTargetQty: numeric('expected_target_qty', { precision: 20, scale: 6 }),
+  varianceQty: numeric('variance_qty', { precision: 20, scale: 6 }),
+  sourceCostPaise: bigint('source_cost_paise', { mode: 'bigint' }).notNull(),
+  lossPaise: bigint('loss_paise', { mode: 'bigint' }).notNull().default(0n),
+  journalEntryId: uuid('journal_entry_id'),
+  notes: text('notes'),
+  createdByActorId: uuid('created_by_actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stocktakeCounts = pgTable('stocktake_counts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  stocktakeId: uuid('stocktake_id').notNull(),
+  variantId: uuid('variant_id').notNull(),
+  round: integer('round').notNull(),
+  countedQty: numeric('counted_qty', { precision: 20, scale: 6 }).notNull(),
+  systemQty: numeric('system_qty', { precision: 20, scale: 6 }).notNull(),
+  countedByActorId: uuid('counted_by_actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const priceLists = pgTable('price_lists', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const priceListItems = pgTable('price_list_items', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  priceListId: uuid('price_list_id').notNull(),
+  variantId: uuid('variant_id').notNull(),
+  uomId: uuid('uom_id').notNull(),
+  minQty: numeric('min_qty', { precision: 20, scale: 6 }).notNull().default('0'),
+  pricePaise: bigint('price_paise', { mode: 'bigint' }).notNull(),
+  validFrom: date('valid_from').notNull(),
+  validTo: date('valid_to'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const productTaxRates = pgTable('product_tax_rates', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  productId: uuid('product_id').notNull(),
+  ratePercent: numeric('rate_percent', { precision: 7, scale: 4 }).notNull(),
+  effectiveFrom: date('effective_from').notNull(),
+  createdByActorId: uuid('created_by_actor_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stockLosses = pgTable('stock_losses', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id')
+    .notNull()
+    .references(() => businesses.id, { onDelete: 'restrict' }),
+  lossDate: date('loss_date').notNull(),
+  variantId: uuid('variant_id').notNull(),
+  quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
+  costPaise: bigint('cost_paise', { mode: 'bigint' }).notNull(),
+  reason: text('reason').notNull(),
+  estimatedItcPaise: bigint('estimated_itc_paise', { mode: 'bigint' }).notNull(),
+  sourceType: text('source_type').notNull(),
+  sourceId: uuid('source_id').notNull(),
+  actorId: uuid('actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

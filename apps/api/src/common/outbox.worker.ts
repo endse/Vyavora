@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import { sql } from 'drizzle-orm';
 import Redis from 'ioredis';
@@ -23,8 +23,12 @@ interface ClaimedOutboxRow extends Record<string, unknown> {
 
 @Injectable()
 export class OutboxWorker implements OnModuleDestroy {
+  private readonly logger = new Logger(OutboxWorker.name);
   private readonly redis: Redis;
   private readonly queue: Queue;
+  private timer?: NodeJS.Timeout;
+  private inFlight: Promise<unknown> = Promise.resolve();
+  private stopped = false;
 
   constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {
     this.redis = new Redis({
@@ -47,7 +51,26 @@ export class OutboxWorker implements OnModuleDestroy {
     });
   }
 
+  /** Relays pending events until shutdown. Each run is scheduled only after the previous ends. */
+  start(intervalMs = 2_000): void {
+    if (this.timer || this.stopped) return;
+    const schedule = () => {
+      this.timer = setTimeout(() => {
+        this.inFlight = this.processPendingBatch()
+          .catch((err: unknown) => this.logger.error(`Outbox relay failed: ${String(err)}`))
+          .finally(() => {
+            if (!this.stopped) schedule();
+          });
+      }, intervalMs);
+      this.timer.unref();
+    };
+    schedule();
+  }
+
   async onModuleDestroy(): Promise<void> {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    await this.inFlight;
     await this.queue.close();
     await this.redis.quit();
   }

@@ -11,6 +11,7 @@ import { InventoryService } from './inventory.service';
 import { ParityService } from './parity.service';
 import { ProcurementService } from './procurement.service';
 import { SalesService } from './sales.service';
+import { StockService } from './stock.service';
 
 @Module({
   imports: [AccountingModule, BusinessModule],
@@ -18,6 +19,7 @@ import { SalesService } from './sales.service';
   providers: [
     CounterpartiesService,
     CatalogService,
+    StockService,
     InventoryService,
     SalesService,
     ProcurementService,

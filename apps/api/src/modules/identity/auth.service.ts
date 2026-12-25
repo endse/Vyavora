@@ -7,7 +7,7 @@ import type {
   StepUpRequestDto,
 } from '@vyavora/contracts';
 import * as argon2 from 'argon2';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import * as jwt from 'jsonwebtoken';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
@@ -19,7 +19,15 @@ import {
   getJwtSecret,
   REFRESH_TOKEN_TTL_DAYS,
 } from './auth.types';
+import { isLockedOut, LOCKOUT_MINUTES, MAX_FAILED_CREDENTIALS } from './login-lockout';
 import { TotpService } from './totp.service';
+
+const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+} as const;
 
 export interface PublicUser {
   id: string;
@@ -45,8 +53,18 @@ export interface RefreshTokenResponse {
   expiresInSeconds: number;
 }
 
+function invalidLogin(): ApiException {
+  return new ApiException(
+    HttpStatus.UNAUTHORIZED,
+    ErrorCodes.UNAUTHORIZED,
+    'Invalid email or password, or sign-in is temporarily locked after repeated failures',
+  );
+}
+
 @Injectable()
 export class AuthService {
+  private decoyHash?: Promise<string>;
+
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(TotpService) private readonly totpService: TotpService,
@@ -70,6 +88,39 @@ export class AuthService {
     return jwt.sign(payload, getJwtSecret(), {
       algorithm: 'HS256',
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    });
+  }
+
+  private getDecoyHash(): Promise<string> {
+    this.decoyHash ??= argon2.hash(crypto.randomBytes(32).toString('hex'), ARGON2_OPTIONS);
+    return this.decoyHash;
+  }
+
+  /**
+   * Counts a wrong password or TOTP code in one atomic statement, so parallel guesses
+   * cannot slip under the limit. An expired lock starts a fresh count.
+   */
+  private async recordFailedCredential(userId: string): Promise<void> {
+    const count = sql`CASE WHEN ${users.lockedUntil} IS NOT NULL AND ${users.lockedUntil} <= NOW()
+      THEN 1 ELSE ${users.failedLoginCount} + 1 END`;
+    await this.db.withSystemTx(async (tx) => {
+      await tx
+        .update(users)
+        .set({
+          failedLoginCount: count,
+          lockedUntil: sql`CASE WHEN (${count}) >= ${MAX_FAILED_CREDENTIALS}
+            THEN NOW() + make_interval(mins => ${LOCKOUT_MINUTES}) ELSE NULL END`,
+        })
+        .where(eq(users.id, userId));
+    });
+  }
+
+  private async clearFailedCredentials(userId: string): Promise<void> {
+    await this.db.withSystemTx(async (tx) => {
+      await tx
+        .update(users)
+        .set({ failedLoginCount: 0, lockedUntil: null })
+        .where(and(eq(users.id, userId), gt(users.failedLoginCount, 0)));
     });
   }
 
@@ -139,12 +190,7 @@ export class AuthService {
 
   async register(dto: RegisterDto, deviceInfo: Record<string, unknown> = {}): Promise<AuthTokenResponse> {
     const normalizedEmail = dto.email.trim().toLowerCase();
-    const passwordHash = await argon2.hash(dto.password, {
-      type: argon2.argon2id,
-      memoryCost: 19456,
-      timeCost: 2,
-      parallelism: 1,
-    });
+    const passwordHash = await argon2.hash(dto.password, ARGON2_OPTIONS);
 
     const refreshToken = this.generateRefreshToken();
     const refreshTokenHash = this.hashRefreshToken(refreshToken);
@@ -235,26 +281,29 @@ export class AuthService {
       return rows[0];
     });
 
-    if (!user || user.status !== 'ACTIVE') {
-      throw new ApiException(
-        HttpStatus.UNAUTHORIZED,
-        ErrorCodes.UNAUTHORIZED,
-        'Invalid email or password',
-      );
+    // Always spend one Argon2 verification so response time does not reveal which emails exist.
+    const passwordValid = await argon2.verify(
+      user?.passwordHash ?? (await this.getDecoyHash()),
+      dto.password,
+    );
+    if (!user || user.status !== 'ACTIVE' || isLockedOut(user.lockedUntil)) {
+      throw invalidLogin();
     }
-
-    const passwordValid = await argon2.verify(user.passwordHash, dto.password);
     if (!passwordValid) {
-      throw new ApiException(
-        HttpStatus.UNAUTHORIZED,
-        ErrorCodes.UNAUTHORIZED,
-        'Invalid email or password',
-      );
+      await this.recordFailedCredential(user.id);
+      throw invalidLogin();
     }
 
-    if (dto.totpCode) {
-      const totpValid = await this.totpService.verifyActiveTotp(user.id, user.email, dto.totpCode);
-      if (!totpValid) {
+    if (await this.totpService.hasActiveTotp(user.id)) {
+      if (!dto.totpCode) {
+        throw new ApiException(
+          HttpStatus.UNAUTHORIZED,
+          ErrorCodes.MFA_REQUIRED,
+          'Enter the 6-digit code from your authenticator app',
+        );
+      }
+      if (!(await this.totpService.verifyActiveTotp(user.id, user.email, dto.totpCode))) {
+        await this.recordFailedCredential(user.id);
         throw new ApiException(
           HttpStatus.UNAUTHORIZED,
           ErrorCodes.UNAUTHORIZED,
@@ -262,6 +311,7 @@ export class AuthService {
         );
       }
     }
+    await this.clearFailedCredentials(user.id);
 
     const refreshToken = this.generateRefreshToken();
     const refreshTokenHash = this.hashRefreshToken(refreshToken);
@@ -341,6 +391,17 @@ export class AuthService {
         return { kind: 'invalid' as const };
       }
 
+      const userRows = await tx
+        .select({ email: users.email, status: users.status })
+        .from(users)
+        .where(eq(users.id, existing.userId))
+        .limit(1);
+
+      const user = userRows[0];
+      if (!user || user.status !== 'ACTIVE') {
+        return { kind: 'invalid' as const };
+      }
+
       // Atomic transition: guard against concurrent double-refresh race
       const [rotated] = await tx
         .update(sessions)
@@ -380,14 +441,7 @@ export class AuthService {
         })
         .returning({ id: sessions.id });
 
-      const userRows = await tx
-        .select({ email: users.email, status: users.status })
-        .from(users)
-        .where(eq(users.id, existing.userId))
-        .limit(1);
-
-      const user = userRows[0];
-      if (!nextSession || !user || user.status !== 'ACTIVE') {
+      if (!nextSession) {
         return { kind: 'invalid' as const };
       }
 
@@ -523,35 +577,65 @@ export class AuthService {
     });
   }
 
+  /** Disables TOTP after proving possession of the current authenticator. */
+  async disableTotp(userId: string, email: string, code: string): Promise<void> {
+    if (!(await this.totpService.hasActiveTotp(userId))) {
+      throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'TOTP is not active');
+    }
+    await this.verifyCredential(userId, 'Invalid TOTP verification code', () =>
+      this.totpService.verifyActiveTotp(userId, email, code),
+    );
+    await this.totpService.removeTotp(userId);
+  }
+
+  /** Runs a credential check under the same lockout that protects login. */
+  private async verifyCredential(
+    userId: string,
+    failureMessage: string,
+    check: (passwordHash: string) => Promise<boolean>,
+  ): Promise<void> {
+    const [user] = await this.db.withSystemTx(async (tx) =>
+      tx
+        .select({ passwordHash: users.passwordHash, lockedUntil: users.lockedUntil })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1),
+    );
+    if (!user || isLockedOut(user.lockedUntil)) {
+      throw new ApiException(
+        HttpStatus.UNAUTHORIZED,
+        ErrorCodes.UNAUTHORIZED,
+        'Verification is temporarily locked after repeated failures',
+      );
+    }
+    if (!(await check(user.passwordHash))) {
+      await this.recordFailedCredential(userId);
+      throw new ApiException(HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED, failureMessage);
+    }
+    await this.clearFailedCredentials(userId);
+  }
+
   async performStepUp(userId: string, email: string, dto: StepUpRequestDto) {
     if (dto.method === 'totp') {
-      const ok = await this.totpService.verifyActiveTotp(userId, email, dto.credential);
-      if (!ok) {
-        throw new ApiException(
-          HttpStatus.UNAUTHORIZED,
-          ErrorCodes.UNAUTHORIZED,
-          'Invalid TOTP code for step-up authentication',
-        );
-      }
+      await this.verifyCredential(userId, 'Invalid TOTP code for step-up authentication', () =>
+        this.totpService.verifyActiveTotp(userId, email, dto.credential),
+      );
       return this.totpService.issueStepUpToken(userId, dto.action);
     }
 
     if (dto.method === 'password') {
-      const user = await this.db.withSystemTx(async (tx) => {
-        const rows = await tx
-          .select({ passwordHash: users.passwordHash })
-          .from(users)
-          .where(eq(users.id, userId))
-          .limit(1);
-        return rows[0];
-      });
-      if (!user || !(await argon2.verify(user.passwordHash, dto.credential))) {
+      if (await this.totpService.hasActiveTotp(userId)) {
         throw new ApiException(
-          HttpStatus.UNAUTHORIZED,
-          ErrorCodes.UNAUTHORIZED,
-          'Invalid password for step-up authentication',
+          HttpStatus.FORBIDDEN,
+          ErrorCodes.MFA_REQUIRED,
+          'This account uses an authenticator app; step-up requires a TOTP code',
         );
       }
+      await this.verifyCredential(
+        userId,
+        'Invalid password for step-up authentication',
+        (passwordHash) => argon2.verify(passwordHash, dto.credential),
+      );
       return this.totpService.issueStepUpToken(userId, dto.action);
     }
 

@@ -41,6 +41,17 @@ export const CreateRoleSchema = z.object({
 });
 export type CreateRoleDto = z.infer<typeof CreateRoleSchema>;
 
+export const UpdateRoleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+    permissions: z.array(z.string().trim().min(1)).min(1).optional(),
+  })
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    message: 'At least one of name, description, or permissions must be provided',
+  });
+export type UpdateRoleDto = z.infer<typeof UpdateRoleSchema>;
+
 export const UpdatePolicySchema = z.object({
   policyKey: z.string().trim().min(1).max(120),
   value: z.record(z.string(), z.unknown()),

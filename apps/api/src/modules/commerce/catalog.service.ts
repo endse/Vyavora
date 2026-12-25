@@ -1,23 +1,31 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  CreatePriceListSchema,
   CreateProductSchema,
   CreateUomConversionSchema,
   CreateUomSchema,
+  SetPriceListItemsSchema,
 } from '@vyavora/contracts';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
+import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
   inventoryLocations,
+  priceListItems,
+  priceLists,
   products,
+  productTaxRates,
   productVariants,
   unitsOfMeasure,
   uomConversions,
 } from '../../database/schema';
 import { isPgUniqueViolation, parseWithZod } from '../accounting/accounting.types';
-import { multiplyDecimals } from './pricing-tax';
+import { getCurrentIstDateString } from '../accounting/sequence.service';
+import { pickPriceBreak } from './commerce-rules';
+import { multiplyDecimals, multiplyQtyByPaise } from './pricing-tax';
 
 function serializeVariant(row: typeof productVariants.$inferSelect) {
   return {
@@ -30,6 +38,7 @@ function serializeVariant(row: typeof productVariants.$inferSelect) {
     sellingPricePaise: bigintToPaise(row.sellingPricePaise),
     purchasePricePaise: bigintToPaise(row.purchasePricePaise),
     maxDiscountPercent: row.maxDiscountPercent,
+    priceIncludesTax: row.priceIncludesTax,
     isActive: row.isActive,
     createdAt: row.createdAt.toISOString(),
   };
@@ -38,6 +47,7 @@ function serializeVariant(row: typeof productVariants.$inferSelect) {
 function serializeProduct(
   row: typeof products.$inferSelect,
   variants: Array<typeof productVariants.$inferSelect>,
+  currentTaxRate = row.taxRatePercent,
 ) {
   return {
     id: row.id,
@@ -45,7 +55,7 @@ function serializeProduct(
     name: row.name,
     description: row.description,
     hsnSac: row.hsnSac,
-    taxRatePercent: row.taxRatePercent,
+    taxRatePercent: currentTaxRate,
     baseUomId: row.baseUomId,
     stockMode: row.stockMode,
     pickingPolicy: row.pickingPolicy,
@@ -58,9 +68,15 @@ function serializeProduct(
   };
 }
 
+/** Opening date for a product's first rate, so back-dated documents find one. */
+export const GST_START_DATE = '2017-07-01';
+
 @Injectable()
 export class CatalogService {
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
 
   async ensureDefaultLocationInTx(tx: DbTransaction, businessId: string) {
     const existing = await tx
@@ -163,16 +179,36 @@ export class CatalogService {
     }
 
     return this.db.withTenant(businessId, async (tx) => {
+      const uoms = await tx
+        .select()
+        .from(unitsOfMeasure)
+        .where(
+          and(
+            eq(unitsOfMeasure.businessId, businessId),
+            inArray(unitsOfMeasure.id, [dto.fromUomId, dto.toUomId]),
+          ),
+        );
+      if (uoms.length !== 2) {
+        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Unit of measure not found');
+      }
+      // Packs can hold anything, but kilograms never convert to litres.
+      const measured = new Set(uoms.map((u) => u.dimension).filter((d) => d !== 'PACK'));
+      if (measured.size > 1) {
+        throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          `Cannot convert between ${[...measured].join(' and ')}`,
+        );
+      }
       const [row] = await tx
         .insert(uomConversions)
-        .values({
-          businessId,
-          fromUomId: dto.fromUomId,
-          toUomId: dto.toUomId,
-          factor: dto.factor,
-        })
+        .values({ businessId, fromUomId: dto.fromUomId, toUomId: dto.toUomId, factor: dto.factor })
+        .onConflictDoNothing()
         .returning();
-      return row!;
+      if (!row) {
+        throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, 'This conversion already exists');
+      }
+      return row;
     });
   }
 
@@ -209,6 +245,127 @@ export class CatalogService {
     return multiplyDecimals(quantity, conv.factor);
   }
 
+  /** GST rate per product on a date, for products whose rate has been changed with a start date. */
+  async effectiveTaxRatesInTx(tx: DbTransaction, businessId: string, onDate: string) {
+    const res = await tx.execute(sql`
+      SELECT DISTINCT ON (product_id) product_id, rate_percent
+      FROM product_tax_rates
+      WHERE business_id = ${businessId} AND effective_from <= ${onDate}
+      ORDER BY product_id, effective_from DESC
+    `);
+    return new Map(
+      (res.rows as Array<{ product_id: string; rate_percent: string }>).map((r) => [r.product_id, r.rate_percent]),
+    );
+  }
+
+  /** The customer's price list when it covers the item, otherwise the item's own selling price. */
+  async resolveListPriceInTx(
+    tx: DbTransaction,
+    input: {
+      businessId: string;
+      variant: typeof productVariants.$inferSelect;
+      uomId: string;
+      baseUomId: string;
+      quantity: string;
+      priceListId: string | null;
+      onDate: string;
+    },
+  ): Promise<{ pricePaise: number; source: 'PRICE_LIST' | 'BASE_PRICE' }> {
+    if (input.priceListId) {
+      const items = await tx
+        .select()
+        .from(priceListItems)
+        .innerJoin(
+          priceLists,
+          and(eq(priceLists.businessId, priceListItems.businessId), eq(priceLists.id, priceListItems.priceListId)),
+        )
+        .where(
+          and(
+            eq(priceListItems.businessId, input.businessId),
+            eq(priceListItems.priceListId, input.priceListId),
+            eq(priceListItems.variantId, input.variant.id),
+            eq(priceListItems.uomId, input.uomId),
+            eq(priceLists.isActive, true),
+            sql`${priceListItems.validFrom} <= ${input.onDate}`,
+            sql`(${priceListItems.validTo} IS NULL OR ${priceListItems.validTo} >= ${input.onDate})`,
+          ),
+        );
+      const match = pickPriceBreak(items.map((i) => i.price_list_items), input.quantity);
+      if (match) return { pricePaise: bigintToPaise(match.pricePaise), source: 'PRICE_LIST' };
+    }
+    // The selling price is per base unit, so a box costs its contents.
+    const factor = await this.convertToBaseQtyInTx(tx, input.businessId, '1.000000', input.uomId, input.baseUomId);
+    return { pricePaise: multiplyQtyByPaise(factor, input.variant.sellingPricePaise), source: 'BASE_PRICE' };
+  }
+
+  async createPriceList(businessId: string, rawBody: unknown) {
+    const dto = parseWithZod(CreatePriceListSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const [row] = await tx.insert(priceLists).values({ businessId, name: dto.name }).onConflictDoNothing().returning();
+      if (!row) {
+        throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, 'A price list with this name already exists');
+      }
+      return row;
+    });
+  }
+
+  async listPriceLists(businessId: string) {
+    return this.db.withTenant(businessId, async (tx) => {
+      const lists = await tx.select().from(priceLists).where(eq(priceLists.businessId, businessId)).orderBy(asc(priceLists.name));
+      const items = await tx.select().from(priceListItems).where(eq(priceListItems.businessId, businessId));
+      return {
+        priceLists: lists.map((l) => ({
+          ...l,
+          items: items
+            .filter((i) => i.priceListId === l.id)
+            .map((i) => ({
+              id: i.id, variantId: i.variantId, uomId: i.uomId, minQty: i.minQty,
+              pricePaise: bigintToPaise(i.pricePaise), validFrom: i.validFrom, validTo: i.validTo,
+            })),
+        })),
+      };
+    });
+  }
+
+  /** Adds prices, or replaces the price at the same item, unit, quantity break and start date. */
+  async setPriceListItems(businessId: string, actorId: string, correlationId: string, priceListId: string, rawBody: unknown) {
+    const dto = parseWithZod(SetPriceListItemsSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const [list] = await tx
+        .select()
+        .from(priceLists)
+        .where(and(eq(priceLists.businessId, businessId), eq(priceLists.id, priceListId)))
+        .for('update');
+      if (!list) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Price list not found');
+      for (const item of dto.items) {
+        const [found] = await tx
+          .select({ baseUomId: products.baseUomId })
+          .from(productVariants)
+          .innerJoin(products, and(eq(products.businessId, productVariants.businessId), eq(products.id, productVariants.productId)))
+          .where(and(eq(productVariants.businessId, businessId), eq(productVariants.id, item.variantId)));
+        if (!found) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Product variant not found');
+        const uomId = item.uomId ?? found.baseUomId;
+        await this.convertToBaseQtyInTx(tx, businessId, '1.000000', uomId, found.baseUomId);
+        const price = { pricePaise: paiseToBigint(item.pricePaise), validTo: item.validTo ?? null };
+        await tx
+          .insert(priceListItems)
+          .values({ businessId, priceListId, variantId: item.variantId, uomId, minQty: item.minQty, validFrom: item.validFrom, ...price })
+          .onConflictDoUpdate({
+            target: [
+              priceListItems.businessId, priceListItems.priceListId, priceListItems.variantId,
+              priceListItems.uomId, priceListItems.minQty, priceListItems.validFrom,
+            ],
+            set: price,
+          });
+      }
+      await this.audit.record(tx, {
+        businessId, actorType: 'USER', actorId, action: 'PRICE_LIST_UPDATED', entityType: 'price_list',
+        entityId: priceListId, correlationId, metadata: { items: dto.items },
+      });
+      return { id: priceListId, itemsSaved: dto.items.length };
+    });
+  }
+
   async createProduct(businessId: string, rawBody: unknown) {
     const dto = parseWithZod(CreateProductSchema, rawBody);
 
@@ -234,6 +391,13 @@ export class CatalogService {
           })
           .returning();
 
+        await tx.insert(productTaxRates).values({
+          businessId,
+          productId: product!.id,
+          ratePercent: dto.taxRatePercent,
+          effectiveFrom: GST_START_DATE,
+        });
+
         const createdVariants: Array<typeof productVariants.$inferSelect> = [];
         for (const v of dto.variants) {
           const [variant] = await tx
@@ -247,6 +411,7 @@ export class CatalogService {
               sellingPricePaise: paiseToBigint(v.sellingPricePaise),
               purchasePricePaise: paiseToBigint(v.purchasePricePaise ?? 0),
               maxDiscountPercent: v.maxDiscountPercent ?? '10.0000',
+              priceIncludesTax: v.priceIncludesTax,
             })
             .returning();
           createdVariants.push(variant!);
@@ -290,6 +455,7 @@ export class CatalogService {
         )
         .orderBy(asc(productVariants.sku));
 
+      const rates = await this.effectiveTaxRatesInTx(tx, businessId, getCurrentIstDateString());
       const byProduct = new Map<string, Array<typeof productVariants.$inferSelect>>();
       for (const v of varRows) {
         const list = byProduct.get(v.productId) ?? [];
@@ -298,7 +464,7 @@ export class CatalogService {
       }
 
       return {
-        products: prodRows.map((p) => serializeProduct(p, byProduct.get(p.id) ?? [])),
+        products: prodRows.map((p) => serializeProduct(p, byProduct.get(p.id) ?? [], rates.get(p.id))),
       };
     });
   }

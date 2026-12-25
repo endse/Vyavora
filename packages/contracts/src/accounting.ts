@@ -22,6 +22,16 @@ export const CreateAccountSchema = z.object({
 });
 export type CreateAccountDto = z.infer<typeof CreateAccountSchema>;
 
+export const UpdateAccountSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((data) => data.name !== undefined || data.isActive !== undefined, {
+    message: 'At least one of name or isActive must be provided',
+  });
+export type UpdateAccountDto = z.infer<typeof UpdateAccountSchema>;
+
 export const JournalLineInputSchema = z
   .object({
     accountId: z.string().uuid(),
@@ -81,6 +91,18 @@ export const ReopenPeriodSchema = z.object({
 });
 export type ReopenPeriodDto = z.infer<typeof ReopenPeriodSchema>;
 
+export const ReverseSubledgerDocumentSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+  reversalDate: IsoDateSchema.optional(),
+});
+export type ReverseSubledgerDocumentDto = z.infer<typeof ReverseSubledgerDocumentSchema>;
+
+export const OpenFiscalYearSchema = z.object({
+  /** Any date inside the fiscal year whose 12 monthly periods should exist. */
+  referenceDate: IsoDateSchema,
+});
+export type OpenFiscalYearDto = z.infer<typeof OpenFiscalYearSchema>;
+
 export const SubledgerTypeSchema = z.enum(['AR', 'AP']);
 export type SubledgerType = z.infer<typeof SubledgerTypeSchema>;
 
@@ -107,6 +129,24 @@ export const PaymentAllocationInputSchema = z.object({
 });
 export type PaymentAllocationInputDto = z.infer<typeof PaymentAllocationInputSchema>;
 
+/**
+ * How a receipt/payment settles open documents. Omitted (or SPECIFIED) uses `allocations`
+ * exactly as given; OLDEST_FIRST lets the server settle the oldest due documents first.
+ */
+export const AllocationStrategySchema = z.enum(['SPECIFIED', 'OLDEST_FIRST']);
+export type AllocationStrategy = z.infer<typeof AllocationStrategySchema>;
+
+function hasUniqueTargets(allocations: ReadonlyArray<{ invoiceId: string }>): boolean {
+  return new Set(allocations.map((a) => a.invoiceId.toLowerCase())).size === allocations.length;
+}
+
+function strategyMatchesAllocations(input: {
+  allocationStrategy?: AllocationStrategy | undefined;
+  allocations: ReadonlyArray<unknown>;
+}): boolean {
+  return input.allocationStrategy !== 'OLDEST_FIRST' || input.allocations.length === 0;
+}
+
 function hasValidAllocationSum(amountPaise: number, allocations: ReadonlyArray<{ amountPaise: number }>): boolean {
   const allocatedSum = allocations.reduce((sum, item) => sum + item.amountPaise, 0);
   return Number.isSafeInteger(allocatedSum) && allocatedSum <= amountPaise;
@@ -119,11 +159,18 @@ export const RecordReceiptSchema = z
     amountPaise: PositivePaiseSchema,
     receiptDate: IsoDateSchema,
     allocations: z.array(PaymentAllocationInputSchema).default([]),
+    allocationStrategy: AllocationStrategySchema.optional(),
     reference: z.string().trim().max(120).optional(),
     memo: z.string().trim().max(500).optional(),
   })
   .refine((receipt) => hasValidAllocationSum(receipt.amountPaise, receipt.allocations), {
     message: 'Total allocated paise cannot exceed receipt amountPaise',
+  })
+  .refine((receipt) => hasUniqueTargets(receipt.allocations), {
+    message: 'Each document may appear only once in allocations',
+  })
+  .refine(strategyMatchesAllocations, {
+    message: 'allocations must be empty when allocationStrategy is OLDEST_FIRST',
   });
 export type RecordReceiptDto = z.infer<typeof RecordReceiptSchema>;
 
@@ -143,11 +190,18 @@ export const RecordSupplierPaymentSchema = z
     amountPaise: PositivePaiseSchema,
     paymentDate: IsoDateSchema,
     allocations: z.array(PaymentAllocationInputSchema).default([]),
+    allocationStrategy: AllocationStrategySchema.optional(),
     reference: z.string().trim().max(120).optional(),
     memo: z.string().trim().max(500).optional(),
   })
   .refine((payment) => hasValidAllocationSum(payment.amountPaise, payment.allocations), {
     message: 'Total allocated paise cannot exceed supplier payment amountPaise',
+  })
+  .refine((payment) => hasUniqueTargets(payment.allocations), {
+    message: 'Each document may appear only once in allocations',
+  })
+  .refine(strategyMatchesAllocations, {
+    message: 'allocations must be empty when allocationStrategy is OLDEST_FIRST',
   });
 export type RecordSupplierPaymentDto = z.infer<typeof RecordSupplierPaymentSchema>;
 

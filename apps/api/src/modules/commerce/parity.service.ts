@@ -13,7 +13,7 @@ import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { buildCursorPage, decodeCursor, parsePageLimit } from '../../common/pagination';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
   businessCustomers,
   businessSuppliers,
@@ -22,6 +22,7 @@ import {
   goodsReceipts,
   inventoryShortages,
   products,
+  productTaxRates,
   productVariants,
   purchaseOrders,
   saleLines,
@@ -34,6 +35,9 @@ import {
   userPreferences,
 } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
+import { getCurrentIstDateString } from '../accounting/sequence.service';
+import { CatalogService, GST_START_DATE } from './catalog.service';
+import { requirePriceListInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
 
 @Injectable()
@@ -42,6 +46,7 @@ export class ParityService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(CatalogService) private readonly catalog: CatalogService,
   ) {}
 
   // --- Customers ---
@@ -164,6 +169,10 @@ export class ParityService {
       if (dto.email !== undefined) updates.email = dto.email;
       if (dto.gstin !== undefined) updates.gstin = dto.gstin;
       if (dto.creditLimitPaise !== undefined) updates.creditLimitPaise = paiseToBigint(dto.creditLimitPaise);
+      if (dto.priceListId !== undefined) {
+        if (dto.priceListId) await requirePriceListInTx(tx, businessId, dto.priceListId);
+        updates.priceListId = dto.priceListId;
+      }
       if (dto.status !== undefined) updates.status = dto.status;
 
       const [updated] = await tx
@@ -181,6 +190,7 @@ export class ParityService {
         email: updated.email,
         gstin: updated.gstin,
         creditLimitPaise: bigintToPaise(updated.creditLimitPaise),
+        priceListId: updated.priceListId,
         status: updated.status,
       };
     });
@@ -262,6 +272,7 @@ export class ParityService {
       if (dto.email !== undefined) updates.email = dto.email;
       if (dto.gstin !== undefined) updates.gstin = dto.gstin;
       if (dto.creditTermsDays !== undefined) updates.creditTermsDays = dto.creditTermsDays;
+      if (dto.poAcceptanceMethod !== undefined) updates.poAcceptanceMethod = dto.poAcceptanceMethod;
       if (dto.status !== undefined) updates.status = dto.status;
 
       const [updated] = await tx
@@ -279,6 +290,7 @@ export class ParityService {
         email: updated.email,
         gstin: updated.gstin,
         creditTermsDays: updated.creditTermsDays,
+        poAcceptanceMethod: updated.poAcceptanceMethod,
         status: updated.status,
       };
     });
@@ -334,7 +346,11 @@ export class ParityService {
       if (dto.name !== undefined) updates.name = dto.name;
       if (dto.description !== undefined) updates.description = dto.description;
       if (dto.hsnSac !== undefined) updates.hsnSac = dto.hsnSac;
-      if (dto.taxRatePercent !== undefined) updates.taxRatePercent = dto.taxRatePercent;
+      if (dto.taxRatePercent !== undefined) {
+        updates.taxRatePercent = await this.scheduleTaxRateInTx(
+          tx, businessId, productId, dto.taxRatePercent, dto.taxEffectiveFrom,
+        );
+      }
       if (dto.reorderLevel !== undefined) updates.reorderLevel = dto.reorderLevel;
       if (dto.isPublished !== undefined) updates.isPublished = dto.isPublished;
       if (dto.status !== undefined) updates.status = dto.status;
@@ -356,6 +372,41 @@ export class ParityService {
         status: updated.status,
       };
     });
+  }
+
+  /** Records the rate from its first day and returns the rate that applies today. */
+  private async scheduleTaxRateInTx(
+    tx: DbTransaction,
+    businessId: string,
+    productId: string,
+    ratePercent: string,
+    effectiveFrom?: string,
+  ): Promise<string> {
+    const [product] = await tx
+      .select({ taxRatePercent: products.taxRatePercent })
+      .from(products)
+      .where(and(eq(products.businessId, businessId), eq(products.id, productId)))
+      .for('update');
+    if (!product) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Product not found');
+
+    const today = getCurrentIstDateString();
+    // Keep the old rate for earlier dates on products that have no history yet.
+    await tx.execute(sql`
+      INSERT INTO product_tax_rates (business_id, product_id, rate_percent, effective_from)
+      SELECT ${businessId}, ${productId}, ${product.taxRatePercent}, ${GST_START_DATE}::date
+      WHERE NOT EXISTS (
+        SELECT 1 FROM product_tax_rates WHERE business_id = ${businessId} AND product_id = ${productId}
+      )
+    `);
+    await tx
+      .insert(productTaxRates)
+      .values({ businessId, productId, ratePercent, effectiveFrom: effectiveFrom ?? today })
+      .onConflictDoUpdate({
+        target: [productTaxRates.businessId, productTaxRates.productId, productTaxRates.effectiveFrom],
+        set: { ratePercent },
+      });
+    const current = await this.catalog.effectiveTaxRatesInTx(tx, businessId, today);
+    return current.get(productId) ?? product.taxRatePercent;
   }
 
   // --- Sales Detail ---
@@ -554,30 +605,15 @@ export class ParityService {
           `appr-st-${entityId}`,
         );
       }
-      return this.db.withTenant(businessId, async (tx) => {
-        const [updated] = await tx
-          .update(stocktakes)
-          .set({ status: 'CANCELLED', notes: dto.notes ?? 'Rejected via approvals queue' })
-          .where(and(eq(stocktakes.businessId, businessId), eq(stocktakes.id, entityId)))
-          .returning();
-        if (!updated) {
-          throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Stocktake not found');
-        }
-        return { id: updated.id, status: updated.status };
-      });
+      return this.inventory.cancelStocktake(
+        businessId, entityId, actorId, correlationId, dto.notes ?? 'Rejected via approvals queue',
+      );
     }
 
     if (normalized === 'SHORTAGE') {
-      return this.db.withTenant(businessId, async (tx) => {
-        const [updated] = await tx
-          .update(inventoryShortages)
-          .set({ status: dto.decision === 'APPROVE' ? 'RESOLVED' : 'OPEN', resolvedAt: new Date() })
-          .where(and(eq(inventoryShortages.businessId, businessId), eq(inventoryShortages.id, entityId)))
-          .returning();
-        if (!updated) {
-          throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Shortage not found');
-        }
-        return { id: updated.id, status: updated.status };
+      return this.inventory.resolveShortage(businessId, entityId, actorId, correlationId, {
+        approve: dto.decision === 'APPROVE',
+        notes: dto.notes,
       });
     }
 

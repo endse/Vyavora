@@ -39,7 +39,6 @@ export class AccountingBootstrapService {
   ): Promise<BootstrapAccountingResult> {
     const refDate = referenceDate ?? getCurrentIstDateString();
     const fiscalYear = getIndianFiscalYear(refDate, fiscalYearStartMonth);
-    const startYear = getFiscalYearStartYear(refDate, fiscalYearStartMonth);
 
     // 1. Seed starter Chart of Accounts
     const coaValues = INDIAN_RETAIL_WHOLESALE_COA.map((acc) => ({
@@ -59,6 +58,45 @@ export class AccountingBootstrapService {
       .returning({ id: chartOfAccounts.id });
 
     // 2. Seed 12 monthly accounting periods for the FY
+    const insertedPeriods = await this.seedFiscalYearPeriodsInTx(
+      tx,
+      businessId,
+      fiscalYearStartMonth,
+      refDate,
+    );
+
+    // 3. Seed document_sequences for the active FY
+    const sequenceValues = DEFAULT_DOCUMENT_TYPES.map((dt) => ({
+      businessId,
+      docType: dt.docType,
+      fiscalYear,
+      prefix: dt.prefix,
+      nextValue: 1n,
+    }));
+
+    const insertedSeqs = await tx
+      .insert(documentSequences)
+      .values(sequenceValues)
+      .onConflictDoNothing()
+      .returning({ id: documentSequences.id });
+
+    return {
+      fiscalYear,
+      seededAccounts: insertedCoa.length,
+      seededPeriods: insertedPeriods.length,
+      seededSequences: insertedSeqs.length,
+    };
+  }
+
+  /** Idempotently creates the 12 monthly periods of the fiscal year containing refDate. */
+  async seedFiscalYearPeriodsInTx(
+    tx: DbTransaction,
+    businessId: string,
+    fiscalYearStartMonth: number,
+    refDate: string,
+  ): Promise<Array<{ id: string; code: string }>> {
+    const fiscalYear = getIndianFiscalYear(refDate, fiscalYearStartMonth);
+    const startYear = getFiscalYearStartYear(refDate, fiscalYearStartMonth);
     const periodValues: Array<{
       businessId: string;
       code: string;
@@ -82,32 +120,10 @@ export class AccountingBootstrapService {
       });
     }
 
-    const insertedPeriods = await tx
+    return tx
       .insert(accountingPeriods)
       .values(periodValues)
       .onConflictDoNothing()
-      .returning({ id: accountingPeriods.id });
-
-    // 3. Seed document_sequences for the active FY
-    const sequenceValues = DEFAULT_DOCUMENT_TYPES.map((dt) => ({
-      businessId,
-      docType: dt.docType,
-      fiscalYear,
-      prefix: dt.prefix,
-      nextValue: 1n,
-    }));
-
-    const insertedSeqs = await tx
-      .insert(documentSequences)
-      .values(sequenceValues)
-      .onConflictDoNothing()
-      .returning({ id: documentSequences.id });
-
-    return {
-      fiscalYear,
-      seededAccounts: insertedCoa.length,
-      seededPeriods: insertedPeriods.length,
-      seededSequences: insertedSeqs.length,
-    };
+      .returning({ id: accountingPeriods.id, code: accountingPeriods.code });
   }
 }

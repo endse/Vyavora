@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { ApiException } from '../../common/api.exception';
+import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import { cashBankAccounts, chartOfAccounts } from '../../database/schema';
@@ -37,7 +38,10 @@ export interface CashBankAccountRecord {
 
 @Injectable()
 export class CashBankService {
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
 
   async list(businessId: string): Promise<CashBankAccountRecord[]> {
     return this.db.withTenant(businessId, async (tx) =>
@@ -49,7 +53,12 @@ export class CashBankService {
     );
   }
 
-  async register(businessId: string, rawBody: unknown): Promise<CashBankAccountRecord> {
+  async register(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+  ): Promise<CashBankAccountRecord> {
     const dto = parseWithZod(RegisterCashBankAccountSchema, rawBody);
 
     try {
@@ -94,6 +103,17 @@ export class CashBankService {
             isActive: true,
           })
           .returning();
+
+        await this.audit.record(tx, {
+          businessId,
+          actorType: 'USER',
+          actorId,
+          action: 'cash_bank_account.registered',
+          entityType: 'cash_bank_account',
+          entityId: created!.id,
+          correlationId,
+          metadata: { name: created!.name, kind: created!.accountKind, ledgerCode: coa.code },
+        });
 
         return created!;
       });

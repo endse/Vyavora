@@ -18,11 +18,17 @@ import { isUuid, parseWithZod } from './accounting.types';
 import { PeriodsService } from './periods.service';
 import { SequenceService } from './sequence.service';
 
+/**
+ * Sources a user may post directly. Every other source type belongs to a module that keeps
+ * its own records (subledger, stock), so those journals are corrected through that module.
+ */
+export const MANUAL_SOURCE_TYPES = ['MANUAL', 'OPENING_BALANCE', 'ADJUSTMENT'] as const;
+
 const BaseJournalInputSchema = z.object({
   entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'entryDate must be YYYY-MM-DD'),
   description: z.string().trim().min(1).max(500),
   currency: z.literal('INR').default('INR'),
-  sourceType: z.string().trim().min(1).max(64).optional(),
+  sourceType: z.enum(MANUAL_SOURCE_TYPES).optional(),
   sourceId: z.string().uuid().optional(),
   memo: z.string().trim().max(500).optional(),
   lines: z.array(JournalLineInputSchema).min(2),
@@ -366,80 +372,16 @@ export class JournalService {
     }
     const dto = parseWithZod(ReverseJournalSchema, rawBody);
 
-    const execute = async (tx: DbTransaction) => {
-      const origRows = await tx
-        .select()
-        .from(journalEntries)
-        .where(and(eq(journalEntries.businessId, businessId), eq(journalEntries.id, journalId)))
-        .limit(1);
-
-      const original = origRows[0];
-      if (!original) {
-        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Journal entry not found');
-      }
-      if (original.status === 'REVERSED' || original.reversedByEntryId) {
-        throw new ApiException(
-          HttpStatus.CONFLICT,
-          ErrorCodes.CONFLICT,
-          `Journal entry ${original.entryNumber} has already been reversed`,
-        );
-      }
-      if (original.status !== 'POSTED') {
-        throw new ApiException(
-          HttpStatus.CONFLICT,
-          ErrorCodes.CONFLICT,
-          `Only POSTED journal entries can be reversed (current status: ${original.status})`,
-        );
-      }
-
-      const origLines = await tx
-        .select()
-        .from(journalLines)
-        .where(
-          and(
-            eq(journalLines.businessId, businessId),
-            eq(journalLines.journalEntryId, journalId),
-          ),
-        )
-        .orderBy(asc(journalLines.lineNumber));
-
-      const reversalDate = dto.reversalDate ?? original.entryDate;
-
-      const reversalJournal = await this.postJournalInTx(tx, {
+    const execute = (tx: DbTransaction) =>
+      this.reverseJournalInTx(tx, {
         businessId,
+        journalId,
         actorId,
         correlationId,
-        entryDate: reversalDate,
-        description: `Reversal of ${original.entryNumber}: ${dto.reason}`,
-        sourceType: 'REVERSAL',
-        sourceId: original.id,
-        reversalOfEntryId: original.id,
-        eventTypeOverride: 'accounting.journal.reversed.v1',
-        lines: origLines.map((line) => ({
-          accountId: line.accountId,
-          // Swap debit <-> credit to create compensating entry
-          debitPaise: bigintToPaise(line.creditPaise),
-          creditPaise: bigintToPaise(line.debitPaise),
-          memo: line.memo ? `Reversal: ${line.memo}` : `Reversal of ${original.entryNumber}`,
-          partyType: line.partyType,
-          partyId: line.partyId,
-        })),
+        reason: dto.reason,
+        reversalDate: dto.reversalDate,
+        allowedSourceTypes: MANUAL_SOURCE_TYPES,
       });
-
-      const [updatedOriginal] = await tx
-        .update(journalEntries)
-        .set({
-          status: 'REVERSED',
-          reversedByEntryId: reversalJournal.id,
-        })
-        .where(and(eq(journalEntries.businessId, businessId), eq(journalEntries.id, original.id)))
-        .returning();
-
-      return {
-        originalJournal: serializeEntry(updatedOriginal!, origLines),
-        reversalJournal,
-      };
-    };
 
     if (idempotencyKey && idempotencyKey.trim().length > 0) {
       const result = await this.idempotency.execute({
@@ -454,6 +396,106 @@ export class JournalService {
     }
 
     return this.db.withTenant(businessId, execute);
+  }
+
+  /**
+   * Posts the compensating entry and links it to the original. Callers name the source types
+   * they own, so a ledger reversal can never leave a subledger or stock record behind.
+   */
+  async reverseJournalInTx(
+    tx: DbTransaction,
+    input: {
+      businessId: string;
+      journalId: string;
+      actorId: string;
+      correlationId: string;
+      reason: string;
+      reversalDate?: string;
+      allowedSourceTypes: readonly string[];
+    },
+  ): Promise<{ originalJournal: SerializedJournalEntry; reversalJournal: SerializedJournalEntry }> {
+    const { businessId, journalId, actorId, correlationId } = input;
+    const origRows = await tx
+      .select()
+      .from(journalEntries)
+      .where(and(eq(journalEntries.businessId, businessId), eq(journalEntries.id, journalId)))
+      .limit(1)
+      .for('update');
+
+    const original = origRows[0];
+    if (!original) {
+      throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Journal entry not found');
+    }
+    if (original.status === 'REVERSED' || original.reversedByEntryId) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `Journal entry ${original.entryNumber} has already been reversed`,
+      );
+    }
+    if (original.status !== 'POSTED') {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `Only POSTED journal entries can be reversed (current status: ${original.status})`,
+      );
+    }
+    if (!input.allowedSourceTypes.includes(original.sourceType)) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `Journal ${original.entryNumber} was posted by ${original.sourceType}; correct it from the originating document`,
+        { details: { sourceType: original.sourceType } },
+      );
+    }
+
+    const origLines = await tx
+      .select()
+      .from(journalLines)
+      .where(
+        and(
+          eq(journalLines.businessId, businessId),
+          eq(journalLines.journalEntryId, journalId),
+        ),
+      )
+      .orderBy(asc(journalLines.lineNumber));
+
+    const reversalDate = input.reversalDate ?? original.entryDate;
+
+    const reversalJournal = await this.postJournalInTx(tx, {
+      businessId,
+      actorId,
+      correlationId,
+      entryDate: reversalDate,
+      description: `Reversal of ${original.entryNumber}: ${input.reason}`,
+      sourceType: 'REVERSAL',
+      sourceId: original.id,
+      reversalOfEntryId: original.id,
+      eventTypeOverride: 'accounting.journal.reversed.v1',
+      lines: origLines.map((line) => ({
+        accountId: line.accountId,
+        // Swap debit <-> credit to create compensating entry
+        debitPaise: bigintToPaise(line.creditPaise),
+        creditPaise: bigintToPaise(line.debitPaise),
+        memo: line.memo ? `Reversal: ${line.memo}` : `Reversal of ${original.entryNumber}`,
+        partyType: line.partyType,
+        partyId: line.partyId,
+      })),
+    });
+
+    const [updatedOriginal] = await tx
+      .update(journalEntries)
+      .set({
+        status: 'REVERSED',
+        reversedByEntryId: reversalJournal.id,
+      })
+      .where(and(eq(journalEntries.businessId, businessId), eq(journalEntries.id, original.id)))
+      .returning();
+
+    return {
+      originalJournal: serializeEntry(updatedOriginal!, origLines),
+      reversalJournal,
+    };
   }
 
   async list(

@@ -46,6 +46,8 @@ export const UpdateProductSchema = z
     description: z.string().trim().max(500).optional(),
     hsnSac: z.string().trim().max(20).optional(),
     taxRatePercent: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/).optional(),
+    /** First day a changed tax rate applies; defaults to today. */
+    taxEffectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     reorderLevel: NonNegativeQuantityDecimalSchema.optional(),
     isPublished: z.boolean().optional(),
     status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
@@ -60,6 +62,7 @@ export const UpdateCustomerSchema = z
     email: z.string().trim().email().max(160).optional(),
     gstin: z.string().trim().max(20).optional(),
     creditLimitPaise: NonNegativePaiseSchema.optional(),
+    priceListId: z.string().uuid().nullable().optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });
@@ -72,6 +75,7 @@ export const UpdateSupplierSchema = z
     email: z.string().trim().email().max(160).optional(),
     gstin: z.string().trim().max(20).optional(),
     creditTermsDays: z.number().int().min(0).max(365).optional(),
+    poAcceptanceMethod: z.enum(['VERBAL', 'DIGITAL', 'BOTH']).optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });

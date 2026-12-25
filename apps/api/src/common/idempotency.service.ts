@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService, type DbTransaction } from '../database/database.service';
 import { idempotencyKeys } from '../database/schema';
 import { ApiException } from './api.exception';
@@ -55,6 +55,12 @@ export class IdempotencyService {
     const requestHash = hashRequestPayload(payload);
 
     return this.db.withTenant(businessId, async (tx) => {
+      // Serialise requests sharing a key: a concurrent retry waits here, then replays the
+      // committed response instead of failing on the unique constraint.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${businessId}:${actorId}:${idempotencyKey}`}, 0))`,
+      );
+
       const existingRows = await tx
         .select()
         .from(idempotencyKeys)
