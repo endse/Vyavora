@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { showDemo } from '@/lib/demo';
 import { ApiClientError, apiRequest, type WebAuthSession } from '@/lib/api-client';
 
 export interface AuthModalProps {
@@ -90,7 +91,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
             token: res.data.accessToken,
             body: {
               displayName: businessName || 'Vyavora Store',
-              legalName: `${businessName || 'Vyavora Store'} Pvt Ltd`,
+              legalName: businessName || 'Vyavora Store',
               baseCurrency: 'INR',
               timezone: 'Asia/Kolkata',
               fiscalYearStartMonth: 4,
@@ -278,14 +279,16 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
           >
             {busy ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Register & Create Business'}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleQuickDemo()}
-            className="w-full rounded-xl border border-lime/50 bg-lime/10 px-4 py-2 text-xs font-semibold text-lime disabled:opacity-60"
-          >
-            Quick Demo Store (Seeds Live PostgreSQL Business)
-          </button>
+          {showDemo && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleQuickDemo()}
+              className="w-full rounded-xl border border-lime/50 bg-lime/10 px-4 py-2 text-xs font-semibold text-lime disabled:opacity-60"
+            >
+              Quick Demo Store (Seeds Live PostgreSQL Business)
+            </button>
+          )}
         </div>
       </div>
     </div>

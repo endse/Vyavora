@@ -1,7 +1,10 @@
+import { todayIst } from '../lib/dates';
+import { newIdempotencyKey } from '../lib/input';
 import { unwrapApiData } from './live-e2e-flow';
 
 export interface MobileSession {
   accessToken: string;
+  refreshToken?: string | undefined;
   businessId: string;
   businessName: string;
   email: string;
@@ -46,13 +49,73 @@ export interface MobileSnapshot {
   balanceSheetBalanced: boolean;
 }
 
-function nonce(): string {
-  return Math.random().toString(16).slice(2, 10);
+export class MobileApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MobileApiError';
+  }
 }
 
-function todayIso(): string {
-  const d = new Date();
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+let current: MobileSession | null = null;
+let onChange: (session: MobileSession | null) => void = () => {};
+let renewing: Promise<string | null> | null = null;
+
+/** Tells this module who is signed in, so it can renew the sign-in when it expires. */
+export function setCurrentSession(session: MobileSession | null): void {
+  current = session;
+}
+
+/** The newest sign-in. A copy held since before a request may have expired tokens. */
+export function getCurrentSession(): MobileSession | null {
+  return current;
+}
+
+/** Called when the sign-in is renewed, or ends because it can no longer be renewed. */
+export function onSessionChange(listener: (session: MobileSession | null) => void): () => void {
+  onChange = listener;
+  return () => {
+    onChange = () => {};
+  };
+}
+
+/**
+ * Access tokens last 15 minutes. Swaps an expired one for a new one and returns it, or null when
+ * the person has to sign in again. A refresh token works once, and using it twice signs the person
+ * out everywhere, so requests sent together share one renewal.
+ */
+function renewToken(baseUrl: string, expired: MobileSession, fetchImpl: typeof fetch): Promise<string | null> {
+  const session = current;
+  if (!session || session.email !== expired.email) return Promise.resolve(null);
+  if (session.accessToken !== expired.accessToken) return Promise.resolve(session.accessToken);
+  const { refreshToken } = session;
+  if (!refreshToken) return Promise.resolve(null);
+  renewing ??= (async () => {
+    // Signing out while the renewal is on its way must stay signed out.
+    const stillSignedIn = () => current?.refreshToken === refreshToken;
+    try {
+      const tokens = await sendReq<{ accessToken: string; refreshToken: string }>(
+        baseUrl, 'POST', '/api/v1/auth/refresh', undefined, { refreshToken }, undefined, fetchImpl,
+      );
+      if (!current || !stillSignedIn()) return null;
+      current = { ...current, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+      onChange(current);
+      return tokens.accessToken;
+    } catch (e) {
+      if (!(e instanceof MobileApiError) || e.status !== 401) throw e;
+      if (stillSignedIn()) {
+        current = null;
+        onChange(null);
+      }
+      return null;
+    } finally {
+      renewing = null;
+    }
+  })();
+  return renewing;
 }
 
 async function apiReq<T>(
@@ -64,10 +127,29 @@ async function apiReq<T>(
   idemKey?: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<T> {
+  try {
+    return await sendReq<T>(baseUrl, method, path, session, body, idemKey, fetchImpl);
+  } catch (e) {
+    if (!session || !(e instanceof MobileApiError) || e.status !== 401) throw e;
+    const accessToken = await renewToken(baseUrl, session, fetchImpl);
+    if (!accessToken) throw e;
+    return sendReq<T>(baseUrl, method, path, { ...session, accessToken }, body, idemKey, fetchImpl);
+  }
+}
+
+async function sendReq<T>(
+  baseUrl: string,
+  method: string,
+  path: string,
+  session: MobileSession | undefined,
+  body: unknown,
+  idemKey: string | undefined,
+  fetchImpl: typeof fetch,
+): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   if (session) {
     headers.authorization = `Bearer ${session.accessToken}`;
-    headers['x-business-id'] = session.businessId;
+    if (session.businessId) headers['x-business-id'] = session.businessId;
   }
   if (idemKey) headers['idempotency-key'] = idemKey;
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -76,11 +158,47 @@ async function apiReq<T>(
     headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   };
-  const res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}${path}`, init);
-  if (!res.ok) {
-    throw new Error(`${method} ${path} failed (${res.status}): ${(await res.text()).slice(0, 160)}`);
+  let res: Response;
+  try {
+    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}${path}`, init);
+  } catch {
+    throw new MobileApiError(0, 'NETWORK', 'Could not reach Vyavora. Check the internet connection and try again.');
   }
+  if (!res.ok) throw await readError(res);
   return unwrapApiData<T>(await res.json());
+}
+
+async function readError(res: Response): Promise<MobileApiError> {
+  let error: { code?: string; message?: string } | undefined;
+  try {
+    error = ((await res.json()) as { error?: typeof error }).error;
+  } catch {
+    // Not a Vyavora reply, for example a proxy's own error page.
+  }
+  const code = error?.code ?? 'UNKNOWN';
+  if (code === 'IDEMPOTENCY_CONFLICT') {
+    return new MobileApiError(
+      res.status,
+      code,
+      'This may already be saved with the earlier details. Close this form and check the list before saving it again.',
+    );
+  }
+  return new MobileApiError(res.status, code, error?.message ?? `The server could not do this (error ${res.status}). Try again.`);
+}
+
+/** Ends the sign-in on the server too. The phone signs out even when this cannot reach it. */
+export async function logoutMobile(baseUrl: string, session: MobileSession, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const logout = (accessToken: string) =>
+    sendReq(baseUrl, 'POST', '/api/v1/auth/logout', { ...session, accessToken }, undefined, undefined, fetchImpl);
+  try {
+    await logout(session.accessToken);
+  } catch (e) {
+    if (!(e instanceof MobileApiError) || e.status !== 401 || !session.refreshToken) throw e;
+    const { accessToken } = await sendReq<{ accessToken: string }>(
+      baseUrl, 'POST', '/api/v1/auth/refresh', undefined, { refreshToken: session.refreshToken }, undefined, fetchImpl,
+    );
+    await logout(accessToken);
+  }
 }
 
 /**
@@ -97,11 +215,13 @@ export async function bootstrapLiveMobileStore(
   if (seedRes.ok) {
     const seeded = unwrapApiData<{
       accessToken: string;
+      refreshToken?: string;
       user: { email: string };
       business: { id: string; displayName: string };
     }>(await seedRes.json());
     const session: MobileSession = {
       accessToken: seeded.accessToken,
+      refreshToken: seeded.refreshToken,
       businessId: seeded.business.id,
       businessName: seeded.business.displayName,
       email: seeded.user.email,
@@ -128,7 +248,7 @@ export async function fetchMobileSnapshot(
   session: MobileSession,
   fetchImpl: typeof fetch = fetch,
 ): Promise<MobileSnapshot> {
-  const date = todayIso();
+  const date = todayIst();
   const [dash, cust, sup, prod, sales, exp, app, tb, bs] = await Promise.all([
     apiReq<{ kpis: MobileDashboardKpis; dailyTrend: MobileSnapshot['dailyTrend'] }>(baseUrl, 'GET', '/api/v1/commerce/dashboard', session, undefined, undefined, fetchImpl),
     apiReq<{ customers: MobileSnapshot['customers'] }>(baseUrl, 'GET', '/api/v1/commerce/customers', session, undefined, undefined, fetchImpl),
@@ -156,11 +276,11 @@ export async function fetchMobileSnapshot(
   };
 }
 
-export async function createQuickSale(baseUrl: string, session: MobileSession, qty: number, unitPricePaise: number) {
-  if (!session.defaultVariantId) throw new Error('No product variant ready');
+export async function createQuickSale(baseUrl: string, session: MobileSession, quantity: string, unitPricePaise: number, key: string) {
+  if (!session.defaultVariantId) throw new Error('Choosing an item on the phone is not ready yet. Record this sale on the web.');
   const sale = {
-    saleDate: todayIso(),
-    lines: [{ variantId: session.defaultVariantId, quantity: qty.toFixed(6), unitPricePaise, discountPaise: 0 }],
+    saleDate: todayIst(),
+    lines: [{ variantId: session.defaultVariantId, quantity, unitPricePaise, discountPaise: 0 }],
   };
   // The server knows the item's tax rate, so it works out what the customer pays.
   const quote = await apiReq<{ totalPaise: number }>(baseUrl, 'POST', '/api/v1/commerce/sales/quote', session, sale);
@@ -170,12 +290,12 @@ export async function createQuickSale(baseUrl: string, session: MobileSession, q
     '/api/v1/commerce/sales',
     session,
     { ...sale, tenders: [{ tenderType: 'CASH', amountPaise: quote.totalPaise }] },
-    `mob-sale-${nonce()}`,
+    key,
   );
 }
 
-export async function createQuickGrn(baseUrl: string, session: MobileSession, qty: number, unitCostPaise: number) {
-  if (!session.defaultVariantId || !session.defaultSupplierId) throw new Error('Missing supplier or variant');
+export async function createQuickGrn(baseUrl: string, session: MobileSession, quantity: string, unitCostPaise: number, key: string) {
+  if (!session.defaultVariantId || !session.defaultSupplierId) throw new Error('Choosing an item and supplier on the phone is not ready yet. Record this on the web.');
   return apiReq<{ grnNumber: string; totalCostPaise: number }>(
     baseUrl,
     'POST',
@@ -183,22 +303,22 @@ export async function createQuickGrn(baseUrl: string, session: MobileSession, qt
     session,
     {
       supplierId: session.defaultSupplierId,
-      receiptDate: todayIso(),
-      lines: [{ variantId: session.defaultVariantId, quantity: `${qty}.000000`, unitCostPaise }],
+      receiptDate: todayIst(),
+      lines: [{ variantId: session.defaultVariantId, quantity, unitCostPaise }],
     },
-    `mob-grn-${nonce()}`,
+    key,
   );
 }
 
-export async function createQuickExpense(baseUrl: string, session: MobileSession, description: string, amountPaise: number) {
-  if (!session.defaultExpenseCategoryId) throw new Error('Missing expense category');
+export async function createQuickExpense(baseUrl: string, session: MobileSession, description: string, amountPaise: number, key: string) {
+  if (!session.defaultExpenseCategoryId) throw new Error('Choosing an expense category on the phone is not ready yet. Record this on the web.');
   return apiReq<{ expenseNumber: string }>(
     baseUrl,
     'POST',
     '/api/v1/commerce/expenses',
     session,
     {
-      expenseDate: todayIso(),
+      expenseDate: todayIst(),
       categoryId: session.defaultExpenseCategoryId,
       description,
       taxMode: 'EXEMPT',
@@ -207,7 +327,7 @@ export async function createQuickExpense(baseUrl: string, session: MobileSession
       paymentStatus: 'PAID',
       paymentMode: 'CASH',
     },
-    `mob-exp-${nonce()}`,
+    key,
   );
 }
 
@@ -215,7 +335,6 @@ export async function createQuickCustomer(baseUrl: string, session: MobileSessio
   return apiReq<{ id: string }>(baseUrl, 'POST', '/api/v1/commerce/customers', session, {
     displayName,
     phone: phone.trim() || undefined,
-    creditLimitPaise: 200000,
   });
 }
 
@@ -226,7 +345,7 @@ export async function approveQuickStocktake(baseUrl: string, session: MobileSess
     `/api/v1/commerce/stocktakes/${stocktakeId}/approve`,
     session,
     { notes: 'Approved from Vyavora Android' },
-    `mob-st-app-${nonce()}`,
+    newIdempotencyKey(),
   );
 }
 
@@ -238,7 +357,7 @@ export async function loginLiveMobileStore(
   totpCode?: string,
 ): Promise<MobileSession> {
   const identity = emailOrPhone.includes('@') ? { email: emailOrPhone.trim() } : { phone: emailOrPhone };
-  const login = await apiReq<{ accessToken: string; user: { email: string } }>(
+  const login = await apiReq<{ accessToken: string; refreshToken?: string; user: { email: string } }>(
     baseUrl,
     'POST',
     '/api/v1/auth/login',
@@ -247,22 +366,19 @@ export async function loginLiveMobileStore(
     undefined,
     fetchImpl,
   );
-  const root = baseUrl.replace(/\/+$/, '');
-  const bizRes = await fetchImpl(`${root}/api/v1/businesses`, {
-    headers: { authorization: `Bearer ${login.accessToken}` },
-  });
-  if (!bizRes.ok) throw new Error(`List businesses failed (${bizRes.status})`);
-  const bizBody = unwrapApiData<{ businesses: Array<{ id: string; displayName: string }> }>(
-    await bizRes.json(),
-  );
-  const biz = bizBody.businesses[0];
-  if (!biz) throw new Error('No business linked to this account');
-  return {
+  const signedIn: MobileSession = {
     accessToken: login.accessToken,
-    businessId: biz.id,
-    businessName: biz.displayName,
+    refreshToken: login.refreshToken,
+    businessId: '',
+    businessName: '',
     email: login.user.email,
   };
+  const { businesses } = await apiReq<{ businesses: Array<{ id: string; displayName: string }> }>(
+    baseUrl, 'GET', '/api/v1/businesses', signedIn, undefined, undefined, fetchImpl,
+  );
+  const biz = businesses[0];
+  if (!biz) throw new Error('No business linked to this account');
+  return { ...signedIn, businessId: biz.id, businessName: biz.displayName };
 }
 
 export async function askMobileAssistant(
@@ -296,51 +412,43 @@ export async function updateMobilePreferences(
   return apiReq(baseUrl, 'PUT', '/api/v1/commerce/preferences', session, prefs);
 }
 
+/** Records cash received from a customer. */
 export async function recordQuickPayment(
   baseUrl: string,
   session: MobileSession,
   customerId: string,
   amountPaise: number,
-  reference = 'UPI',
+  key: string,
+  fetchImpl: typeof fetch = fetch,
 ) {
-  const cbRes = await apiReq<{ cashBankAccounts?: Array<{ id: string }>; accounts?: Array<{ id: string }> }>(
-    baseUrl,
-    'GET',
-    '/api/v1/accounting/cash-bank-accounts',
-    session,
+  const tills = await apiReq<Array<{ id: string; accountKind: string; isActive: boolean }>>(
+    baseUrl, 'GET', '/api/v1/accounting/cash-bank-accounts', session, undefined, undefined, fetchImpl,
   );
-  let cashBankAccountId = (cbRes.cashBankAccounts ?? cbRes.accounts ?? [])[0]?.id;
-  if (!cashBankAccountId) {
-    const coa = await apiReq<
-      | Array<{ id: string; code: string }>
-      | { accounts: Array<{ id: string; code: string }> }
-    >(baseUrl, 'GET', '/api/v1/accounting/accounts', session);
-    const accList = Array.isArray(coa) ? coa : coa.accounts ?? [];
-    const cashGl = accList.find((a) => a.code === '1010') ?? accList.find((a) => a.code === '1020');
-    if (!cashGl) throw new Error('Cash/Bank GL account (1010/1020) not found');
-    const created = await apiReq<{ id: string }>(
+  let till = tills.find((t) => t.accountKind === 'CASH' && t.isActive);
+  if (!till) {
+    const accounts = await apiReq<Array<{ id: string; code: string }>>(
+      baseUrl, 'GET', '/api/v1/accounting/accounts', session, undefined, undefined, fetchImpl,
+    );
+    const cash = accounts.find((a) => a.code === '1010');
+    if (!cash) throw new Error('The cash account (1010) is missing from the accounts list.');
+    till = await apiReq<{ id: string; accountKind: string; isActive: boolean }>(
       baseUrl,
       'POST',
       '/api/v1/accounting/cash-bank-accounts',
       session,
-      { name: 'Main Cash Till', kind: 'CASH', accountId: cashGl.id },
+      { type: 'CASH', name: 'Cash', ledgerAccountId: cash.id },
+      undefined,
+      fetchImpl,
     );
-    cashBankAccountId = created.id;
   }
   return apiReq(
     baseUrl,
     'POST',
     '/api/v1/accounting/subledger/receipts',
     session,
-    {
-      customerId,
-      cashBankAccountId,
-      receiptDate: todayIso(),
-      amountPaise,
-      allocations: [],
-      reference,
-    },
-    `mob-rcpt-${nonce()}`,
+    { customerId, cashBankAccountId: till.id, receiptDate: todayIst(), amountPaise, allocations: [], reference: 'Cash' },
+    key,
+    fetchImpl,
   );
 }
 
@@ -354,19 +462,42 @@ export async function listUserBusinessesMobile(baseUrl: string, session: MobileS
 }
 
 export async function createNewBusinessMobile(baseUrl: string, session: MobileSession, displayName: string) {
-  const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/v1/businesses`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${session.accessToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      displayName,
-      legalName: `${displayName} Pvt Ltd`,
-      baseCurrency: 'INR',
-      timezone: 'Asia/Kolkata',
-      fiscalYearStartMonth: 4,
-    }),
+  return apiReq<{ business: { id: string; displayName: string } }>(baseUrl, 'POST', '/api/v1/businesses', session, {
+    displayName,
+    legalName: displayName,
+    baseCurrency: 'INR',
+    timezone: 'Asia/Kolkata',
+    fiscalYearStartMonth: 4,
   });
-  if (!res.ok) throw new Error(`Create business failed (${res.status})`);
-  return unwrapApiData<{ business: { id: string; displayName: string } }>(await res.json());
+}
+
+/** The shop's own details. All of them are printed on its bills. */
+export interface ShopDetails {
+  displayName: string;
+  legalName: string;
+  address: string | null;
+  phone: string | null;
+  gstin: string | null;
+  billTrialCopy: boolean;
+}
+
+export async function getShopDetailsMobile(baseUrl: string, session: MobileSession, fetchImpl: typeof fetch = fetch) {
+  const { business } = await apiReq<{ business: ShopDetails }>(
+    baseUrl, 'GET', `/api/v1/businesses/${session.businessId}`, session, undefined, undefined, fetchImpl,
+  );
+  return business;
+}
+
+export async function saveShopDetailsMobile(
+  baseUrl: string,
+  session: MobileSession,
+  details: Omit<ShopDetails, 'gstin'> & { gstin?: string },
+  fetchImpl: typeof fetch = fetch,
+) {
+  const { business } = await apiReq<{ business: ShopDetails }>(
+    baseUrl, 'PATCH', `/api/v1/businesses/${session.businessId}`, session, details, undefined, fetchImpl,
+  );
+  return business;
 }
 
 export async function getCustomerDetailMobile(baseUrl: string, session: MobileSession, customerId: string) {
@@ -399,8 +530,8 @@ export async function createSalesReturnMobile(baseUrl: string, session: MobileSe
     'POST',
     `/api/v1/commerce/sales/${saleId}/returns`,
     session,
-    { returnDate: todayIso(), reason: 'Mobile customer return', lines: [{ saleLineId, quantity: qty }] },
-    `mob-sret-${nonce()}`,
+    { returnDate: todayIst(), reason: 'Mobile customer return', lines: [{ saleLineId, quantity: qty }] },
+    newIdempotencyKey(),
   );
 }
 
@@ -446,7 +577,7 @@ export async function createPurchaseOrderMobile(baseUrl: string, session: Mobile
     'POST',
     '/api/v1/commerce/purchase-orders',
     session,
-    { supplierId, orderDate: todayIso(), lines: [{ variantId, quantity: `${qty}.000000`, unitCostPaise }] },
+    { supplierId, orderDate: todayIst(), lines: [{ variantId, quantity: `${qty}.000000`, unitCostPaise }] },
   );
 }
 
@@ -456,7 +587,7 @@ export async function createBlindStocktakeMobile(baseUrl: string, session: Mobil
     'POST',
     '/api/v1/commerce/stocktakes',
     session,
-    { stocktakeDate: todayIso(), blindCount: true, variantIds: [variantId] },
+    { stocktakeDate: todayIst(), blindCount: true, variantIds: [variantId] },
   );
 }
 

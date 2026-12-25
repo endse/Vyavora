@@ -63,8 +63,8 @@ const starterMessages: ChatMessage[] = [
   {
     id: "welcome",
     role: "agent",
-    text: "Good morning, Arjun. I’ve composed your business overview and checked what needs attention. Ask me to inspect a ledger, prepare a draft, or explain this month’s numbers.",
-    time: "09:41",
+    text: "Hello. I’ve composed your business overview and checked what needs attention. Ask me to inspect a ledger, prepare a draft, or explain this month’s numbers.",
+    time: "",
   },
 ];
 

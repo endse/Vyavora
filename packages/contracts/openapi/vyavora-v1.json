@@ -1464,6 +1464,20 @@
         ]
       }
     },
+    "/api/v1/commerce/inventory/opening-stock": {
+      "post": {
+        "operationId": "CommerceController_createOpeningStock",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/inventory/repack": {
       "post": {
         "operationId": "CommerceController_repack",
@@ -2156,6 +2170,60 @@
             "name": "saleId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/notes": {
+      "patch": {
+        "operationId": "CommerceController_updateSaleNotes",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
+    "/api/v1/commerce/sales/{saleId}/bill.pdf": {
+      "get": {
+        "operationId": "CommerceController_getSaleBill",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paper",
+            "required": true,
+            "in": "query",
             "schema": {
               "type": "string"
             }

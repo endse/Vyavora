@@ -97,6 +97,8 @@ export interface SaleAttachment {
   addedAt: string;
   src?: string;
   local?: boolean;
+  /** Chosen on this device and not uploaded yet. */
+  file?: File;
 }
 
 export interface SaleRecord {
@@ -109,6 +111,8 @@ export interface SaleRecord {
   description: string;
   attachments: SaleAttachment[];
   status: "draft" | "unpaid" | "part-paid" | "paid" | "overdue";
+  /** Items, notes and files have been loaded; the sales list does not carry them. */
+  detailed?: boolean;
   createdAt: string;
   updatedAt: string;
 }

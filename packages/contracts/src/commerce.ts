@@ -144,6 +144,13 @@ export type CreateSaleDto = z.infer<typeof CreateSaleSchema>;
 export const QuoteSaleSchema = CreateSaleSchema.omit({ tenders: true });
 export type QuoteSaleDto = z.infer<typeof QuoteSaleSchema>;
 
+/** The only part of a posted sale that can change; amounts are corrected with a return. */
+export const UpdateSaleNotesSchema = z.object({ description: z.string().trim().max(500) });
+export type UpdateSaleNotesDto = z.infer<typeof UpdateSaleNotesSchema>;
+
+export const BillPaperSchema = z.enum(['A4', 'A5']);
+export type BillPaper = z.infer<typeof BillPaperSchema>;
+
 /** Why stock was written off. A miscount reverses no GST credit because the goods never left. */
 export const StockLossReasonSchema = z.enum([
   'THEFT_DAMAGE',
@@ -261,6 +268,25 @@ export const CreatePurchaseReturnSchema = z.object({
   lines: z.array(PurchaseReturnLineInputSchema).min(1),
 });
 export type CreatePurchaseReturnDto = z.infer<typeof CreatePurchaseReturnSchema>;
+
+// --- Opening stock ---
+
+export const OpeningStockLineSchema = z.object({
+  variantId: z.string().uuid(),
+  /** Defaults to the product's base unit; quantity and cost are both in this unit. */
+  uomId: z.string().uuid().optional(),
+  quantity: PositiveQuantityDecimalSchema,
+  /** What the shop paid, before GST it claimed as credit. */
+  unitCostPaise: PositivePaiseSchema,
+  batchCode: z.string().trim().min(1).max(64).optional(),
+  expiryDate: IsoDateSchema.optional(),
+});
+
+export const CreateOpeningStockSchema = z.object({
+  asOfDate: IsoDateSchema,
+  lines: z.array(OpeningStockLineSchema).min(1).max(500),
+});
+export type CreateOpeningStockDto = z.infer<typeof CreateOpeningStockSchema>;
 
 // --- Stocktake & Repacking ---
 

@@ -34,6 +34,7 @@ export function formatInrFromPaise(paise: number | null): string {
   if (paise === null) return '—';
   const rupees = paise / 100;
   return `₹${rupees.toLocaleString('en-IN', {
+    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
     maximumFractionDigits: paise % 100 === 0 ? 0 : 2,
   })}`;
 }

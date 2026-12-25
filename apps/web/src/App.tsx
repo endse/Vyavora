@@ -7,6 +7,8 @@ import { CommandCenter } from './components/command-center';
 import { ConceptExplorer } from './components/concept-explorer';
 import { VoiceAssistant } from './components/voice-assistant';
 import { VyavoraProvider, useVyavora } from './components/vyavora-provider';
+import { apiRequest } from './lib/api-client';
+import { showDemo } from './lib/demo';
 import { navigateTo, usePathname } from './lib/next-navigation-shim';
 
 export interface AppProps {
@@ -23,12 +25,19 @@ function LiveBackendBar({
   const { session, setSession, activeBusiness, toasts, dismissToast } = useVyavora();
   const pathname = usePathname();
 
+  // Ends the sign-in on the server too. The browser signs out even when that cannot be reached.
+  const signOut = () => {
+    void apiRequest('/api/v1/auth/logout', { method: 'POST', token: session?.accessToken })
+      .catch(() => {})
+      .finally(() => setSession(null));
+  };
+
   const links = [
-    { href: '/', label: 'Concepts', active: pathname === '/' },
-    { href: '/command', label: 'Command', active: pathname.startsWith('/command') },
+    ...(showDemo ? [{ href: '/', label: 'Concepts', active: pathname === '/' }] : []),
+    { href: '/command', label: 'Command', active: pathname.startsWith('/command') || (!showDemo && pathname === '/') },
     { href: '/workspace', label: 'Agent', active: pathname.startsWith('/workspace') },
     { href: '/voice', label: 'Voice', active: pathname.startsWith('/voice') },
-    { href: '/android', label: 'Android', active: pathname.startsWith('/android') },
+    ...(showDemo ? [{ href: '/android', label: 'Android', active: pathname.startsWith('/android') }] : []),
   ];
 
   return (
@@ -83,7 +92,7 @@ function LiveBackendBar({
           {session ? (
             <button
               type="button"
-              onClick={() => setSession(null)}
+              onClick={signOut}
               className="rounded-lg border border-lime/35 bg-lime/12 px-2.5 py-1 text-[11px] font-semibold text-lime transition-colors hover:bg-lime/20"
             >
               Sign out
@@ -94,7 +103,7 @@ function LiveBackendBar({
               onClick={onOpenAuth}
               className="rounded-lg bg-lime px-3 py-1 text-[11px] font-semibold text-limeink transition-opacity hover:opacity-90"
             >
-              Sign In / Demo Store
+              {showDemo ? 'Sign In / Demo Store' : 'Sign In'}
             </button>
           )}
         </div>
@@ -137,6 +146,7 @@ function RoutedWorkspace(): ReactElement {
   if (pathname.startsWith('/command')) return <CommandCenter />;
   if (pathname.startsWith('/workspace')) return <AgentWorkspace />;
   if (pathname.startsWith('/voice')) return <VoiceAssistant />;
+  if (!showDemo) return <CommandCenter />;
   if (pathname.startsWith('/android')) return <AndroidPrototype />;
   return <ConceptExplorer />;
 }

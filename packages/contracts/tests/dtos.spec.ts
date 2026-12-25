@@ -121,6 +121,12 @@ describe('business DTO contracts', () => {
       'Ganesh Supermart',
     );
     expect(UpdateBusinessSchema.safeParse({ baseCurrency: 'EUR' }).success).toBe(false);
+    // Clearing the address or phone takes it off the bill.
+    expect(UpdateBusinessSchema.parse({ address: null, phone: null, billTrialCopy: true })).toEqual({
+      address: null,
+      phone: null,
+      billTrialCopy: true,
+    });
   });
 
   it('validates InviteMemberSchema, CreateRoleSchema, and UpdatePolicySchema', () => {

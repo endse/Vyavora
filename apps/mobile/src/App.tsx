@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   Platform,
   Pressable,
@@ -36,7 +36,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   TrendingUp,
-  TriangleAlert,
   Truck,
   UsersRound,
   WalletCards,
@@ -57,7 +56,11 @@ import {
   createQuickGrn,
   createQuickSale,
   fetchMobileSnapshot,
+  getCurrentSession,
   loginLiveMobileStore,
+  logoutMobile,
+  onSessionChange,
+  setCurrentSession,
   updateMobilePreferences,
   type MobileSession,
   type MobileSnapshot,
@@ -68,11 +71,14 @@ import {
   type Phase2ActionResult,
   type Phase2E2eResult,
 } from './api/phase2-e2e-flow';
+import { loadSession, storeSession } from './api/session';
 import { AgentActionCards } from './components/AgentActionCards';
 import { ActionSheetModal, type QuickSheetKind } from './components/ActionSheetModal';
 import { ModuleSheets, type ModuleSheetKind } from './components/ModuleSheets';
 import { PulseChart } from './components/PulseChart';
+import { ShopDetailsScreen } from './components/ShopDetailsScreen';
 import { VoiceOverlay } from './components/VoiceOverlay';
+import { showDemo } from './lib/demo';
 import {
   getRuntimeBridges,
   type ExtendedBiometricsAvailability,
@@ -123,14 +129,15 @@ export function App({
   const [moduleSheet, setModuleSheet] = useState<ModuleSheetKind>(null);
   const [moduleSheetSelectedId, setModuleSheetSelectedId] = useState<string | null>(null);
   const [voiceLanguage, setVoiceLanguage] = useState<string>('English (India)');
-  const [sheetBusy, setSheetBusy] = useState(false);
+  const [shopDetailsOpen, setShopDetailsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HealthSnapshot | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [bioInfo, setBioInfo] = useState<ExtendedBiometricsAvailability | null>(null);
 
-  const [session, setSession] = useState<MobileSession | null>(null);
+  const [session, showSession] = useState<MobileSession | null>(null);
+  const businessRef = useRef('');
   const [snapshot, setSnapshot] = useState<MobileSnapshot | null>(null);
   const [storeLoading, setStoreLoading] = useState(false);
 
@@ -160,10 +167,44 @@ export function App({
   const refreshSnapshot = useCallback(
     async (activeSession: MobileSession) => {
       const snap = await fetchMobileSnapshot(apiBaseUrl, activeSession);
-      setSnapshot(snap);
+      // Slow figures from a business the person has since left must not be shown.
+      if (businessRef.current === activeSession.businessId) setSnapshot(snap);
     },
     [apiBaseUrl],
   );
+
+  /** Shows a sign-in, uses it for requests and keeps it on the phone. Null signs out. */
+  const setSession = useCallback((next: MobileSession | null) => {
+    if (businessRef.current !== (next?.businessId ?? '')) setSnapshot(null);
+    businessRef.current = next?.businessId ?? '';
+    setCurrentSession(next);
+    showSession(next);
+    storeSession(next).catch(() => showToast('The phone could not keep you signed in.'));
+  }, [showToast]);
+
+  /** Something was saved. If only the figures fail to reload, it must not look unsaved. */
+  const reloadFigures = useCallback(
+    (activeSession: MobileSession) =>
+      refreshSnapshot(activeSession).catch(() => showToast('Saved, but the figures could not be updated.')),
+    [refreshSnapshot, showToast],
+  );
+
+  useEffect(
+    () =>
+      onSessionChange((next) => {
+        setSession(next);
+        if (!next) showToast('Your sign-in has ended. Sign in again.');
+      }),
+    [setSession, showToast],
+  );
+
+  useEffect(() => {
+    void loadSession().then((saved) => {
+      if (!saved || businessRef.current) return;
+      setSession(saved);
+      refreshSnapshot(saved).catch((e: unknown) => showToast(e instanceof Error ? e.message : String(e)));
+    });
+  }, [refreshSnapshot, setSession, showToast]);
 
   const handleConnectLiveStore = useCallback(async () => {
     setStoreLoading(true);
@@ -171,13 +212,13 @@ export function App({
       const next = await bootstrapLiveMobileStore(apiBaseUrl);
       setSession(next);
       await refreshSnapshot(next);
-      showToast('Live PostgreSQL 17 store connected');
+      showToast('Demo store opened');
     } catch (err) {
       showToast(`Connect error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setStoreLoading(false);
     }
-  }, [apiBaseUrl, refreshSnapshot, showToast]);
+  }, [apiBaseUrl, refreshSnapshot, setSession, showToast]);
 
   useEffect(() => {
     if (!voiceActive) return;
@@ -247,16 +288,16 @@ export function App({
     setVoiceTranscript(prompt);
     handleTestVoice();
     if (!session) {
-      setVoiceResponse('Connect your live PostgreSQL store on Home to query real INR figures.');
+      setVoiceResponse('Sign in first, then ask again.');
       return;
     }
-    setVoiceResponse('Querying live PostgreSQL via Vyavora Assistant...');
+    setVoiceResponse('Checking your books…');
     void askMobileAssistant(apiBaseUrl, session, prompt, voiceLanguage)
       .then((res) => {
-        setVoiceResponse(`[${res.message.componentId}] ${res.message.text}`);
+        setVoiceResponse(res.message.text);
       })
       .catch((err) => {
-        setVoiceResponse(`Assistant error: ${err instanceof Error ? err.message : String(err)}`);
+        setVoiceResponse(`Could not answer. ${err instanceof Error ? err.message : String(err)}`);
       });
   };
 
@@ -304,12 +345,12 @@ export function App({
     }
   };
 
-  const ensureSession = async (): Promise<MobileSession> => {
-    if (session) return session;
-    const next = await bootstrapLiveMobileStore(apiBaseUrl);
-    setSession(next);
-    return next;
+  const requireSession = (): MobileSession => {
+    if (!session) throw new Error('Sign in first.');
+    return session;
   };
+
+  const openQuickSheet = (kind: QuickSheetKind) => (session ? setSheetKind(kind) : openModuleSheet('auth'));
 
   const openModuleSheet = useCallback((kind: ModuleSheetKind, id?: string) => {
     setModuleSheetSelectedId(id ?? null);
@@ -337,17 +378,17 @@ export function App({
       : netSales > 0
         ? ((netProfit / netSales) * 100).toFixed(1)
         : '0.0';
-  const lowStockProducts = (snapshot?.products ?? []).slice(0, 2);
-  const topCustomers = [...(snapshot?.customers ?? [])].slice(0, 3);
-  const ownerFirstName = session ? session.email.split('@')[0]?.replace(/[._-].*$/, '') || 'Owner' : 'Arjun';
+  const someProducts = (snapshot?.products ?? []).slice(0, 2);
+  const someCustomers = [...(snapshot?.customers ?? [])].slice(0, 3);
+  const ownerFirstName = session ? session.email.split('@')[0]?.replace(/[._-].*$/, '') || 'Owner' : '';
   const ownerDisplay = ownerFirstName.charAt(0).toUpperCase() + ownerFirstName.slice(1);
-  const ownerInitials = session ? getInitials(session.businessName) : 'AS';
+  const ownerInitials = session ? getInitials(session.businessName) : 'VY';
   const dockVisible = voiceActive && !voiceExpanded;
 
   const apiBadgeText = health
     ? `API: ${health.status.toUpperCase()} | DB: ${health.db.toUpperCase()} | REDIS: ${health.redis.toUpperCase()}`
     : healthError
-      ? `API: ERROR (${healthError})`
+      ? showDemo ? `API: ERROR (${healthError})` : 'Cannot reach Vyavora. Check the internet connection.'
       : 'API: CHECKING...';
 
   const homeSectionOrder: Array<'briefing' | 'kpis' | 'actions' | 'pulse' | 'customers' | 'approvals' | 'stock'> =
@@ -394,23 +435,25 @@ export function App({
         </View>
       </View>
 
-      {/* Compact Live Telemetry Pill */}
-      <View
-        style={[
-          styles.telemetryPill,
-          health?.status === 'ok' ? styles.telemetryOk : healthError ? styles.telemetryErr : styles.telemetryPending,
-        ]}
-      >
+      {/* The shop's app only mentions the server when it cannot be reached. */}
+      {(showDemo || healthError) && (
         <View
           style={[
-            styles.telemetryDot,
-            { backgroundColor: health?.status === 'ok' ? palette.green : healthError ? palette.red : palette.amber },
+            styles.telemetryPill,
+            health?.status === 'ok' ? styles.telemetryOk : healthError ? styles.telemetryErr : styles.telemetryPending,
           ]}
-        />
-        <Text style={styles.telemetryText} testID="api-health-status">
-          {apiBadgeText}
-        </Text>
-      </View>
+        >
+          <View
+            style={[
+              styles.telemetryDot,
+              { backgroundColor: health?.status === 'ok' ? palette.green : healthError ? palette.red : palette.amber },
+            ]}
+          />
+          <Text style={styles.telemetryText} testID="api-health-status">
+            {apiBadgeText}
+          </Text>
+        </View>
+      )}
 
       {toast && (
         <View style={styles.toastBox}>
@@ -427,17 +470,17 @@ export function App({
               accessibilityLabel="btn-switch-business"
               testID="btn-switch-business"
               style={styles.bizCard}
-              onPress={() => openModuleSheet('business')}
+              onPress={() => openModuleSheet(session ? 'business' : 'auth')}
             >
               <View style={styles.bizIconBox}>
                 <Building2 size={18} color={palette.lime} />
               </View>
               <View style={styles.flex1}>
                 <Text style={styles.bizCardName} numberOfLines={1}>
-                  {session ? session.businessName : 'Connect a business'}
+                  {session ? session.businessName : 'Not signed in'}
                 </Text>
                 <Text style={styles.bizCardSub} numberOfLines={1}>
-                  {session ? 'Retail / Wholesale • India (IST) • INR' : 'Tap to sign in or seed live store'}
+                  {session ? 'India • INR' : 'Tap to sign in'}
                 </Text>
               </View>
               <ChevronDown size={18} color={palette.muted} />
@@ -448,38 +491,37 @@ export function App({
               <View style={styles.syncRow}>
                 <View style={[styles.syncDot, { backgroundColor: session ? palette.green : palette.amber }]} />
                 <Text style={styles.syncText}>
-                  {getGreetingDateLabel()} · {session ? 'All books synced' : 'Live PG ready'}
+                  {getGreetingDateLabel()}
                 </Text>
               </View>
               <Text style={styles.heroGreeting}>
-                {`Good morning,\n${ownerDisplay}.`}
+                {session ? `Hello,\n${ownerDisplay}.` : 'Welcome to Vyavora.'}
               </Text>
             </View>
 
-            {/* Connect Store Hero CTA (only before connecting) */}
             {!session && (
               <View style={styles.connectCard}>
-                <View style={styles.connectHead}>
-                  <Sparkles size={15} color={palette.lime} />
-                  <Text style={styles.connectEyebrow}>LIVE POSTGRESQL 17 WORKSPACE</Text>
-                </View>
-                <Text style={styles.connectTitle}>
-                  Seed &amp; connect a live Indian retail store with real FIFO stock and double-entry books
-                </Text>
-                <Pressable
-                  accessibilityLabel="btn-connect-store"
-                  testID="btn-connect-store"
-                  style={[styles.primaryBtn, storeLoading && styles.disabled]}
-                  disabled={storeLoading}
-                  onPress={() => {
-                    void handleConnectLiveStore();
-                  }}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {storeLoading ? 'Seeding Live Store…' : 'Launch Live Store'}
-                  </Text>
+                <Text style={styles.connectTitle}>Sign in to see your shop&apos;s sales, stock and dues.</Text>
+                <Pressable accessibilityLabel="btn-sign-in" style={styles.primaryBtn} onPress={() => openModuleSheet('auth')}>
+                  <Text style={styles.primaryBtnText}>Sign in</Text>
                   <ArrowRight size={16} color={palette.limeInk} />
                 </Pressable>
+                {showDemo && (
+                  <Pressable
+                    accessibilityLabel="btn-connect-store"
+                    testID="btn-connect-store"
+                    style={[styles.primaryBtn, storeLoading && styles.disabled]}
+                    disabled={storeLoading}
+                    onPress={() => {
+                      void handleConnectLiveStore();
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {storeLoading ? 'Opening demo store…' : 'Launch Live Store'}
+                    </Text>
+                    <ArrowRight size={16} color={palette.limeInk} />
+                  </Pressable>
+                )}
               </View>
             )}
 
@@ -511,6 +553,8 @@ export function App({
             {/* Reorderable Home Sections matching exact reference */}
             {homeSectionOrder.map((key) => {
               if (key === 'briefing') {
+                // No figures yet: say nothing rather than claim the shop has ₹0.
+                if (!snapshot) return null;
                 return (
                   <View key="briefing" style={styles.briefingCard}>
                     <View style={styles.briefingBar} />
@@ -521,7 +565,7 @@ export function App({
                       <Text style={styles.briefingEyebrow}>{MODE_COPY[mode].label}</Text>
                       <View style={styles.priorityPill}>
                         <Text style={styles.priorityPillText}>
-                          {pendingApprovals.length + lowStockProducts.length} priorities
+                          {pendingApprovals.length} to approve
                         </Text>
                       </View>
                     </View>
@@ -533,13 +577,13 @@ export function App({
                           <Text style={styles.briefingStrong}>
                             {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '₹0'}
                           </Text>{' '}
-                          in net sales. {snapshot?.trialBalanceBalanced ? 'Trial Balance & Balance Sheet are verified balanced.' : 'Connect store to verify live GL parity.'}
+                          in net sales. {snapshot?.trialBalanceBalanced ? 'The books balance.' : ''}
                         </>
                       ) : mode === 'operations' ? (
                         <>
                           Start with counter actions and{' '}
-                          <Text style={styles.briefingStrong}>{snapshot?.kpis.productCount ?? 0} tracked SKUs</Text>.{' '}
-                          {pendingApprovals.length} approvals remain in the owner authorization queue.
+                          <Text style={styles.briefingStrong}>{snapshot?.kpis.productCount ?? 0} products</Text>.{' '}
+                          {pendingApprovals.length} approvals are waiting for you.
                         </>
                       ) : (
                         <>
@@ -551,7 +595,7 @@ export function App({
                           <Text style={styles.briefingStrong}>
                             {snapshot ? compactInrFromPaise(snapshot.kpis.inventoryValuePaise) : '₹0'}
                           </Text>{' '}
-                          in FIFO stock, and {pendingApprovals.length} pending approvals.
+                          in stock, and {pendingApprovals.length} pending approvals.
                         </>
                       )}
                     </Text>
@@ -587,7 +631,7 @@ export function App({
                         {snapshot ? compactInrFromPaise(snapshot.kpis.salesPaise) : '—'}
                       </Text>
                       <Text style={styles.kpiDeltaPos}>
-                        {snapshot ? `${snapshot.kpis.salesCount} invoices` : 'Connect store'}
+                        {snapshot ? `${snapshot.kpis.salesCount} invoices` : ''}
                       </Text>
                     </Pressable>
 
@@ -600,7 +644,7 @@ export function App({
                         {snapshot ? compactInrFromPaise(snapshot.kpis.profitPaise) : '—'}
                       </Text>
                       <Text style={styles.kpiDeltaPos}>
-                        {snapshot?.trialBalanceBalanced ? `TB OK · ${netMarginPct}%` : 'Live ledger'}
+                        {snapshot?.trialBalanceBalanced ? `${netMarginPct}% of sales` : ''}
                       </Text>
                     </Pressable>
 
@@ -613,20 +657,20 @@ export function App({
                         {snapshot ? compactInrFromPaise(snapshot.kpis.receivablesPaise) : '—'}
                       </Text>
                       <Text style={styles.kpiDeltaWarn}>
-                        {snapshot ? `${snapshot.kpis.customerCount} customers` : 'AR derived'}
+                        {snapshot ? `${snapshot.kpis.customerCount} customers` : ''}
                       </Text>
                     </Pressable>
 
                     <Pressable style={styles.kpiCard} onPress={() => openModuleSheet('products')}>
                       <View style={styles.kpiHead}>
-                        <Text style={styles.kpiLabel}>FIFO stock</Text>
+                        <Text style={styles.kpiLabel}>Stock value</Text>
                         <Package size={16} color={palette.amber} />
                       </View>
                       <Text style={styles.kpiValue}>
                         {snapshot ? compactInrFromPaise(snapshot.kpis.inventoryValuePaise) : '—'}
                       </Text>
                       <Text style={styles.kpiDeltaWarn}>
-                        {snapshot ? `${snapshot.kpis.productCount} SKUs · GL 1200` : 'Reorder watch'}
+                        {snapshot ? `${snapshot.kpis.productCount} products` : ''}
                       </Text>
                     </Pressable>
                   </View>
@@ -649,28 +693,28 @@ export function App({
                           bg: palette.limeSoft,
                           border: palette.limeBorder,
                           icon: <IndianRupee size={19} color={palette.lime} />,
-                          onPress: () => setSheetKind('sale'),
+                          onPress: () => openQuickSheet('sale'),
                         },
                         {
                           label: 'Stock in',
                           bg: palette.blueSoft,
                           border: palette.blueBorder,
                           icon: <PackagePlus size={19} color={palette.blue} />,
-                          onPress: () => setSheetKind('stock'),
+                          onPress: () => openQuickSheet('stock'),
                         },
                         {
                           label: 'Purchase',
                           bg: palette.amberSoft,
                           border: palette.amberBorder,
                           icon: <FileText size={19} color={palette.amber} />,
-                          onPress: () => openModuleSheet('purchase'),
+                          onPress: () => openModuleSheet(session ? 'purchase' : 'auth'),
                         },
                         {
                           label: 'Expense',
                           bg: palette.redSoft,
                           border: palette.redBorder,
                           icon: <ReceiptText size={19} color={palette.red} />,
-                          onPress: () => setSheetKind('expense'),
+                          onPress: () => openQuickSheet('expense'),
                         },
                       ].map((qa) => (
                         <Pressable key={qa.label} style={styles.quickTile} onPress={qa.onPress}>
@@ -703,13 +747,13 @@ export function App({
                 );
               }
 
-              if (key === 'customers' && topCustomers.length > 0) {
+              if (key === 'customers' && someCustomers.length > 0) {
                 return (
                   <View key="customers" style={styles.sectionBlock}>
                     <View style={styles.sectionHead}>
                       <View>
-                        <Text style={styles.sectionTitle}>Collect first</Text>
-                        <Text style={styles.sectionSub}>Highest customer balances</Text>
+                        <Text style={styles.sectionTitle}>Customers</Text>
+                        <Text style={styles.sectionSub}>Tap one to see what they owe</Text>
                       </View>
                       <Pressable style={styles.linkBtn} onPress={() => openModuleSheet('customers')}>
                         <Text style={styles.linkText}>View all</Text>
@@ -717,10 +761,10 @@ export function App({
                       </Pressable>
                     </View>
                     <View style={styles.groupCard}>
-                      {topCustomers.map((c, idx) => (
+                      {someCustomers.map((c, idx) => (
                         <Pressable
                           key={c.id}
-                          style={[styles.groupRow, idx < topCustomers.length - 1 && styles.rowBorder]}
+                          style={[styles.groupRow, idx < someCustomers.length - 1 && styles.rowBorder]}
                           onPress={() => openModuleSheet('customer-detail', c.id)}
                         >
                           <View style={styles.custInitials}>
@@ -731,15 +775,8 @@ export function App({
                               <Text style={styles.rowTitle} numberOfLines={1}>
                                 {c.displayName}
                               </Text>
-                              <View style={styles.warnDot} />
                             </View>
                             <Text style={styles.rowSub}>{c.phone || 'Customer account'}</Text>
-                          </View>
-                          <View style={styles.rightCol}>
-                            <Text style={styles.rowAmount}>
-                              {c.creditLimitPaise ? compactInrFromPaise(c.creditLimitPaise) : 'Limit'}
-                            </Text>
-                            <Text style={styles.rowSubMono}>AR</Text>
                           </View>
                           <ChevronRight size={16} color={palette.faint} />
                         </Pressable>
@@ -755,7 +792,7 @@ export function App({
                     <View style={styles.sectionHead}>
                       <View>
                         <Text style={styles.sectionTitle}>Needs authorization</Text>
-                        <Text style={styles.sectionSub}>Agent-prepared drafts</Text>
+                        <Text style={styles.sectionSub}>Waiting for your decision</Text>
                       </View>
                       <Pressable style={styles.linkBtn} onPress={() => setTab('approvals')}>
                         <Text style={styles.linkText}>{pendingApprovals.length} pending</Text>
@@ -784,13 +821,13 @@ export function App({
                 );
               }
 
-              if (key === 'stock' && lowStockProducts.length > 0) {
+              if (key === 'stock' && someProducts.length > 0) {
                 return (
                   <View key="stock" style={styles.sectionBlock}>
                     <View style={styles.sectionHead}>
                       <View>
-                        <Text style={styles.sectionTitle}>Stock watch</Text>
-                        <Text style={styles.sectionSub}>Live catalog &amp; FIFO valuation</Text>
+                        <Text style={styles.sectionTitle}>Products</Text>
+                        <Text style={styles.sectionSub}>From your product list</Text>
                       </View>
                       <Pressable style={styles.linkBtn} onPress={() => openModuleSheet('products')}>
                         <Text style={styles.linkText}>Manage</Text>
@@ -798,14 +835,14 @@ export function App({
                       </Pressable>
                     </View>
                     <View style={styles.groupCard}>
-                      {lowStockProducts.map((p, idx) => (
+                      {someProducts.map((p, idx) => (
                         <Pressable
                           key={p.id}
-                          style={[styles.groupRow, idx < lowStockProducts.length - 1 && styles.rowBorder]}
+                          style={[styles.groupRow, idx < someProducts.length - 1 && styles.rowBorder]}
                           onPress={() => openModuleSheet('products')}
                         >
                           <View style={styles.warnIconBox}>
-                            <TriangleAlert size={17} color={palette.amber} />
+                            <Package size={17} color={palette.amber} />
                           </View>
                           <View style={styles.flex1}>
                             <Text style={styles.rowTitle} numberOfLines={1}>
@@ -813,7 +850,7 @@ export function App({
                             </Text>
                             <Text style={styles.rowSubMono}>{p.variants?.[0]?.sku ?? 'SKU'}</Text>
                           </View>
-                          <Text style={styles.linkText}>Inspect</Text>
+                          <Text style={styles.linkText}>View</Text>
                         </Pressable>
                       ))}
                     </View>
@@ -873,10 +910,6 @@ export function App({
               <ChevronRight size={18} color={palette.lime} />
             </Pressable>
 
-            <Text style={styles.footerNote}>
-              Vyavora Native Android · React Native + Kotlin Modules{'\n'}
-              PostgreSQL 17 FORCE RLS · RustFS S3 · INR Only
-            </Text>
           </>
         )}
 
@@ -904,11 +937,11 @@ export function App({
               <Text style={styles.briefingBody}>
                 Net margin is <Text style={styles.briefingStrong}>{netMarginPct}%</Text>. Trial Balance is{' '}
                 <Text style={styles.briefingStrong}>
-                  {snapshot?.trialBalanceBalanced ? 'BALANCED' : 'awaiting connection'}
+                  {snapshot?.trialBalanceBalanced ? 'BALANCED' : 'not checked yet'}
                 </Text>{' '}
                 and Balance Sheet is{' '}
                 <Text style={styles.briefingStrong}>
-                  {snapshot?.balanceSheetBalanced ? 'BALANCED' : 'awaiting connection'}
+                  {snapshot?.balanceSheetBalanced ? 'BALANCED' : 'not checked yet'}
                 </Text>
                 . Total posted debits:{' '}
                 <Text style={styles.briefingStrong}>
@@ -1015,7 +1048,7 @@ export function App({
             </View>
 
             {approvalFilter === 'pending' && session && (
-              <AgentActionCards apiBaseUrl={apiBaseUrl} session={session} onChanged={() => void refreshSnapshot(session)} />
+              <AgentActionCards apiBaseUrl={apiBaseUrl} session={session} onChanged={() => void reloadFigures(session)} />
             )}
 
             {filteredApprovals.length > 0 ? (
@@ -1041,8 +1074,11 @@ export function App({
                       style={styles.primaryBtn}
                       onPress={() => {
                         void approveQuickStocktake(apiBaseUrl, session, a.entityId)
-                          .then(() => refreshSnapshot(session))
-                          .then(() => showToast('Stocktake variance approved'));
+                          .then(() => {
+                            showToast('Stocktake variance approved');
+                            return reloadFigures(session);
+                          })
+                          .catch((e: unknown) => showToast(`Not approved. ${e instanceof Error ? e.message : String(e)}`));
                       }}
                     >
                       <Text style={styles.primaryBtnText}>Approve Variance</Text>
@@ -1090,7 +1126,7 @@ export function App({
               <View style={styles.sectionHead}>
                 <View>
                   <Text style={styles.sectionTitle}>Modules</Text>
-                  <Text style={styles.sectionSub}>Native touch navigation · live PG 17</Text>
+                  <Text style={styles.sectionSub}>Everything in your business</Text>
                 </View>
               </View>
               <View style={styles.moduleGrid}>
@@ -1101,7 +1137,7 @@ export function App({
                     { id: 'products' as const, label: 'Inventory', count: snapshot?.kpis.productCount ?? 0, icon: <Package size={19} color={palette.lime} /> },
                     { id: 'purchase' as const, label: 'Purchases', count: undefined, icon: <ShoppingCart size={19} color={palette.lime} /> },
                     { id: 'suppliers' as const, label: 'Suppliers', count: snapshot?.kpis.supplierCount ?? 0, icon: <Truck size={19} color={palette.lime} /> },
-                    { id: 'invoice' as const, label: 'Invoices S3', count: undefined, icon: <FileText size={19} color={palette.lime} /> },
+                    { id: 'invoice' as const, label: 'Supplier bills', count: undefined, icon: <FileText size={19} color={palette.lime} /> },
                     { id: 'accounting' as const, label: 'Accounting', count: undefined, icon: <BookOpenText size={19} color={palette.lime} /> },
                     { id: 'settings' as const, label: 'Settings', count: undefined, icon: <Settings size={19} color={palette.lime} /> },
                   ] as const
@@ -1133,7 +1169,7 @@ export function App({
               </Pressable>
               <Pressable style={[styles.groupRow, styles.rowBorder]} onPress={() => openModuleSheet('session')}>
                 <Layers3 size={19} color={palette.lime} />
-                <Text style={[styles.rowTitle, styles.flex1]}>Background session controls</Text>
+                <Text style={[styles.rowTitle, styles.flex1]}>Assistant history</Text>
                 <ChevronRight size={16} color={palette.faint} />
               </Pressable>
               <Pressable style={[styles.groupRow, styles.rowBorder]} onPress={() => openModuleSheet('language')}>
@@ -1143,121 +1179,125 @@ export function App({
               </Pressable>
               <Pressable style={styles.groupRow} onPress={() => openModuleSheet('auth')}>
                 <UsersRound size={19} color={palette.lime} />
-                <Text style={[styles.rowTitle, styles.flex1]}>Account &amp; demo store</Text>
+                <Text style={[styles.rowTitle, styles.flex1]}>Account</Text>
                 <ChevronRight size={16} color={palette.faint} />
               </Pressable>
             </View>
 
-            {/* Native Kotlin Modules & Live E2E Verification */}
-            <View style={styles.diagCard}>
-              <Text style={styles.cardHeading}>Native Kotlin Modules</Text>
-              <Text style={styles.diagText} testID="bridge-mode">
-                Bridge: {bridges.nativeBacked ? 'KOTLIN NATIVE' : 'JS FALLBACK'}
-              </Text>
-              <Text style={styles.diagText} testID="device-info">
-                Device: {bioInfo?.deviceModel ?? 'Detecting...'} • Android {bioInfo?.androidVersion ?? '?'}
-              </Text>
-              <Text style={styles.diagText} testID="biometrics-status">
-                Biometrics: {bioInfo?.available ? 'READY' : (bioInfo?.reason ?? 'CHECKING')}
-              </Text>
-              <Text style={styles.highlightText} testID="voice-state">
-                {voiceLabel}
-              </Text>
-              <Text style={styles.rowSub} testID="offline-pending-count">
-                Pending Offline: {pendingCount} (PENDING)
-              </Text>
-              <View style={styles.buttonRow}>
-                <Pressable
-                  accessibilityLabel="btn-test-voice"
-                  testID="btn-test-voice"
-                  style={[styles.secondaryBtn, styles.flex1]}
-                  onPress={handleTestVoice}
-                >
-                  <Text style={styles.secondaryBtnText}>Test Voice Kotlin</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="btn-queue-offline"
-                  testID="btn-queue-offline"
-                  style={[styles.secondaryBtn, styles.flex1]}
-                  onPress={handleQueueOffline}
-                >
-                  <Text style={styles.secondaryBtnText}>Queue Offline Kotlin</Text>
-                </Pressable>
-              </View>
-            </View>
+            {/* Test buttons for development. Leave them out of the shop's app. */}
+            {showDemo && (
+              <>
+                <View style={styles.diagCard}>
+                  <Text style={styles.cardHeading}>Native Kotlin Modules</Text>
+                  <Text style={styles.diagText} testID="bridge-mode">
+                    Bridge: {bridges.nativeBacked ? 'KOTLIN NATIVE' : 'JS FALLBACK'}
+                  </Text>
+                  <Text style={styles.diagText} testID="device-info">
+                    Device: {bioInfo?.deviceModel ?? 'Detecting...'} • Android {bioInfo?.androidVersion ?? '?'}
+                  </Text>
+                  <Text style={styles.diagText} testID="biometrics-status">
+                    Biometrics: {bioInfo?.available ? 'READY' : (bioInfo?.reason ?? 'CHECKING')}
+                  </Text>
+                  <Text style={styles.highlightText} testID="voice-state">
+                    {voiceLabel}
+                  </Text>
+                  <Text style={styles.rowSub} testID="offline-pending-count">
+                    Pending Offline: {pendingCount} (PENDING)
+                  </Text>
+                  <View style={styles.buttonRow}>
+                    <Pressable
+                      accessibilityLabel="btn-test-voice"
+                      testID="btn-test-voice"
+                      style={[styles.secondaryBtn, styles.flex1]}
+                      onPress={handleTestVoice}
+                    >
+                      <Text style={styles.secondaryBtnText}>Test Voice Kotlin</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel="btn-queue-offline"
+                      testID="btn-queue-offline"
+                      style={[styles.secondaryBtn, styles.flex1]}
+                      onPress={handleQueueOffline}
+                    >
+                      <Text style={styles.secondaryBtnText}>Queue Offline Kotlin</Text>
+                    </Pressable>
+                  </View>
+                </View>
 
-            <View style={styles.diagCard}>
-              <Text style={styles.cardHeading}>Live Phase 1 Accounting E2E</Text>
-              <Pressable
-                accessibilityLabel="btn-run-e2e"
-                testID="btn-run-e2e"
-                style={[styles.primaryBtn, e2eRunning && styles.disabled]}
-                disabled={e2eRunning}
-                onPress={() => {
-                  void handleRunLiveE2e();
-                }}
-              >
-                <Text style={styles.primaryBtnText}>
-                  {e2eRunning ? 'Running E2E...' : 'Run Live Phase 1 E2E'}
-                </Text>
-              </Pressable>
-              {e2eResult && (
-                <View style={styles.resultBoxOk}>
-                  <Text style={styles.resultTextOk} testID="e2e-result">
-                    {`E2E PASS: CoA=${e2eResult.coaCount} | ${e2eResult.entryNumber} | TB Balanced ${e2eResult.totalDebitsPaise}p (${e2eResult.elapsedMs}ms)`}
-                  </Text>
-                </View>
-              )}
-              {e2eError && (
-                <View style={styles.resultBoxErr}>
-                  <Text style={styles.resultTextErr} testID="e2e-error">
-                    {`E2E FAIL: ${e2eError}`}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.diagCard}>
-              <Text style={styles.cardHeading}>{`Live Phase 2 Commerce E2E (${PHASE2_ACTION_COUNT} Actions)`}</Text>
-              <Pressable
-                accessibilityLabel="btn-run-phase2-e2e"
-                testID="btn-run-phase2-e2e"
-                style={[styles.primaryBtn, p2Running && styles.disabled]}
-                disabled={p2Running}
-                onPress={() => {
-                  void handleRunPhase2E2e();
-                }}
-              >
-                <Text style={styles.primaryBtnText}>
-                  {p2Running
-                    ? `Running ${p2Actions.length}/${PHASE2_ACTION_COUNT}...`
-                    : `Run Live Phase 2 E2E (${PHASE2_ACTION_COUNT} Actions)`}
-                </Text>
-              </Pressable>
-              {p2Result && (
-                <View style={styles.resultBoxOk}>
-                  <Text style={styles.resultTextOk} testID="phase2-e2e-result">
-                    {`PHASE 2 PASS: ${p2Result.passedActions}/${p2Result.totalActions} | GRNI=${p2Result.grniBalancePaise}p | GL1200=${p2Result.inventoryGlPaise}p=${p2Result.finalValuationPaise}p | TB=OK | BS=OK (${p2Result.elapsedMs}ms)`}
-                  </Text>
-                </View>
-              )}
-              {p2Error && (
-                <View style={styles.resultBoxErr}>
-                  <Text style={styles.resultTextErr} testID="phase2-e2e-error">
-                    {`PHASE 2 FAIL: ${p2Error}`}
-                  </Text>
-                </View>
-              )}
-              {p2Actions.length > 0 && (
-                <View style={styles.actionList}>
-                  {p2Actions.map((a) => (
-                    <Text key={`${a.index}-${a.label}`} style={a.ok ? styles.actionOk : styles.actionFail}>
-                      {`${a.ok ? 'PASS' : 'FAIL'} ${a.index}. ${a.label} (${a.detail})`}
+                <View style={styles.diagCard}>
+                  <Text style={styles.cardHeading}>Live Phase 1 Accounting E2E</Text>
+                  <Pressable
+                    accessibilityLabel="btn-run-e2e"
+                    testID="btn-run-e2e"
+                    style={[styles.primaryBtn, e2eRunning && styles.disabled]}
+                    disabled={e2eRunning}
+                    onPress={() => {
+                      void handleRunLiveE2e();
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {e2eRunning ? 'Running E2E...' : 'Run Live Phase 1 E2E'}
                     </Text>
-                  ))}
+                  </Pressable>
+                  {e2eResult && (
+                    <View style={styles.resultBoxOk}>
+                      <Text style={styles.resultTextOk} testID="e2e-result">
+                        {`E2E PASS: CoA=${e2eResult.coaCount} | ${e2eResult.entryNumber} | TB Balanced ${e2eResult.totalDebitsPaise}p (${e2eResult.elapsedMs}ms)`}
+                      </Text>
+                    </View>
+                  )}
+                  {e2eError && (
+                    <View style={styles.resultBoxErr}>
+                      <Text style={styles.resultTextErr} testID="e2e-error">
+                        {`E2E FAIL: ${e2eError}`}
+                      </Text>
+                    </View>
+                  )}
                 </View>
-              )}
-            </View>
+
+                <View style={styles.diagCard}>
+                  <Text style={styles.cardHeading}>{`Live Phase 2 Commerce E2E (${PHASE2_ACTION_COUNT} Actions)`}</Text>
+                  <Pressable
+                    accessibilityLabel="btn-run-phase2-e2e"
+                    testID="btn-run-phase2-e2e"
+                    style={[styles.primaryBtn, p2Running && styles.disabled]}
+                    disabled={p2Running}
+                    onPress={() => {
+                      void handleRunPhase2E2e();
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {p2Running
+                        ? `Running ${p2Actions.length}/${PHASE2_ACTION_COUNT}...`
+                        : `Run Live Phase 2 E2E (${PHASE2_ACTION_COUNT} Actions)`}
+                    </Text>
+                  </Pressable>
+                  {p2Result && (
+                    <View style={styles.resultBoxOk}>
+                      <Text style={styles.resultTextOk} testID="phase2-e2e-result">
+                        {`PHASE 2 PASS: ${p2Result.passedActions}/${p2Result.totalActions} | GRNI=${p2Result.grniBalancePaise}p | GL1200=${p2Result.inventoryGlPaise}p=${p2Result.finalValuationPaise}p | TB=OK | BS=OK (${p2Result.elapsedMs}ms)`}
+                      </Text>
+                    </View>
+                  )}
+                  {p2Error && (
+                    <View style={styles.resultBoxErr}>
+                      <Text style={styles.resultTextErr} testID="phase2-e2e-error">
+                        {`PHASE 2 FAIL: ${p2Error}`}
+                      </Text>
+                    </View>
+                  )}
+                  {p2Actions.length > 0 && (
+                    <View style={styles.actionList}>
+                      {p2Actions.map((a) => (
+                        <Text key={`${a.index}-${a.label}`} style={a.ok ? styles.actionOk : styles.actionFail}>
+                          {`${a.ok ? 'PASS' : 'FAIL'} ${a.index}. ${a.label} (${a.detail})`}
+                        </Text>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -1398,9 +1438,10 @@ export function App({
         }}
         onNavigateSheet={(next, id) => openModuleSheet(next, id)}
         onSwitchBusiness={async (nextBiz) => {
-          if (!session) return;
+          const latest = getCurrentSession();
+          if (!latest) return;
           const next: MobileSession = {
-            ...session,
+            ...latest,
             businessId: nextBiz.id,
             businessName: nextBiz.displayName,
           };
@@ -1424,66 +1465,64 @@ export function App({
         }}
         onQuickDemo={handleConnectLiveStore}
         onSignOut={() => {
+          // Offline, the phone still signs out; the server's copy then ends when it expires.
+          if (session) logoutMobile(apiBaseUrl, session).catch(() => {});
           setSession(null);
-          setSnapshot(null);
           showToast('Signed out');
         }}
-        onOpenQuickAction={(action) => setSheetKind(action)}
+        onOpenShopDetails={() => {
+          setModuleSheet(null);
+          setShopDetailsOpen(true);
+        }}
+        onOpenQuickAction={(action) => openQuickSheet(action)}
         onRefresh={async () => {
-          if (session) await refreshSnapshot(session);
+          if (session) await reloadFigures(session);
         }}
         onToast={showToast}
       />
 
       <ActionSheetModal
         kind={sheetKind}
-        busy={sheetBusy}
         onClose={() => setSheetKind(null)}
-        onSubmitSale={async (qty, unitPricePaise) => {
-          setSheetBusy(true);
-          try {
-            const s = await ensureSession();
-            const res = await createQuickSale(apiBaseUrl, s, qty, unitPricePaise);
-            await refreshSnapshot(s);
-            showToast(`Sale posted: ${res.invoiceNumber}`);
-          } finally {
-            setSheetBusy(false);
-          }
+        onSubmitSale={async (quantity, unitPricePaise, key) => {
+          const s = requireSession();
+          const res = await createQuickSale(apiBaseUrl, s, quantity, unitPricePaise, key);
+          showToast(`Sale saved: ${res.invoiceNumber}`);
+          void reloadFigures(s);
         }}
-        onSubmitStock={async (qty, unitCostPaise) => {
-          setSheetBusy(true);
-          try {
-            const s = await ensureSession();
-            const res = await createQuickGrn(apiBaseUrl, s, qty, unitCostPaise);
-            await refreshSnapshot(s);
-            showToast(`Stock received: ${res.grnNumber}`);
-          } finally {
-            setSheetBusy(false);
-          }
+        onSubmitStock={async (quantity, unitCostPaise, key) => {
+          const s = requireSession();
+          const res = await createQuickGrn(apiBaseUrl, s, quantity, unitCostPaise, key);
+          showToast(`Stock received: ${res.grnNumber}`);
+          void reloadFigures(s);
         }}
-        onSubmitExpense={async (description, amountPaise) => {
-          setSheetBusy(true);
-          try {
-            const s = await ensureSession();
-            const res = await createQuickExpense(apiBaseUrl, s, description, amountPaise);
-            await refreshSnapshot(s);
-            showToast(`Expense posted: ${res.expenseNumber}`);
-          } finally {
-            setSheetBusy(false);
-          }
+        onSubmitExpense={async (description, amountPaise, key) => {
+          const s = requireSession();
+          const res = await createQuickExpense(apiBaseUrl, s, description, amountPaise, key);
+          showToast(`Expense saved: ${res.expenseNumber}`);
+          void reloadFigures(s);
         }}
         onSubmitCustomer={async (displayName, phone) => {
-          setSheetBusy(true);
-          try {
-            const s = await ensureSession();
-            await createQuickCustomer(apiBaseUrl, s, displayName, phone);
-            await refreshSnapshot(s);
-            showToast(`Customer added: ${displayName}`);
-          } finally {
-            setSheetBusy(false);
-          }
+          const s = requireSession();
+          await createQuickCustomer(apiBaseUrl, s, displayName, phone);
+          showToast(`Customer added: ${displayName}`);
+          void reloadFigures(s);
         }}
       />
+
+      {shopDetailsOpen && session && (
+        <ShopDetailsScreen
+          apiBaseUrl={apiBaseUrl}
+          session={session}
+          onBack={() => setShopDetailsOpen(false)}
+          onSaved={(details) => {
+            setShopDetailsOpen(false);
+            const latest = getCurrentSession();
+            if (latest) setSession({ ...latest, businessName: details.displayName });
+            showToast('Shop details saved');
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

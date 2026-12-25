@@ -297,6 +297,9 @@ export class BusinessService {
       if (dto.baseCurrency !== undefined) patch.baseCurrency = dto.baseCurrency;
       if (dto.gstin !== undefined) patch.gstin = dto.gstin;
       if (dto.pan !== undefined) patch.pan = dto.pan;
+      if (dto.address !== undefined) patch.address = dto.address;
+      if (dto.phone !== undefined) patch.phone = dto.phone;
+      if (dto.billTrialCopy !== undefined) patch.billTrialCopy = dto.billTrialCopy;
 
       const [updated] = await tx
         .update(businesses)

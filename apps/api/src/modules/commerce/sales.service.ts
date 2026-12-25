@@ -486,6 +486,7 @@ export class SalesService {
             priced.lines.map((l, i) => ({
               businessId,
               saleId,
+              lineNo: i + 1,
               variantId: l.variantId,
               uomId: l.uomId,
               quantity: l.quantity,

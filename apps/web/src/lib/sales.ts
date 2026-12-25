@@ -62,6 +62,7 @@ export function filesToSaleAttachments(
       addedAt: "Just now",
       src: URL.createObjectURL(file),
       local: true,
+      file,
     };
   });
 }

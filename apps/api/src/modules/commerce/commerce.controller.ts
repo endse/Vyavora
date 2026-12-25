@@ -11,6 +11,7 @@ import {
   Put,
   Query,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import type { AuthenticatedRequest as IdentityRequest } from '../identity/auth.types';
@@ -20,6 +21,7 @@ import {
   JwtAuthGuard,
   PermissionsGuard,
 } from '../identity/guards';
+import { BillService } from './bill.service';
 import { CatalogService } from './catalog.service';
 import { CounterpartiesService } from './counterparties.service';
 import { DashboardService } from './dashboard.service';
@@ -41,6 +43,7 @@ export class CommerceController {
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(DashboardService) private readonly dashboard: DashboardService,
     @Inject(ParityService) private readonly parity: ParityService,
+    @Inject(BillService) private readonly bills: BillService,
   ) {}
 
   private ctx(req: IdentityRequest) {
@@ -176,6 +179,14 @@ export class CommerceController {
   @RequirePermissions('commerce.inventory.read')
   listBatches(@Req() req: IdentityRequest, @Query('variantId') variantId?: string) {
     return this.inventory.listBatches(this.ctx(req).businessId, variantId);
+  }
+
+  @Post('inventory/opening-stock')
+  @RequirePermissions('commerce.inventory.adjust', 'accounting.journals.write')
+  @HttpCode(HttpStatus.CREATED)
+  createOpeningStock(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.inventory.createOpeningStock(businessId, userId, correlationId, body, idempotencyKey);
   }
 
   @Post('inventory/repack')
@@ -498,6 +509,27 @@ export class CommerceController {
   @RequirePermissions('commerce.sales.read')
   getSaleDetail(@Req() req: IdentityRequest, @Param('saleId') saleId: string) {
     return this.parity.getSaleDetail(this.ctx(req).businessId, saleId);
+  }
+
+  @Patch('sales/:saleId/notes')
+  @RequirePermissions('commerce.sales.write')
+  updateSaleNotes(@Req() req: IdentityRequest, @Param('saleId') saleId: string, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.parity.updateSaleNotes(businessId, saleId, userId, correlationId, body);
+  }
+
+  @Get('sales/:saleId/bill.pdf')
+  @RequirePermissions('commerce.sales.read')
+  async getSaleBill(
+    @Req() req: IdentityRequest,
+    @Param('saleId') saleId: string,
+    @Query('paper') paper?: string,
+  ): Promise<StreamableFile> {
+    const bill = await this.bills.renderSaleBill(this.ctx(req).businessId, saleId, paper);
+    return new StreamableFile(bill.pdf, {
+      type: 'application/pdf',
+      disposition: `inline; filename="${bill.fileName}"`,
+    });
   }
 
   @Get('supplier-bills/:billId')

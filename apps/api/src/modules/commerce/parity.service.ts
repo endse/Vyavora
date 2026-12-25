@@ -5,9 +5,10 @@ import {
   UpdateProductSchema,
   UpdateSupplierBillReviewSchema,
   UpdateSupplierSchema,
+  UpdateSaleNotesSchema,
   UpdateUserPreferencesSchema,
 } from '@vyavora/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
@@ -424,7 +425,8 @@ export class ParityService {
       const lines = await tx
         .select()
         .from(saleLines)
-        .where(and(eq(saleLines.businessId, businessId), eq(saleLines.saleId, saleId)));
+        .where(and(eq(saleLines.businessId, businessId), eq(saleLines.saleId, saleId)))
+        .orderBy(asc(saleLines.lineNo), asc(saleLines.id));
       const tenders = await tx
         .select()
         .from(saleTenders)
@@ -657,6 +659,23 @@ export class ParityService {
       }));
       const { pageRows, pagination } = buildCursorPage(rows, limit);
       return { items: { expenses: pageRows }, pagination };
+    });
+  }
+
+  async updateSaleNotes(businessId: string, saleId: string, userId: string, correlationId: string, rawBody: unknown) {
+    const dto = parseWithZod(UpdateSaleNotesSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const [sale] = await tx
+        .update(sales)
+        .set({ description: dto.description || null })
+        .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)))
+        .returning({ id: sales.id, description: sales.description });
+      if (!sale) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
+      await this.audit.record(tx, {
+        businessId, actorType: 'USER', actorId: userId, action: 'SALE_NOTES_UPDATED',
+        entityType: 'sale', entityId: saleId, correlationId, metadata: {},
+      });
+      return sale;
     });
   }
 

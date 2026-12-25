@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountingModule } from '../accounting/accounting.module';
 import { BusinessModule } from '../business/business.module';
+import { BillService } from './bill.service';
 import { CatalogService } from './catalog.service';
 import { CommerceController } from './commerce.controller';
 import { CounterpartiesService } from './counterparties.service';
@@ -17,6 +18,7 @@ import { StockService } from './stock.service';
   imports: [AccountingModule, BusinessModule],
   controllers: [CommerceController, DevSeederController],
   providers: [
+    BillService,
     CounterpartiesService,
     CatalogService,
     StockService,

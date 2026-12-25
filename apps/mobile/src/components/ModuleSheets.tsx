@@ -20,6 +20,8 @@ import {
   type MobileSession,
   type MobileSnapshot,
 } from '../api/mobile-store';
+import { showDemo } from '../lib/demo';
+import { newIdempotencyKey, parsePaise } from '../lib/input';
 import { formatInrFromPaise, palette } from '../theme';
 
 export type ModuleSheetKind =
@@ -59,10 +61,13 @@ export interface ModuleSheetsProps {
   onLogin: (email: string, password: string, totpCode?: string) => Promise<void>;
   onQuickDemo: () => Promise<void>;
   onSignOut: () => void;
+  onOpenShopDetails: () => void;
   onOpenQuickAction: (action: 'sale' | 'stock' | 'expense' | 'customer') => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function ModuleSheets({
   apiBaseUrl,
@@ -80,6 +85,7 @@ export function ModuleSheets({
   onLogin,
   onQuickDemo,
   onSignOut,
+  onOpenShopDetails,
   onOpenQuickAction,
   onRefresh,
   onToast,
@@ -88,7 +94,8 @@ export function ModuleSheets({
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [textA, setTextA] = useState('');
-  const [numA, setNumA] = useState('500');
+  const [numA, setNumA] = useState('');
+  const [paymentKey, setPaymentKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'ledger' | 'purchases' | 'details'>('ledger');
@@ -103,58 +110,66 @@ export function ModuleSheets({
   const [threads, setThreads] = useState<Array<{ id: string; title: string; channel: string; updatedAt: string }>>([]);
 
   useEffect(() => {
-    if (!kind || !session) return;
+    if (!kind) return;
     setErr(null);
+    setNumA('');
+    // One key per opened form, so trying again cannot save the payment twice.
+    setPaymentKey(newIdempotencyKey());
+    setCustDetail(null);
+    setSaleDetail(null);
+    setSupDetail(null);
+    setBillDetail(null);
+    if (!session) return;
     if (kind === 'business') {
       void listUserBusinessesMobile(apiBaseUrl, session)
         .then((r) => setBizList(Array.isArray(r?.businesses) ? r.businesses : []))
-        .catch(() => {});
+        .catch((e) => setErr(messageOf(e)));
     } else if (kind === 'customer-detail' && selectedId) {
       setDetailTab('ledger');
-      void getCustomerDetailMobile(apiBaseUrl, session, selectedId).then(setCustDetail).catch((e) => setErr(String(e)));
+      void getCustomerDetailMobile(apiBaseUrl, session, selectedId).then(setCustDetail).catch((e) => setErr(messageOf(e)));
     } else if (kind === 'sale-detail' && selectedId) {
-      void getSaleDetailMobile(apiBaseUrl, session, selectedId).then(setSaleDetail).catch((e) => setErr(String(e)));
+      void getSaleDetailMobile(apiBaseUrl, session, selectedId).then(setSaleDetail).catch((e) => setErr(messageOf(e)));
     } else if (kind === 'supplier-detail' && selectedId) {
-      void getSupplierDetailMobile(apiBaseUrl, session, selectedId).then(setSupDetail).catch((e) => setErr(String(e)));
+      void getSupplierDetailMobile(apiBaseUrl, session, selectedId).then(setSupDetail).catch((e) => setErr(messageOf(e)));
     } else if (kind === 'invoice') {
       if (selectedId) {
-        void getSupplierBillDetailMobile(apiBaseUrl, session, selectedId).then(setBillDetail).catch((e) => setErr(String(e)));
+        void getSupplierBillDetailMobile(apiBaseUrl, session, selectedId).then(setBillDetail).catch((e) => setErr(messageOf(e)));
       } else {
-        setBillDetail(null);
         void listSupplierBillsMobile(apiBaseUrl, session)
           .then((r) => setBillsList(Array.isArray(r?.bills) ? r.bills : []))
-          .catch(() => {});
+          .catch((e) => setErr(messageOf(e)));
       }
     } else if (kind === 'accounting') {
       void listCoaAccountsMobile(apiBaseUrl, session)
         .then((r) => setCoaList(Array.isArray(r?.accounts) ? r.accounts : []))
-        .catch(() => {});
+        .catch((e) => setErr(messageOf(e)));
     } else if (kind === 'session') {
       void listAssistantThreadsMobile(apiBaseUrl, session)
         .then((r) => setThreads(Array.isArray(r?.threads) ? r.threads : []))
-        .catch(() => {});
+        .catch((e) => setErr(messageOf(e)));
     }
-  }, [kind, selectedId, session, apiBaseUrl]);
+    // Not on every session change: a renewed sign-in must not clear what is being typed.
+  }, [kind, selectedId, session?.email, session?.businessId, apiBaseUrl]);
 
   const titles: Record<Exclude<ModuleSheetKind, null>, string> = {
-    auth: 'Sign In / Live Store',
+    auth: 'Account',
     business: 'Business Switcher',
     notifications: 'Notifications & Alerts',
-    customers: 'Customers & AR',
+    customers: 'Customers',
     'customer-detail': 'Customer Profile',
-    payment: 'Record Customer Receipt',
-    suppliers: 'Suppliers & Payables',
+    payment: 'Record payment',
+    suppliers: 'Suppliers',
     'supplier-detail': 'Supplier Profile',
-    products: 'Catalogue, FIFO & Stocktake',
-    purchase: 'Purchases & PO',
-    invoice: 'Invoice Review (RustFS S3)',
+    products: 'Products',
+    purchase: 'Purchases',
+    invoice: 'Supplier bills',
     sales: 'Sales & Invoices',
     'sale-detail': 'Sale Detail & Returns',
-    accounting: 'Accounting & CoA (21)',
-    session: 'AI / Voice Sessions',
+    accounting: 'Accounting',
+    session: 'Assistant history',
     dashboard: 'Dashboard Arrangement',
     language: 'Voice Language',
-    settings: 'OS Settings & Preferences',
+    settings: 'Settings',
   };
 
   const runAction = async (fn: () => Promise<void>) => {
@@ -163,14 +178,14 @@ export function ModuleSheets({
     try {
       await fn();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(messageOf(e));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={() => { if (!busy) onClose(); }}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.handleWrap}>
@@ -178,27 +193,29 @@ export function ModuleSheets({
           </View>
           <View style={styles.header}>
             <Text style={styles.title}>{kind ? titles[kind] : ''}</Text>
-            <Pressable style={styles.closeBtn} onPress={onClose}>
+            <Pressable style={styles.closeBtn} disabled={busy} onPress={onClose}>
               <Text style={styles.closeText}>Done</Text>
             </Pressable>
           </View>
 
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.body}>
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {err && <Text style={styles.err}>{err}</Text>}
 
             {/* AUTH */}
             {kind === 'auth' && (
               <>
-                <Text style={styles.muted}>Sign in to PostgreSQL 17 or seed a live demo store.</Text>
+                <Text style={styles.muted}>Sign in with the account you use on the web.</Text>
                 <TextInput style={styles.input} placeholder="Email or mobile number" placeholderTextColor={palette.faint} value={email} onChangeText={setEmail} autoCapitalize="none" />
                 <TextInput style={styles.input} placeholder="Password" placeholderTextColor={palette.faint} value={password} onChangeText={setPassword} secureTextEntry />
                 <TextInput style={styles.input} placeholder="Authenticator code (if enabled)" placeholderTextColor={palette.faint} value={totpCode} onChangeText={setTotpCode} keyboardType="number-pad" maxLength={6} />
                 <Pressable style={styles.primaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onLogin(email, password, totpCode.trim() || undefined); setTotpCode(''); onClose(); })}>
                   <Text style={styles.primaryText}>{busy ? 'Signing in...' : 'Sign In'}</Text>
                 </Pressable>
-                <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onQuickDemo(); onClose(); })}>
-                  <Text style={styles.secondaryText}>Quick Demo Store (Seeds Live PG)</Text>
-                </Pressable>
+                {showDemo && (
+                  <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onQuickDemo(); onClose(); })}>
+                    <Text style={styles.secondaryText}>Open demo store</Text>
+                  </Pressable>
+                )}
                 {session && (
                   <Pressable style={styles.dangerBtn} onPress={() => { onSignOut(); onClose(); }}>
                     <Text style={styles.dangerText}>Sign Out ({session.email})</Text>
@@ -214,7 +231,7 @@ export function ModuleSheets({
                   <Pressable key={b.id} style={[styles.row, session?.businessId === b.id && styles.rowActive]} onPress={() => void runAction(async () => { await onSwitchBusiness(b); onClose(); })}>
                     <View>
                       <Text style={styles.itemTitle}>{b.displayName}</Text>
-                      <Text style={styles.muted}>FORCE RLS Tenant • INR</Text>
+                      <Text style={styles.muted}>India • INR</Text>
                     </View>
                     <Text style={styles.limeText}>{session?.businessId === b.id ? 'ACTIVE' : 'SWITCH'}</Text>
                   </Pressable>
@@ -243,7 +260,7 @@ export function ModuleSheets({
                 <View style={styles.card}>
                   <Text style={styles.itemTitle}>Open Shortages: {snapshot?.kpis.openShortageCount ?? 0}</Text>
                   <Text style={styles.itemTitle}>Pending Stocktakes: {snapshot?.kpis.pendingStocktakeCount ?? 0}</Text>
-                  <Text style={styles.itemTitle}>Unpaid AR: {formatInrFromPaise(snapshot?.kpis.receivablesPaise ?? 0)}</Text>
+                  <Text style={styles.itemTitle}>Customers owe: {formatInrFromPaise(snapshot?.kpis.receivablesPaise ?? 0)}</Text>
                 </View>
                 <Pressable style={styles.secondaryBtn} onPress={() => onNavigateSheet('invoice')}>
                   <Text style={styles.secondaryText}>Review Supplier Invoices</Text>
@@ -260,7 +277,7 @@ export function ModuleSheets({
                       <Text style={styles.itemTitle}>{c.displayName}</Text>
                       <Text style={styles.muted}>{c.phone ?? 'No phone'} • Tap for ledger</Text>
                     </View>
-                    <Text style={styles.limeText}>{formatInrFromPaise(c.creditLimitPaise)}</Text>
+                    <Text style={styles.muted}>{c.creditLimitPaise > 0 ? `Limit ${formatInrFromPaise(c.creditLimitPaise)}` : 'No limit'}</Text>
                   </Pressable>
                 ))}
                 <Pressable style={styles.primaryBtn} onPress={() => { onClose(); onOpenQuickAction('customer'); }}>
@@ -274,8 +291,8 @@ export function ModuleSheets({
               <>
                 <View style={styles.card}>
                   <Text style={styles.itemTitle}>{custDetail.customer.displayName}</Text>
-                  <Text style={styles.muted}>{custDetail.customer.phone ?? '—'} • Limit {formatInrFromPaise(custDetail.customer.creditLimitPaise)}</Text>
-                  <Text style={styles.limeText}>Derived AR Outstanding: {formatInrFromPaise(custDetail.customer.outstandingPaise)}</Text>
+                  <Text style={styles.muted}>{custDetail.customer.phone ?? '—'} • {custDetail.customer.creditLimitPaise > 0 ? `Limit ${formatInrFromPaise(custDetail.customer.creditLimitPaise)}` : 'No limit'}</Text>
+                  <Text style={styles.limeText}>Owes: {formatInrFromPaise(custDetail.customer.outstandingPaise)}</Text>
                 </View>
                 <View style={styles.tabRow}>
                   {(['ledger', 'purchases', 'details'] as const).map((t) => (
@@ -300,7 +317,7 @@ export function ModuleSheets({
                   <View style={styles.card}><Text style={styles.muted}>Email: {custDetail.customer.email ?? '—'}</Text><Text style={styles.muted}>ID: {custDetail.customer.id}</Text></View>
                 )}
                 <Pressable style={styles.primaryBtn} onPress={() => onNavigateSheet('payment', custDetail.customer.id)}>
-                  <Text style={styles.primaryText}>Record Payment Receipt</Text>
+                  <Text style={styles.primaryText}>Record payment</Text>
                 </Pressable>
               </>
             )}
@@ -308,16 +325,17 @@ export function ModuleSheets({
             {/* PAYMENT RECEIPT */}
             {kind === 'payment' && selectedId && session && (
               <View style={styles.card}>
-                <Text style={styles.itemTitle}>Post AR Receipt (UPI / Cash)</Text>
+                <Text style={styles.itemTitle}>Cash received</Text>
                 <TextInput style={styles.input} value={numA} onChangeText={setNumA} keyboardType="numeric" placeholder="Amount in ₹" placeholderTextColor={palette.faint} />
                 <Pressable style={styles.primaryBtn} disabled={busy} onPress={() => void runAction(async () => {
-                  const paise = Math.max(100, Math.round((Number(numA) || 100) * 100));
-                  await recordQuickPayment(apiBaseUrl, session, selectedId, paise, 'UPI');
-                  await onRefresh();
-                  onToast(`Receipt ₹${numA} posted to PostgreSQL`);
+                  const paise = parsePaise(numA);
+                  if (!paise) throw new Error('Enter an amount in rupees, like 96.50.');
+                  await recordQuickPayment(apiBaseUrl, session, selectedId, paise, paymentKey);
+                  onToast(`Payment of ${formatInrFromPaise(paise)} saved`);
                   onClose();
+                  await onRefresh();
                 })}>
-                  <Text style={styles.primaryText}>{busy ? 'Posting...' : 'Post Receipt'}</Text>
+                  <Text style={styles.primaryText}>{busy ? 'Saving…' : 'Save payment'}</Text>
                 </Pressable>
               </View>
             )}
@@ -366,7 +384,7 @@ export function ModuleSheets({
                 <Pressable style={styles.primaryBtn} onPress={() => { onClose(); onOpenQuickAction('stock'); }}>
                   <Text style={styles.primaryText}>Receive Stock (GRN)</Text>
                 </Pressable>
-                {session?.defaultVariantId && (
+                {showDemo && session?.defaultVariantId && (
                   <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => {
                     const st = await createBlindStocktakeMobile(apiBaseUrl, session, session.defaultVariantId!);
                     await submitStocktakeCountMobile(apiBaseUrl, session, st.id, session.defaultVariantId!, '10.000000');
@@ -381,10 +399,13 @@ export function ModuleSheets({
             )}
 
             {/* PURCHASE ORDER */}
-            {kind === 'purchase' && session && (
+            {kind === 'purchase' && !showDemo && (
+              <Text style={styles.muted}>Purchase orders are not ready on the phone yet. Use the web app.</Text>
+            )}
+            {kind === 'purchase' && showDemo && session && (
               <View style={styles.card}>
                 <Text style={styles.itemTitle}>Quick Purchase Order</Text>
-                <Text style={styles.muted}>Orders default variant from primary supplier in PostgreSQL.</Text>
+                <Text style={styles.muted}>Demo only: orders the first product from the first supplier.</Text>
                 <TextInput style={styles.input} value={numA} onChangeText={setNumA} keyboardType="numeric" placeholder="Quantity (PCS)" placeholderTextColor={palette.faint} />
                 <Pressable style={styles.primaryBtn} disabled={busy || !session.defaultSupplierId || !session.defaultVariantId} onPress={() => void runAction(async () => {
                   const qty = Math.max(1, Math.round(Number(numA) || 5));
@@ -407,7 +428,7 @@ export function ModuleSheets({
                   <View style={styles.card}>
                     <Text style={styles.itemTitle}>{billDetail.supplierInvoiceNumber || billDetail.billNumber}</Text>
                     <Text style={styles.muted}>Total: {formatInrFromPaise(billDetail.totalPaise)} • Status: {billDetail.reviewStatus}</Text>
-                    <Text style={styles.muted}>RustFS Attachments: {billDetail.attachments.length}</Text>
+                    <Text style={styles.muted}>Files: {billDetail.attachments.length}</Text>
                   </View>
                   <View style={styles.btnRow}>
                     <Pressable style={styles.primaryBtnFlex} disabled={busy} onPress={() => void runAction(async () => {
@@ -423,14 +444,16 @@ export function ModuleSheets({
                       onToast('Flagged for CORRECTION');
                     })}><Text style={styles.secondaryText}>Correction</Text></Pressable>
                   </View>
-                  <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => {
-                    const up = await uploadSampleBillAttachmentMobile(apiBaseUrl, session, 'SUPPLIER_BILL', billDetail.id, `receipt-${billDetail.billNumber.replace(/\//g, '-')}.txt`, `Vyavora Mobile Receipt ${billDetail.billNumber} INR ${billDetail.totalPaise}p`);
-                    const updated = await getSupplierBillDetailMobile(apiBaseUrl, session, billDetail.id);
-                    setBillDetail(updated);
-                    onToast(`Uploaded to RustFS S3: ${up.fileName}`);
-                  })}>
-                    <Text style={styles.secondaryText}>Upload Receipt to RustFS S3</Text>
-                  </Pressable>
+                  {showDemo && (
+                    <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => {
+                      const up = await uploadSampleBillAttachmentMobile(apiBaseUrl, session, 'SUPPLIER_BILL', billDetail.id, `receipt-${billDetail.billNumber.replace(/\//g, '-')}.txt`, `Vyavora Mobile Receipt ${billDetail.billNumber} INR ${billDetail.totalPaise}p`);
+                      const updated = await getSupplierBillDetailMobile(apiBaseUrl, session, billDetail.id);
+                      setBillDetail(updated);
+                      onToast(`Uploaded: ${up.fileName}`);
+                    })}>
+                      <Text style={styles.secondaryText}>Upload sample file (demo)</Text>
+                    </Pressable>
+                  )}
                 </>
               ) : (
                 <>
@@ -469,7 +492,7 @@ export function ModuleSheets({
                   <Text style={styles.limeText}>Total: {formatInrFromPaise(saleDetail.totalPaise)}</Text>
                   <Text style={styles.muted}>Lines: {saleDetail.lines.length} • Returns: {saleDetail.returns.length} • Files: {saleDetail.attachments.length}</Text>
                 </View>
-                {saleDetail.lines[0] && (
+                {showDemo && saleDetail.lines[0] && (
                   <Pressable style={styles.secondaryBtn} disabled={busy} onPress={() => void runAction(async () => {
                     const ret = await createSalesReturnMobile(apiBaseUrl, session, saleDetail.id, saleDetail.lines[0]!.id, '1.000000');
                     const refreshed = await getSaleDetailMobile(apiBaseUrl, session, saleDetail.id);
@@ -508,7 +531,7 @@ export function ModuleSheets({
                     <View><Text style={styles.itemTitle}>{t.title}</Text><Text style={styles.muted}>{t.channel}</Text></View>
                   </View>
                 ))}
-                {threads.length === 0 && <Text style={styles.muted}>No saved assistant threads yet. Ask Vyavora via the center MIC orb!</Text>}
+                {threads.length === 0 && <Text style={styles.muted}>No saved assistant threads yet. Use the microphone button to ask Vyavora.</Text>}
               </>
             )}
 
@@ -541,8 +564,11 @@ export function ModuleSheets({
               <View style={styles.card}>
                 <Text style={styles.itemTitle}>Voice Language: {voiceLanguage}</Text>
                 <Text style={styles.itemTitle}>Dashboard Mode: {dashboardMode}</Text>
-                <Text style={styles.muted}>Object Storage: RustFS S3 via NestJS Adapter</Text>
-                <Text style={styles.muted}>Database: PostgreSQL 17 FORCE RLS (50 tables)</Text>
+                {session && (
+                  <Pressable accessibilityLabel="btn-shop-details" style={styles.secondaryBtn} onPress={onOpenShopDetails}>
+                    <Text style={styles.secondaryText}>Shop details</Text>
+                  </Pressable>
+                )}
                 <Pressable style={styles.secondaryBtn} onPress={() => onNavigateSheet('language')}>
                   <Text style={styles.secondaryText}>Change Voice Language</Text>
                 </Pressable>

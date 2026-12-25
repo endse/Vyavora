@@ -390,6 +390,7 @@ export const saleLines = pgTable(
       .notNull()
       .references(() => businesses.id, { onDelete: 'restrict' }),
     saleId: uuid('sale_id').notNull(),
+    lineNo: integer('line_no').notNull().default(0),
     variantId: uuid('variant_id').notNull(),
     uomId: uuid('uom_id').notNull(),
     quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),

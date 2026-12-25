@@ -1,3 +1,4 @@
+// Needs an APK built with EXPO_PUBLIC_SHOW_DEMO=true: the shop's app has no demo store or test buttons.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
