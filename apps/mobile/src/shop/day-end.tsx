@@ -1,4 +1,5 @@
 import {
+  countPaperBills,
   DAY_BILL_LABELS, DAY_ROWS, DAY_ROW_LABELS, dayBefore, drawerDifference, readCount, type DayEnd, type DayEndSummary, type DayMoney,
 } from '@vyavora/contracts';
 import { useRef, useState, type ReactElement } from 'react';
@@ -8,6 +9,7 @@ import { Field, SubmitButton } from '../components/form';
 import { todayIst } from '../lib/dates';
 import { newIdempotencyKey } from '../lib/input';
 import { palette } from '../theme';
+import { usePaperCount } from './paper-bills';
 import { DatePicker, Sum, failureText } from './pickers';
 import { Btn, Card, Loading, Notice, Page, Row, money, showDate, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
@@ -102,7 +104,8 @@ const Side = ({ title, rows, endLabel }: { title: string; rows: DayMoney; endLab
 );
 
 function CountForm({ day }: { day: DayEnd }): ReactElement {
-  const { api, toast, changed } = useShop();
+  const { api, toast, changed, go } = useShop();
+  const paper = usePaperCount();
   const [count, setCount] = useState('');
   const [note, setNote] = useState(day.saved?.note ?? '');
   const [key] = useState(newIdempotencyKey);
@@ -140,6 +143,12 @@ function CountForm({ day }: { day: DayEnd }): ReactElement {
 
   return (
     <Card title="Count the cash">
+      {paper > 0 && (
+        <Notice look="careful">
+          <Text style={ui.warnText}>{countPaperBills(paper)} {paper === 1 ? 'is' : 'are'} not typed in yet, so {paper === 1 ? 'its' : 'their'} money is not in these figures. You can still close the day.</Text>
+          <Btn label={paper === 1 ? 'Open it' : 'Open them'} onPress={() => go({ name: 'paper-bills' })} />
+        </Notice>
+      )}
       <Field label="Cash counted in the drawer (₹)" keyboardType="decimal-pad" value={count} onChangeText={(t) => { setCount(t); setProblem(''); setAsking(false); }} />
       {countedPaise !== null && <Text accessibilityLiveRegion="polite" style={[ui.rowTitle, { color: difference ? palette.amber : palette.green }]}>{difference ?? 'Exactly right'}</Text>}
       <Field label="Note (if any)" maxLength={300} value={note} onChangeText={setNote} />

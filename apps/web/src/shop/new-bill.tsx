@@ -1,9 +1,9 @@
 import { useRouter } from 'next/navigation';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import {
-  PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, keptBill, newBill, priceMemory, qtyText, quoteBody, removeLine,
+  paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, keptBill, newBill, paperBill, priceMemory, qtyText, quoteBody, removeLine,
   saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
-  type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
+  type BillDraft, type BillFileInfo, type BillLine, type BillQuote, type PaperDetails, type PhotoBill, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/components/ui';
@@ -11,32 +11,35 @@ import { ApiClientError, newIdempotencyKey } from '@/lib/api-client';
 import { todayIst } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import { CustomerPicker } from './customer-picker';
-import { DraftFiles } from './files';
+import { BillFiles, DraftFiles, PaperPhotos } from './files';
 import { ProductEditor } from './products';
 import { Btn, Card, Field, Notice, Page, SearchBox, money } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useLoad, useShop } from './use-shop';
 
-const draftKey = (businessId: string) => `vyavora_bill_draft_${businessId}`;
+/** Each paper bill keeps what was typed of it apart from the ordinary bill being made. */
+const draftKey = (businessId: string, photoBillId?: string) => `vyavora_bill_draft_${businessId}${photoBillId ? `_${photoBillId}` : ''}`;
+export const forgetDraft = (businessId: string, photoBillId?: string) => window.localStorage.removeItem(draftKey(businessId, photoBillId));
 
 /** The bill being made is kept in the browser, so leaving the page does not lose it. */
-function useDraft(businessId: string) {
+function useDraft(businessId: string, photo?: PhotoBill) {
   const [bill, setBill] = useState<BillDraft>(() => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(draftKey(businessId)) ?? 'null') as BillDraft | null;
+      const saved = JSON.parse(window.localStorage.getItem(draftKey(businessId, photo?.id)) ?? 'null') as BillDraft | null;
       if (saved?.key && Array.isArray(saved.lines)) return keptBill(saved);
     } catch {
       // Start afresh.
     }
-    return newBill(newIdempotencyKey());
+    return photo ? paperBill(newIdempotencyKey(), photo) : newBill(newIdempotencyKey());
   });
+  const photoId = photo?.id;
   useEffect(() => {
     try {
-      window.localStorage.setItem(draftKey(businessId), JSON.stringify(bill));
+      window.localStorage.setItem(draftKey(businessId, photoId), JSON.stringify(bill));
     } catch {
       // The draft then lasts while the page is open.
     }
-  }, [bill, businessId]);
+  }, [bill, businessId, photoId]);
   return [bill, setBill] as const;
 }
 
@@ -71,10 +74,21 @@ export function useQuote(bill: BillDraft) {
   };
 }
 
-export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
+/** The photographed bill being typed in. */
+export interface PaperOnForm {
+  photo: PhotoBill;
+  files: BillFileInfo[];
+  onFilesChanged: () => void;
+  /** Asks the server whether someone else has finished it. */
+  recheck: () => void;
+  onRemove: () => void;
+}
+
+/** With `paper` it types in a photographed bill, whose photo stays beside the form. */
+export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void; paper?: PaperOnForm }) {
   const { api, businessId } = useShop();
   const router = useRouter();
-  const [bill, setBill] = useDraft(businessId);
+  const [bill, setBill] = useDraft(businessId, paper?.photo);
   const products = useLoad<{ products: ShopProduct[] }>('/commerce/products');
   const items = useMemo(() => shopItems(products.data?.products ?? []), [products.data]);
   const { quote, lastTotal, error: quoteError, retry } = useQuote(bill);
@@ -84,6 +98,11 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
   const [justAdded, setJustAdded] = useState<{ variantId: string } | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const hasFiles = useUploads(bill.key).length > 0;
+  // A refusal may mean it was finished on another device, or by a try whose reply was lost.
+  const recheck = paper?.recheck;
+  useEffect(() => {
+    if (quoteError || failure) recheck?.();
+  }, [quoteError, failure, recheck]);
 
   const change = (next: BillDraft) => {
     setBill(next);
@@ -101,15 +120,19 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
     search.current?.focus();
   };
 
+  const changePaper = (part: Partial<PaperDetails>) => bill.paper && change({ ...bill, paper: { ...bill.paper, ...part } });
+  const today = todayIst();
+
   const problem = billProblem(bill, quote);
+  const difference = paperDifference(bill, quote);
   const save = async () => {
     const body = quote && !problem ? saleBody(bill, todayIst(), quote.totalPaise) : null;
     if (!body || saving) return;
     setSaving(true);
     try {
       const saved = await api<{ id: string }>('/commerce/sales', { method: 'POST', idempotencyKey: bill.key, body });
-      window.localStorage.removeItem(draftKey(businessId));
-      billSaved(bill.key, saved.id);
+      forgetDraft(businessId, paper?.photo.id);
+      billSaved(paper?.photo.id ?? bill.key, saved.id);
       onSaved(saved.id);
       router.replace(`/bills/${saved.id}`);
     } catch (e) {
@@ -122,11 +145,20 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
 
   return (
     <Page
-      title="New bill"
+      title={paper ? 'Paper bill' : 'New bill'}
       wide
-      actions={(bill.lines.length > 0 || hasFiles) && <Btn look="quiet" onClick={startAgain}><Trash2 size={18} /> Clear bill</Btn>}
+      {...(paper ? { back: { href: '/paper-bills', label: 'All paper bills' } } : {})}
+      actions={
+        paper ? (
+          <Btn look="quiet" onClick={paper.onRemove}><Trash2 size={18} /> Remove from list</Btn>
+        ) : (
+          (bill.lines.length > 0 || hasFiles) && <Btn look="quiet" onClick={startAgain}><Trash2 size={18} /> Clear bill</Btn>
+        )
+      }
     >
-      <div className="grid items-start gap-5 xl:grid-cols-[1fr_400px]">
+      <div className={cn(paper && 'grid items-start gap-5 lg:grid-cols-2')}>
+      {paper && <PaperPhotos id={paper.photo.id} saved={paper.files} className="sticky top-16 z-10 h-[36vh] lg:top-6 lg:h-[calc(100vh-48px)]" />}
+      <div className={cn('grid items-start gap-5', !paper && 'xl:grid-cols-[1fr_400px]')}>
         <div className="grid gap-4">
           <ItemSearch
             items={items}
@@ -137,6 +169,15 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
             onNew={setNewItem}
             inputRef={search}
           />
+          {bill.paper && (
+            <Card title="On the paper">
+              <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
+                <Field label="Bill date" type="date" max={today} value={bill.paper.saleDate || today} onChange={(e) => e.target.value && e.target.value <= today && changePaper({ saleDate: e.target.value === today ? '' : e.target.value })} />
+                <Field label="Bill number" placeholder="If any" maxLength={40} value={bill.paper.number} onChange={(e) => changePaper({ number: e.target.value })} />
+                <Field label="Total (₹)" placeholder="If any" inputMode="decimal" value={bill.paper.total} onChange={(e) => changePaper({ total: e.target.value })} />
+              </div>
+            </Card>
+          )}
           {bill.lines.length === 0 ? (
             <p className="m-0 rounded-2xl border border-dashed border-line px-5 py-12 text-center text-[16px] text-muted">
               Search for an item above and press Enter to add it.
@@ -159,10 +200,14 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
               ))}
             </ul>
           )}
-          <DraftFiles draftKey={bill.key} />
+          {paper ? (
+            <BillFiles of={{ owner: paper.photo.id, to: 'PHOTO_BILL' }} saved={paper.files} onChanged={paper.onFilesChanged} />
+          ) : (
+            <DraftFiles draftKey={bill.key} />
+          )}
         </div>
 
-        <div className="grid gap-4 xl:sticky xl:top-6">
+        <div className={cn('grid gap-4', !paper && 'xl:sticky xl:top-6')}>
           <CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} />
           <Card title="Payment">
             <div role="group" aria-label="How the customer pays" className="grid grid-cols-2 gap-2">
@@ -217,6 +262,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
               </p>
             )}
             {quote?.warnings.map((w) => <Notice key={w} look="careful" className="mt-3">{w}</Notice>)}
+            {difference && <Notice look="careful" className="mt-3">{difference}</Notice>}
             {quoteError && (
               <Notice look="problem" className="mt-3 flex items-center justify-between gap-3">
                 <span>{quoteError}</span>
@@ -226,7 +272,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
             {failure && (
               <Notice look="problem" className="mt-3">
                 <p className="m-0">{failure.text}</p>
-                {failure.kind === 'ALREADY_SAVED' && (
+                {failure.kind === 'ALREADY_SAVED' && !paper && (
                   <div className="mt-3 flex gap-2.5">
                     <Btn onClick={() => router.push('/bills')}>Open Bills</Btn>
                     <Btn onClick={startAgain}>Start a new bill</Btn>
@@ -249,6 +295,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
             {problem && bill.lines.length > 0 && !quoteError && <p role="status" className="m-0 mt-2 text-center text-[15px] text-muted">{problem}</p>}
           </Card>
         </div>
+      </div>
       </div>
 
       <Modal open={newItem !== null} onClose={() => setNewItem(null)} title="Add item">

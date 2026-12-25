@@ -29,18 +29,33 @@ export async function pickFiles(from: FileSource, left: number): Promise<PickedF
   return photosOf(await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 }));
 }
 
-/** Photos chosen just before Android closed the app to free memory. */
-export async function photosLeftBehind(): Promise<PickedFile[]> {
+/** Photos taken or chosen since then, just before Android closed the app to free memory. */
+export async function photosLeftBehind(since: number): Promise<PickedFile[]> {
   const result = await ImagePicker.getPendingResultAsync();
-  return result && 'canceled' in result ? photosOf(result) : [];
+  if (result && 'canceled' in result) return photosOf(result);
+  // When the whole app was closed the answer of the camera is lost, but not the photo: it wrote it here. No photo leaves an empty file.
+  const folder = `${FileSystem.cacheDirectory}ImagePicker/`;
+  const names = await FileSystem.readDirectoryAsync(folder).catch(() => []);
+  const assets: Array<{ uri: string; mimeType: string }> = [];
+  for (const name of names) {
+    const info = await FileSystem.getInfoAsync(folder + name);
+    // The phone notes the time of a file in whole seconds.
+    if (info.exists && info.size > 0 && info.modificationTime * 1000 > since - 1000) {
+      assets.push({ uri: folder + name, mimeType: `image/${name.split('.').pop()!.toLowerCase().replace('jpg', 'jpeg')}` });
+    }
+  }
+  return named(assets);
 }
 
 function photosOf(result: ImagePicker.ImagePickerResult): PickedFile[] {
-  if (result.canceled) return [];
+  return result.canceled ? [] : named(result.assets);
+}
+
+function named(assets: Array<{ uri: string; mimeType?: string }>): PickedFile[] {
   const now = new Date();
   const two = (n: number) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
-  return result.assets.map((a, i) => {
+  return assets.map((a, i) => {
     const mimeType = a.mimeType ?? 'image/jpeg';
     return { uri: a.uri, mimeType, name: `Photo-${stamp}${i > 0 ? `-${i + 1}` : ''}.${mimeType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'jpg'}` };
   });

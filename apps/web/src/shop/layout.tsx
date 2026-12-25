@@ -1,15 +1,16 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BarChart3, CalendarCheck, Home, Landmark, LayoutGrid, Menu, Package, Plus, ReceiptText, Settings, ShoppingCart, Sparkles, Truck, Users, WalletCards, Warehouse, X } from 'lucide-react';
+import { BarChart3, CalendarCheck, Camera, Home, Landmark, LayoutGrid, Menu, Package, Plus, ReceiptText, Settings, ShoppingCart, Sparkles, Truck, Users, WalletCards, Warehouse, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { useFailedBills } from './uploads';
+import { useFailedUploads } from './uploads';
 import { useShop } from './use-shop';
 
 const PLACES = [
   { href: '/', label: 'Home', icon: Home },
   { href: '/bills', label: 'Bills', icon: ReceiptText },
+  { href: '/paper-bills', label: 'Paper bills', icon: Camera },
   { href: '/customers', label: 'Customers', icon: Users },
   { href: '/purchases', label: 'Purchases', icon: ShoppingCart },
   { href: '/suppliers', label: 'Suppliers', icon: Truck },
@@ -30,7 +31,9 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
   // The bill's own page says this itself.
-  const unsent = useFailedBills().filter((id) => pathname !== `/bills/${id}`);
+  const unsent = useFailedUploads()
+    .map((u) => (u.to === 'SALE' ? `/bills/${u.owner}` : '/paper-bills'))
+    .find((href) => !pathname.startsWith(href));
 
   const menu = (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
@@ -80,9 +83,9 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
           The server is not answering. Nothing can be saved until it is back.
         </p>
       )}
-      {unsent[0] && (
+      {unsent && (
         <p role="status" className="m-0 border-b border-warning/40 bg-warning/10 px-5 py-2.5 text-[15px] text-warning">
-          Some photos were not sent. Keep this page open and <Link href={`/bills/${unsent[0]}`} className="font-semibold underline">open their bill</Link> to try again.
+          Some photos were not sent. Keep this page open and <Link href={unsent} className="font-semibold underline">open their page</Link> to try again.
         </p>
       )}
       {children}

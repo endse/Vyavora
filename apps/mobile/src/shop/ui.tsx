@@ -103,7 +103,7 @@ export function SearchBox({ label, value, onChange, inputRef, ...input }: Omit<T
 }
 
 /** One choice out of a few, all in view. */
-export function Choices<T extends string>({ label, options, value, even, onChange }: { /** Same width, three to a row. */ even?: boolean; label: string; options: ReadonlyArray<{ value: T; label: string }>; value: T; onChange: (value: T) => void }): ReactElement {
+export function Choices<T extends string>({ label, options, value, even, onChange }: { /** Same width, three to a row. */ even?: boolean; label: string; options: ReadonlyArray<{ value: T; label: string }>; /** Null while nothing is chosen. */ value: T | null; onChange: (value: T) => void }): ReactElement {
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.choices}>
       {options.map((o) => {

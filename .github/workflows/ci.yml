@@ -32,6 +32,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Bill photos and PDFs. The API's default storage settings match these.
+      rustfs:
+        image: rustfs/rustfs:latest
+        env:
+          RUSTFS_VOLUMES: /data
+          RUSTFS_ADDRESS: 0.0.0.0:9000
+          RUSTFS_ACCESS_KEY: vyavora_rustfs_key
+          RUSTFS_SECRET_KEY: vyavora_rustfs_secret_dev
+        ports:
+          - 9000:9000
 
     env:
       NODE_ENV: test
@@ -67,6 +77,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
+
+      # The API and the phone app read the built package, so their checks fail without it.
+      - name: Build shared contracts
+        run: pnpm --filter @vyavora/contracts build
 
       - name: Lint
         run: pnpm lint

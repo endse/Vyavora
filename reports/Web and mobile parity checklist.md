@@ -45,6 +45,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | See the server's tax and total before saving | Yes | Yes | 4 | The same five-item bill gave the same tax, stock and accounts from both. |
 | See a past sale with its items and payments | Yes | Yes | 4 |  |
 | Add, open and remove photos and PDFs on a bill | Yes | Yes | B | On a new or saved bill. The phone keeps a file until the server has it. |
+| Photograph paper bills and type them in later | Yes | Yes | B | Each photo is a bill of its own. Nothing changes in stock, GST or money owed until it is saved. The phone also takes them without internet. |
 | Add the customer to a bill after the sale | Yes | Yes | B | Fully paid walk-in bills only. |
 | Edit a sale's notes | Yes | Yes | B | On the bill page. |
 | Take back items from a sale | Yes | Yes | B | Reduces what the customer owes first, then gives money back. |

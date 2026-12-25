@@ -1,4 +1,4 @@
-import { BarChart3, BookOpenText, CalendarCheck, ChartPie, CheckCheck, ChevronRight, Flag, FlaskConical, Landmark, Settings, ShoppingCart, Sparkles, Truck, WalletCards, Warehouse, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, BookOpenText, CalendarCheck, Camera, ChartPie, CheckCheck, ChevronRight, Flag, FlaskConical, Landmark, Settings, ShoppingCart, Sparkles, Truck, WalletCards, Warehouse, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, logoutMobile } from '../api/mobile-store';
@@ -9,6 +9,7 @@ import { Btn, Card, Choices, Page, Row, styles as ui } from './ui';
 import { useLoad, useShop, type Route } from './use-shop';
 
 const MAIN: Array<{ label: string; icon: LucideIcon; route: Route }> = [
+  { label: 'Paper bills', icon: Camera, route: { name: 'paper-bills' } },
   { label: 'Purchases', icon: ShoppingCart, route: { name: 'purchases' } },
   { label: 'Suppliers', icon: Truck, route: { name: 'suppliers' } },
   { label: 'Stock', icon: Warehouse, route: { name: 'stock' } },

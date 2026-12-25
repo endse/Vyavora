@@ -1,9 +1,10 @@
 import { Download, FileText, ImageIcon, Paperclip, X } from 'lucide-react';
-import { countFiles, fileSize, filesLeft, type BillFileInfo } from '@vyavora/contracts';
+import { countFiles, fileSize, filesLeft, inPageOrder, type BillFileInfo } from '@vyavora/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import { Btn, Card, Notice } from './ui';
-import { addUploads, allowSending, dropUpload, sendAgain, useUploads, type Upload } from './uploads';
+import { addUploads, dropUpload, isUnsent, sendAgain, useUploads, type FileOwner, type Upload } from './uploads';
 import { errorText, useShop } from './use-shop';
 
 const HINT = 'Photos of the paper bill or PDFs, up to 10 MB each.';
@@ -16,22 +17,20 @@ export function DraftFiles({ draftKey }: { draftKey: string }) {
   return (
     <Card title="Photos and PDFs">
       <Uploads files={files} />
-      <AddFiles left={filesLeft(count)} onAdd={(chosen) => addUploads(draftKey, businessId, chosen, count)} />
+      <AddFiles left={filesLeft(count)} onAdd={(chosen) => addUploads({ owner: draftKey, to: 'DRAFT' }, businessId, chosen, count)} />
       <p className="m-0 mt-2 text-[14px] text-muted">{count > 0 ? 'These are added when you save the bill.' : HINT}</p>
     </Card>
   );
 }
 
-/** The files of a saved bill: add, open, remove. */
-export function BillFiles({ saleId, saved, onChanged }: { saleId: string; saved: BillFileInfo[]; onChanged: () => void }) {
+/** The files of a saved bill or a paper bill: add, open, remove. */
+export function BillFiles({ of, saved, onChanged }: { of: FileOwner; saved: BillFileInfo[]; onChanged: () => void }) {
   const { api, businessId } = useShop();
-  const uploads = useUploads(saleId);
+  const uploads = useUploads(of.owner);
   const [open, setOpen] = useState<BillFileInfo | null>(null);
   const [removed, setRemoved] = useState<BillFileInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => allowSending(saleId), [saleId]);
 
   // A sent file is shown from here until the bill, loaded again, has it.
   const sent = uploads.filter((u) => u.state === 'SENT').map((u) => u.key).join();
@@ -97,12 +96,12 @@ export function BillFiles({ saleId, saved, onChanged }: { saleId: string; saved:
       {failed.length > 0 && (
         <Notice look="problem" className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <span>
-            {countFiles(failed.length)} not sent. The bill itself is saved. {failed[0]!.error}
+            {countFiles(failed.length)} not sent. {of.to === 'SALE' && 'The bill itself is saved. '}{failed[0]!.error}
           </span>
-          <Btn onClick={() => sendAgain(saleId)}>Try again</Btn>
+          <Btn onClick={() => sendAgain(of.owner)}>Try again</Btn>
         </Notice>
       )}
-      <AddFiles left={filesLeft(count)} onAdd={(chosen) => addUploads(saleId, businessId, chosen, count)} />
+      <AddFiles left={filesLeft(count)} onAdd={(chosen) => addUploads(of, businessId, chosen, count)} />
       {count === 0 && <p className="m-0 mt-2 text-[14px] text-muted">{HINT}</p>}
       {open && <Viewer file={open} onClose={() => setOpen(null)} />}
     </Card>
@@ -135,7 +134,7 @@ function Uploads({ files }: { files: Upload[] }) {
   );
 }
 
-function AddFiles({ left, onAdd }: { left: number; onAdd: (files: File[]) => void }) {
+export function AddFiles({ left, onAdd, label = 'Add photo or PDF', look, big }: { left: number; onAdd: (files: File[]) => void; label?: string; look?: 'primary'; big?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -152,8 +151,8 @@ function AddFiles({ left, onAdd }: { left: number; onAdd: (files: File[]) => voi
           e.target.value = '';
         }}
       />
-      <Btn disabled={left === 0} onClick={() => input.current?.click()}>
-        <Paperclip size={18} /> {left === 0 ? '10 files added, the most a bill can have' : 'Add photo or PDF'}
+      <Btn look={look} big={big} disabled={left === 0} onClick={() => input.current?.click()}>
+        <Paperclip size={18} /> {left === 0 ? '10 files added, the most a bill can have' : label}
       </Btn>
     </>
   );
@@ -204,17 +203,70 @@ function useSavedFile(file: BillFileInfo) {
 }
 
 const frame = 'flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface2 text-muted';
-const Picture = ({ url, isPdf }: { url: string; isPdf: boolean }) => (
+export const Picture = ({ url, isPdf }: { url: string; isPdf: boolean }) => (
   <span className={frame}>
     {isPdf ? <FileText size={24} /> : url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <ImageIcon size={24} />}
   </span>
 );
-const Preview = ({ file }: { file: File }) => {
+export const Preview = ({ file }: { file: File }) => {
   const url = useFileUrl(file.type.startsWith('image/') ? file : null);
   return <Picture url={url} isPdf={!file.type.startsWith('image/')} />;
 };
-const Thumb = ({ file }: { file: BillFileInfo }) => (file.kind === 'pdf' ? <Picture url="" isPdf /> : <SavedPhoto file={file} />);
+export const Thumb = ({ file }: { file: BillFileInfo }) => (file.kind === 'pdf' ? <Picture url="" isPdf /> : <SavedPhoto file={file} />);
 const SavedPhoto = ({ file }: { file: BillFileInfo }) => <Picture url={useFileUrl(useSavedFile(file).blob)} isPdf={false} />;
+
+/** The photos of a paper bill, one at a time, beside the form it is typed into. */
+export function PaperPhotos({ id, saved, className }: { id: string; saved: BillFileInfo[]; className?: string }) {
+  const coming = useUploads(id).filter((u) => (isUnsent(u) || u.state === 'SENT') && !saved.some((f) => f.id === u.sent?.id));
+  const pages = [...inPageOrder(saved).map((file) => ({ key: file.id, file })), ...coming.map((u) => ({ key: String(u.key), local: u.file }))];
+  const [chosen, setChosen] = useState('');
+  const page = pages.find((p) => p.key === chosen) ?? pages[0];
+  return (
+    <section aria-label="The paper bill" className={cn('flex flex-col overflow-hidden rounded-2xl border border-linesoft bg-surface2', className)}>
+      {!page ? (
+        <p className="m-0 p-5 text-[15px] text-muted">No photo on this paper bill yet.</p>
+      ) : 'file' in page ? (
+        <SavedPage key={page.key} file={page.file} />
+      ) : (
+        <PageView key={page.key} blob={page.local} name={page.local.name} />
+      )}
+      {pages.length > 1 && (
+        <div role="group" aria-label="Pages" className="flex flex-wrap gap-2 border-t border-linesoft bg-surface p-2">
+          {pages.map((p, i) => (
+            <Btn key={p.key} aria-label={`Page ${i + 1}`} aria-pressed={p === page} look={p === page ? 'primary' : 'secondary'} onClick={() => setChosen(p.key)}>{i + 1}</Btn>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SavedPage({ file }: { file: BillFileInfo }) {
+  const { blob, error, retry } = useSavedFile(file);
+  if (blob) return <PageView blob={blob} name={file.fileName} />;
+  if (!error) return <p className="m-0 p-5 text-[15px] text-muted">Loading…</p>;
+  return (
+    <Notice look="problem" className="m-4 flex items-center justify-between gap-3">
+      <span>The photo could not be shown. {error}</span>
+      <Btn onClick={retry}>Try again</Btn>
+    </Notice>
+  );
+}
+
+/** A click makes the photo large enough to read small writing. */
+function PageView({ blob, name }: { blob: Blob; name: string }) {
+  const url = useFileUrl(blob);
+  const [large, setLarge] = useState(false);
+  if (!url) return null;
+  if (!blob.type.startsWith('image/')) return <iframe src={url} title={name} className="min-h-0 w-full flex-1 border-0 bg-white" />;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <button type="button" aria-label={large ? 'Make the photo smaller' : 'Make the photo larger'} onClick={() => setLarge(!large)} className={cn('block border-0 bg-transparent p-0', large ? 'w-[220%] cursor-zoom-out' : 'w-full cursor-zoom-in')}>
+        <img src={url} alt={name} className="block w-full" />
+      </button>
+    </div>
+  );
+}
 
 function Viewer({ file, onClose }: { file: BillFileInfo; onClose: () => void }) {
   const { blob, error, retry } = useSavedFile(file);

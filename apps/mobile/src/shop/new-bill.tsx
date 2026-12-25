@@ -1,7 +1,7 @@
 import {
-  PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
+  paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
   rupeesText, saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
-  type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
+  type BillDraft, type BillFileInfo, type BillLine, type BillQuote, type PaperDetails, type PhotoBill, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { Minus, Plus, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -13,9 +13,10 @@ import { newIdempotencyKey } from '../lib/input';
 import { palette, themed } from '../theme';
 import { CustomerPicker } from './customer-picker';
 import { keepDraft, loadDraft } from './drafts';
-import { DraftFiles } from './files';
+import { BillFiles, DraftFiles, PaperPhotos } from './files';
+import { DatePicker } from './pickers';
 import { ProductEditor } from './products';
-import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, Row, SearchBox, money, styles as ui } from './ui';
+import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useKeyboard, useLoad, useShop } from './use-shop';
 
@@ -69,8 +70,19 @@ function useQuote(bill: BillDraft) {
   };
 }
 
-function BillForm({ start }: { start: BillDraft }): ReactElement {
+/** The photographed bill being typed in. */
+export interface PaperOnForm {
+  photo: PhotoBill;
+  files: BillFileInfo[];
+  /** Asks the server whether someone else has finished it. */
+  recheck: () => void;
+  onRemove: () => void;
+}
+
+/** With `paper` it types in a photographed bill, whose photo stays above the form. */
+export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnForm }): ReactElement {
   const { api, businessId, back, replace, goTab, changed } = useShop();
+  const photoId = paper?.photo.id;
   const [bill, setBill] = useState(start);
   const products = useLoad<{ products: ShopProduct[] }>('/commerce/products');
   const items = useMemo(() => shopItems(products.data?.products ?? []), [products.data]);
@@ -87,8 +99,14 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
   const typing = useKeyboard();
   const sending = useRef(false);
   const hasFiles = useUploads(bill.key).length > 0;
+  const [dateOk, setDateOk] = useState(true);
 
-  useEffect(() => void keepDraft(businessId, bill), [bill, businessId]);
+  useEffect(() => void keepDraft(businessId, bill, photoId), [bill, businessId, photoId]);
+  // A refusal may mean it was finished on another device, or by a try whose reply was lost.
+  const recheck = paper?.recheck;
+  useEffect(() => {
+    if (quoteError || failure) recheck?.();
+  }, [quoteError, failure, recheck]);
 
   const change = (next: BillDraft) => {
     setBill(next);
@@ -112,7 +130,10 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
       { text: 'Clear', style: 'destructive', onPress: startAgain },
     ]);
 
-  const problem = billProblem(bill, quote);
+  const changePaper = (part: Partial<PaperDetails>) => bill.paper && change({ ...bill, paper: { ...bill.paper, ...part } });
+
+  const problem = dateOk ? billProblem(bill, quote) : 'Enter the date on the paper.';
+  const difference = paperDifference(bill, quote);
   const save = async () => {
     const body = quote && !problem ? saleBody(bill, todayIst(), quote.totalPaise) : null;
     if (!body || sending.current) return;
@@ -121,8 +142,8 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
     try {
       const saved = await api<{ id: string }>('/commerce/sales', { method: 'POST', idempotencyKey: bill.key, body });
       // Before the draft goes, so its photos are never left without a bill.
-      await billSaved(bill.key, saved.id);
-      void keepDraft(businessId, null);
+      await billSaved(photoId ?? bill.key, saved.id);
+      void keepDraft(businessId, null, photoId);
       changed();
       replace({ name: 'bill', id: saved.id, justSaved: true });
     } catch (e) {
@@ -132,14 +153,21 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
     }
   };
 
+  const who = bill.customer?.displayName ?? 'Walk-in customer';
+  const how = bill.payMode ? [PAY_LABELS[bill.payMode]] : [];
+  const footWords = bill.paper ? [showDate(bill.paper.saleDate || todayIst()), ...how, who] : [who, ...how];
   const searching = query.trim() !== '';
+  /** The keyboard leaves little room: the photo and what is being typed matter most. */
+  const roomNeeded = Boolean(paper && typing);
   return (
     <View style={ui.page}>
-      <Header title="New bill" onBack={back}>
-        {(bill.lines.length > 0 || hasFiles) && <Btn label="Clear" accessibilityLabel="Clear bill" look="quiet" onPress={askToClear} />}
-      </Header>
+      {!roomNeeded && <Header title={paper ? 'Paper bill' : 'New bill'} onBack={back}>
+        {paper && <Btn label="Remove" accessibilityLabel="Remove this paper bill" look="quiet" onPress={paper.onRemove} />}
+        {!paper && (bill.lines.length > 0 || hasFiles) && <Btn label="Clear" accessibilityLabel="Clear bill" look="quiet" onPress={askToClear} />}
+      </Header>}
+      {paper && <PaperPhotos id={paper.photo.id} saved={paper.files} height={typing ? 170 : 240} />}
       <View style={styles.searchWrap}>
-        <SearchBox label="Search item to add" inputRef={search} autoFocus={bill.lines.length === 0} value={query} onChange={setQuery} onSubmitEditing={() => {
+        <SearchBox label="Search item to add" inputRef={search} autoFocus={!paper && bill.lines.length === 0} value={query} onChange={setQuery} onSubmitEditing={() => {
           const first = searching ? searchItems(items, query, 1)[0] : undefined;
           if (first) add(first);
         }} submitBehavior="submit" />
@@ -154,7 +182,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
           )}
         </ScrollView>
       ) : (
-        <ScrollView ref={scroller} style={ui.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroller} style={styles.form} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           {bill.lines.length === 0 && <Nothing>Search for an item above and tap it to add it.</Nothing>}
           {/* Newest first, so the item just added is in view above the keyboard. */}
           {[...bill.lines].reverse().map((line) => (
@@ -171,8 +199,22 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
               }}
             />
           ))}
+          {bill.paper && (
+            <Card title="On the paper">
+              <DatePicker
+                label="Bill date"
+                value={bill.paper.saleDate}
+                onChange={(saleDate, ok) => {
+                  setDateOk(ok);
+                  changePaper({ saleDate });
+                }}
+              />
+              <Field label="Bill number (if any)" value={bill.paper.number} maxLength={40} onChangeText={(number) => changePaper({ number })} />
+              <Field label="Total on the paper (₹, if any)" keyboardType="decimal-pad" value={bill.paper.total} onChangeText={(total) => changePaper({ total })} />
+            </Card>
+          )}
           <CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} />
-          <DraftFiles draftKey={bill.key} />
+          {paper ? <BillFiles of={{ owner: paper.photo.id, to: 'PHOTO_BILL' }} saved={paper.files} /> : <DraftFiles draftKey={bill.key} />}
           <Card title="Payment">
             <Choices
               label="How the customer pays"
@@ -216,7 +258,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
         </ScrollView>
       )}
 
-      {!searching && (
+      {!searching && !roomNeeded && (
         <View style={styles.footer}>
           {quoteError !== '' && (
             <Notice look="problem">
@@ -227,7 +269,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
           {failure && (
             <Notice look="problem">
               <Text style={styles.problem}>{failure.text}</Text>
-              {failure.kind === 'ALREADY_SAVED' && (
+              {failure.kind === 'ALREADY_SAVED' && !paper && (
                 <View style={styles.footRow}>
                   <Btn label="Open Bills" onPress={() => goTab('bills')} />
                   <Btn label="Start a new bill" onPress={startAgain} />
@@ -238,10 +280,11 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
           {/* With many items these are below the screen; saving must not hide who pays and how. */}
           {!typing && bill.lines.length > 0 && (
             <Pressable accessibilityRole="button" accessibilityLabel="Customer and payment" hitSlop={6} style={styles.footRow} onPress={() => scroller.current?.scrollToEnd()}>
-              <Text style={[ui.rowTitle, ui.fill]} numberOfLines={1}>{bill.customer?.displayName ?? 'Walk-in customer'} · {PAY_LABELS[bill.payMode]}</Text>
+              <Text style={[ui.rowTitle, ui.fill]} numberOfLines={1}>{footWords.join(' · ')}</Text>
               <Text style={styles.change}>Change</Text>
             </Pressable>
           )}
+          {difference && <Text accessibilityLiveRegion="polite" style={styles.next}>{difference}</Text>}
           {problem && bill.lines.length > 0 && !quoteError && <Text accessibilityLiveRegion="polite" style={styles.next}>{problem}</Text>}
           <View style={styles.footRow}>
             <View accessible style={ui.fill}>
@@ -371,6 +414,8 @@ function Line({ line, quoted, justAdded, onChange, onRemove, onDone }: {
 
 const styles = themed(() =>
   StyleSheet.create({
+    // Never without height, not even while the keyboard opens: Android would take the cursor out of the box being typed in.
+    form: { flex: 1, minHeight: 1 },
     searchWrap: { paddingHorizontal: 12, paddingVertical: 10 },
     body: { paddingHorizontal: 12, paddingBottom: 20, gap: 10 },
     item: { backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, paddingLeft: 14, paddingRight: 8, paddingTop: 4, paddingBottom: 12, gap: 4 },

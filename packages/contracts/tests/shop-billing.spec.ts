@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CreateSaleSchema, addToBill, billProblem, changeLine, newBill, parseQty, parseRupees, priceMemory, qtyText, quoteBody,
+  CreateSaleSchema, addToBill, billProblem, changeLine, keptBill, newBill, paperBill, paperDifference, parseQty, parseRupees, priceMemory, qtyText, quoteBody,
   readParty, readProduct, emptyParty, emptyProduct, removeLine, rupeesText, saleBody, saleFailure, searchItems, shopItems,
-  canSendAgain, fileProblem, fileSize, filesLeft, historyLine, splitLeft, stepQty, withoutNulls, type BillQuote, type CustomerHistoryEntry, type ShopItem,
+  canSendAgain, fileProblem, fileSize, filesLeft, historyLine, showWhen, splitLeft, stepQty, withoutNulls, type BillQuote, type CustomerHistoryEntry, type ShopItem,
 } from '../src/index.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -90,6 +90,32 @@ describe('making a bill', () => {
     });
   });
 
+  it('types in a paper bill with its own date, number and total, and never guesses how it was paid', () => {
+    const photo = {
+      id: id(7), status: 'PENDING' as const, customerId: null, customerName: null, billDate: null, paperBillNumber: null, note: null, saleId: null,
+      fileCount: 1, createdAt: '2026-12-25T10:00:00Z',
+    };
+    const start = addToBill(paperBill('k', photo), item(1, 'Hammer', 10000));
+    expect(billProblem(start, quote(10000))).toBe('Choose how the customer paid.');
+    expect(saleBody(start, '2026-12-25', 10000)).toBeNull();
+    const bill = { ...start, payMode: 'UPI' as const };
+    expect(billProblem(bill, quote(10000))).toBeNull();
+    expect(quoteBody(bill, '2026-12-25')).toMatchObject({ saleDate: '2026-12-25', photoBillId: id(7) });
+    expect(quoteBody(bill, '2026-12-25')).not.toHaveProperty('paperBillNumber');
+
+    const typed = (total: string) => ({ ...bill, paper: { ...bill.paper!, saleDate: '2026-12-20', number: ' 41 ', total } });
+    const body = saleBody(typed('100'), '2026-12-25', 10000);
+    expect(body).toMatchObject({ saleDate: '2026-12-20', paperBillNumber: '41', tenders: [{ tenderType: 'UPI', amountPaise: 10000 }] });
+    expect(CreateSaleSchema.safeParse(body).success).toBe(true);
+    expect([paperDifference(typed(''), quote(10000)), paperDifference(typed('100'), quote(10000))]).toEqual([null, null]);
+    expect(paperDifference(typed('95'), quote(10000))).toMatch(/₹5.00 more than the paper/);
+    expect(paperDifference(typed('120'), quote(10000))).toMatch(/₹20.00 less than the paper/);
+    // A different total is a warning; only an unreadable one stops saving.
+    expect(billProblem(typed('95'), quote(10000))).toBeNull();
+    expect(billProblem(typed('9x'), quote(10000))).toMatch(/total on the paper/);
+    expect(keptBill(start).payMode).toBeNull();
+  });
+
   it('says plainly what went wrong', () => {
     expect(saleFailure(null, undefined, 'Failed to fetch').kind).toBe('UNKNOWN');
     expect(saleFailure(409, 'IDEMPOTENCY_CONFLICT', 'x').kind).toBe('ALREADY_SAVED');
@@ -120,6 +146,7 @@ it('says which files a bill can take and when sending again can work', () => {
   expect([0, 9, 10, 12].map(filesLeft)).toEqual([10, 1, 0, 0]);
   expect([null, 500, 503, 429, 401].every(canSendAgain)).toBe(true);
   expect([400, 403, 404, 409, 413].some(canSendAgain)).toBe(false);
+  expect(['2026-12-25T11:05:00.123456Z', '2026-12-31T18:30:00Z', '2026-12-25T06:40:00Z'].map(showWhen)).toEqual(['25 Dec, 4:35 pm', '1 Jan, 12:00 am', '25 Dec, 12:10 pm']);
   expect([10, 340_400, 2_340_000].map(fileSize)).toEqual(['1 KB', '340 KB', '2.3 MB']);
 });
 

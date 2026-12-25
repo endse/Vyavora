@@ -9,6 +9,7 @@ interface Call { method: string; path: string; body: any; key?: string }
 let calls: Call[];
 let customers: any[];
 let sale: any;
+let paperBills: any[];
 let uploadReply: () => Response | Promise<Response>;
 let saleReply: (body: any) => Response | Promise<Response>;
 
@@ -38,12 +39,26 @@ function reply(method: string, path: string, body: any): Response | Promise<Resp
   if (path === '/commerce/customers') return ok({ customers });
   if (path === '/commerce/products') return ok({ products: [product(1, 'Hammer', 9650), product(2, 'Nail box', 0)] });
   if (path === '/commerce/sales') return ok({ sales: [] });
-  if (path === '/commerce/dashboard') return ok({ kpis: { receivablesPaise: 120000, payablesPaise: 0 }, today: { billCount: 1, totalPaise: 9650, cashPaise: 9650, upiPaise: 0, cardPaise: 0, bankPaise: 0, creditPaise: 0 } });
+  if (path === '/commerce/dashboard') return ok({ kpis: { receivablesPaise: 120000, payablesPaise: 0, photoBillsToCompleteCount: paperBills.filter((b) => b.status === 'PENDING').length }, today: { billCount: 1, totalPaise: 9650, cashPaise: 9650, upiPaise: 0, cardPaise: 0, bankPaise: 0, creditPaise: 0 } });
   if (path.startsWith('/commerce/sales/s9/bill.pdf')) return new Response('%PDF-1.7');
   if (path === '/commerce/sales/s9/customer') {
     sale = { ...sale, customerId: body.customerId, customerName: customers.find((c) => c.id === body.customerId).displayName };
     return ok({});
   }
+  if (path === '/commerce/photo-bills') {
+    paperBills = [...paperBills, paperBill(`pb${paperBills.length + 1}`)];
+    return ok(paperBills.at(-1));
+  }
+  if (path.startsWith('/commerce/photo-bills?')) {
+    const status = /status=(\w+)/.exec(path)?.[1] ?? 'PENDING';
+    return ok(paperBills.filter((b) => b.status === status));
+  }
+  const paper = /^\/commerce\/photo-bills\/(\w+)(?:\/(discard|restore))?$/.exec(path);
+  if (paper) {
+    if (paper[2]) paperBills = paperBills.map((b) => (b.id === paper[1] ? { ...b, status: paper[2] === 'discard' ? 'DISCARDED' : 'PENDING' } : b));
+    return ok(paperBills.find((b) => b.id === paper[1]));
+  }
+  if (path.startsWith('/attachments?')) return ok({ attachments: [] });
   if (path === '/attachments') return uploadReply();
   if (path === '/attachments/f1' && method === 'DELETE') {
     sale = { ...sale, attachments: [] };
@@ -69,6 +84,10 @@ function reply(method: string, path: string, body: any): Response | Promise<Resp
   return fail(404, 'NOT_FOUND', `no stub for ${method} ${path}`);
 }
 
+const paperBill = (id: string, more = {}) => ({
+  id, status: 'PENDING', customerId: null, customerName: null, billDate: null, paperBillNumber: null, note: null, saleId: null, fileCount: 1,
+  createdAt: '2026-12-25T10:00:00.000000Z', ...more,
+});
 const savedFile = { id: 'f1', fileName: 'bill.pdf', mimeType: 'application/pdf', kind: 'pdf', sizeBytes: 5000, createdAt: '2026-12-25T10:00:00Z' };
 const walkInSale = {
   id: 's9', invoiceNumber: 'INV-9', buyerName: null, buyerGstin: null, buyerAddress: null, customerId: null, customerName: null, canChangeCustomer: true, attachments: [] as unknown[],
@@ -90,12 +109,15 @@ beforeEach(() => {
   customers = [{ id: 'c1', displayName: 'Ramesh', phone: '9876543210', gstin: null, address: null, outstandingPaise: 45000 }];
   saleReply = () => ok({ id: 's9' });
   sale = walkInSale;
+  paperBills = [];
   uploadReply = () => {
     sale = { ...sale, attachments: [savedFile] };
     return ok(savedFile);
   };
   Object.defineProperty(window, 'localStorage', { configurable: true, value: storage() });
   window.scrollTo = () => {};
+  // jsdom has no addresses for files in memory
+  Object.assign(URL, { createObjectURL: () => 'blob:photo', revokeObjectURL: () => {} });
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = url.replace('/api/v1', '');
     const method = init.method ?? 'GET';
@@ -283,6 +305,73 @@ describe('photos and PDFs on a bill', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(await screen.findByRole('button', { name: 'Remove bill.pdf' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('photographed paper bills', () => {
+  const photo = (name: string) => new File([`photo ${name}`], name, { type: 'image/jpeg' });
+
+  it('makes each photo a bill of its own, and tries again without adding one twice', async () => {
+    const works = uploadReply;
+    uploadReply = () => Promise.reject(new TypeError('Failed to fetch'));
+    open('/paper-bills');
+    await screen.findByText(/No paper bills to type in/);
+    fireEvent.change(screen.getByLabelText('Photos or PDFs to add'), { target: { files: [photo('a.jpg'), photo('b.jpg')] } });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/not sent. Keep this page open/);
+    await waitFor(() => expect(posted('/attachments')).toHaveLength(2));
+    uploadReply = works;
+    fireEvent.click(button('Try again'));
+    await waitFor(() => expect(posted('/attachments')).toHaveLength(4));
+    const made = posted('/commerce/photo-bills');
+    expect(made).toHaveLength(2);
+    expect(new Set(made.map((c) => c.key)).size).toBe(2);
+    expect(posted('/attachments').slice(2).map((c) => [c.body.entityType, c.body.entityId])).toEqual([['PHOTO_BILL', 'pb1'], ['PHOTO_BILL', 'pb2']]);
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'To complete' })).getAllByRole('link')).toHaveLength(2));
+  });
+
+  it('is typed in with its own date, and only saved once the payment is chosen', async () => {
+    paperBills = [paperBill('pb1')];
+    open('/');
+    fireEvent.click(await screen.findByRole('link', { name: '1 paper bill to complete' }));
+    fireEvent.click(await within(await screen.findByRole('list', { name: 'To complete' })).findByRole('link'));
+    await addItem('hammer');
+    expect(await screen.findByText('Choose how the customer paid.')).toBeTruthy();
+    expect(button('Save bill').disabled).toBe(true);
+    type('Bill date', '2020-02-03');
+    type('Bill number', '41');
+    type('Total (₹)', '100');
+    fireEvent.click(button('UPI'));
+    expect(await screen.findByText(/₹3.50 less than the paper says/)).toBeTruthy();
+    await saveReady();
+    fireEvent.click(button('Save bill'));
+    await screen.findByText('Bill saved.');
+    expect(posted('/commerce/sales')[0]!.body).toMatchObject({
+      photoBillId: 'pb1', paperBillNumber: '41', saleDate: '2020-02-03', tenders: [{ tenderType: 'UPI', amountPaise: 9650 }],
+    });
+  });
+
+  it('opens the saved bill when it was finished on another device meanwhile', async () => {
+    paperBills = [paperBill('pb1')];
+    open('/paper-bills/pb1');
+    await addItem('hammer');
+    fireEvent.click(button('Cash'));
+    saleReply = () => {
+      paperBills = [paperBill('pb1', { status: 'COMPLETED', saleId: 's9' })];
+      return fail(409, 'CONFLICT', 'This photo bill is completed');
+    };
+    await saveReady();
+    fireEvent.click(button('Save bill'));
+    expect((await screen.findByRole('link', { name: 'Open the bill' })).getAttribute('href')).toBe('/bills/s9');
+    expect(screen.queryByRole('button', { name: 'Save bill' })).toBeNull();
+  });
+
+  it('can be removed and put back', async () => {
+    paperBills = [paperBill('pb1')];
+    open('/paper-bills/pb1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove from list' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show removed bills' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Put back' }));
+    expect(within(await screen.findByRole('list', { name: 'To complete' })).getAllByRole('link')).toHaveLength(1);
   });
 });
 

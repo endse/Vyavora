@@ -1,4 +1,4 @@
-import { GSTIN_REGEX, PHONE_REGEX, type CustomerHistoryEntry } from './commerce.js';
+import { GSTIN_REGEX, PHONE_REGEX, type CustomerHistoryEntry, type PhotoBill } from './commerce.js';
 import { formatPaiseToInr } from './money.js';
 import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENTS_PER_DOCUMENT, MAX_ATTACHMENT_BYTES } from './platform-features.js';
 
@@ -165,15 +165,28 @@ export interface BillCustomer {
   phone: string | null;
 }
 
+/** What is typed about the handwritten bill a sale is made from. */
+export interface PaperDetails {
+  photoBillId: string;
+  /** Empty means today. */
+  saleDate: string;
+  number: string;
+  /** The total written on the paper, to compare with. */
+  total: string;
+}
+
 export interface BillDraft {
   /** Stays the same for every retry of one bill, so it can only be saved once. */
   key: string;
   customer: BillCustomer | null;
   lines: BillLine[];
-  payMode: PayMode;
+  /** Null until chosen: nobody remembers how an older paper bill was paid, so it is never guessed. */
+  payMode: PayMode | null;
   split: Record<SplitMode, string>;
   /** Why this customer may go over their credit limit; asked for only when they would. */
   creditReason: string;
+  /** Set when the bill is typed in from a photographed paper bill. */
+  paper: PaperDetails | null;
 }
 
 export function newBill(key: string): BillDraft {
@@ -184,6 +197,17 @@ export function newBill(key: string): BillDraft {
     payMode: 'CASH',
     split: { CASH: '', UPI: '', CREDIT: '' },
     creditReason: '',
+    paper: null,
+  };
+}
+
+/** Starts typing in a photographed paper bill. */
+export function paperBill(key: string, photo: PhotoBill): BillDraft {
+  return {
+    ...newBill(key),
+    customer: photo.customerId ? { id: photo.customerId, displayName: photo.customerName ?? '', phone: null } : null,
+    payMode: null,
+    paper: { photoBillId: photo.id, saleDate: photo.billDate ?? '', number: photo.paperBillNumber ?? '', total: '' },
   };
 }
 
@@ -242,7 +266,7 @@ export interface BillQuote {
 }
 
 /** What to ask the server to price, or null while a line is not finished. */
-export function quoteBody(bill: BillDraft, saleDate: string) {
+export function quoteBody(bill: BillDraft, today: string) {
   if (bill.lines.length === 0) return null;
   const lines: Array<{ variantId: string; quantity: string; unitPricePaise: number; rememberPrice?: boolean }> = [];
   for (const line of bill.lines) {
@@ -256,11 +280,31 @@ export function quoteBody(bill: BillDraft, saleDate: string) {
       ...(priceMemory(line) === 'CHANGED' ? { rememberPrice: line.remember } : {}),
     });
   }
-  return { saleDate, ...(bill.customer ? { customerId: bill.customer.id } : {}), lines };
+  const { paper } = bill;
+  const number = paper?.number.trim();
+  return {
+    saleDate: paper?.saleDate || today,
+    ...(bill.customer ? { customerId: bill.customer.id } : {}),
+    ...(paper ? { photoBillId: paper.photoBillId } : {}),
+    ...(number ? { paperBillNumber: number } : {}),
+    lines,
+  };
 }
 
-/** A bill kept from before card was taken away goes back to cash. */
-export const keptBill = (saved: BillDraft): BillDraft => (PAY_MODES.includes(saved.payMode) ? saved : { ...saved, payMode: 'CASH' });
+/** A bill kept from before card was taken away goes back to cash; one from before paper bills has none. */
+export const keptBill = (saved: BillDraft): BillDraft => ({
+  ...saved,
+  paper: saved.paper ?? null,
+  payMode: saved.payMode === null || PAY_MODES.includes(saved.payMode) ? saved.payMode : 'CASH',
+});
+
+/** How the total differs from the one on the paper. Null when it is the same or none was typed. */
+export function paperDifference(bill: BillDraft, quote: BillQuote | null): string | null {
+  const onPaper = bill.paper?.total.trim() ? parseRupees(bill.paper.total) : null;
+  if (onPaper === null || !quote || onPaper === quote.totalPaise) return null;
+  const by = quote.totalPaise - onPaper;
+  return `This bill is ${formatPaiseToInr(Math.abs(by))} ${by > 0 ? 'more' : 'less'} than the paper says. Check the items, or save it as it is.`;
+}
 
 /** Paise still to be entered in a split payment; below zero when too much was entered, null when unreadable. */
 export function splitLeft(bill: BillDraft, totalPaise: number): number | null {
@@ -284,6 +328,8 @@ export function billProblem(bill: BillDraft, quote: BillQuote | null): string | 
     if (!parseQty(line.qty)) return `Enter the quantity of ${line.name}.`;
     if (!parseRupees(line.price)) return `Enter the price of ${line.name}.`;
   }
+  if (bill.paper?.total.trim() && parseRupees(bill.paper.total) === null) return 'Check the total on the paper.';
+  if (!bill.payMode) return 'Choose how the customer paid.';
   if (usesCredit(bill) && !bill.customer) return 'Choose the customer who will pay later.';
   if (!quote) return 'Working out the total…';
   if (quote.totalPaise <= 0) return 'The bill total must be more than zero.';
@@ -297,13 +343,14 @@ export function billProblem(bill: BillDraft, quote: BillQuote | null): string | 
 }
 
 /** The bill to save. Only call it when billProblem gives null. */
-export function saleBody(bill: BillDraft, saleDate: string, totalPaise: number) {
-  const body = quoteBody(bill, saleDate);
-  if (!body) return null;
+export function saleBody(bill: BillDraft, today: string, totalPaise: number) {
+  const body = quoteBody(bill, today);
+  const { payMode } = bill;
+  if (!body || !payMode) return null;
   const tenders =
-    bill.payMode === 'SPLIT'
+    payMode === 'SPLIT'
       ? SPLIT_MODES.map((tenderType) => ({ tenderType, amountPaise: parseRupees(bill.split[tenderType]) ?? 0 })).filter((t) => t.amountPaise > 0)
-      : [{ tenderType: bill.payMode, amountPaise: totalPaise }];
+      : [{ tenderType: payMode, amountPaise: totalPaise }];
   const reason = bill.creditReason.trim();
   return { ...body, tenders, ...(reason && usesCredit(bill) ? { creditOverrideReason: reason } : {}) };
 }
@@ -364,6 +411,22 @@ export const filesLeft = (count: number): number => Math.max(0, MAX_ATTACHMENTS_
 /** Whether sending a file again can work. Status is null when no answer came. */
 export const canSendAgain = (status: number | null): boolean =>
   status === null || status >= 500 || status === 401 || status === 408 || status === 429;
+
+/** What a file is added to. A new paper bill is made on the server just before its first photo goes. */
+export type FilesOf = 'DRAFT' | 'SALE' | 'PHOTO_BILL' | 'NEW_PHOTO_BILL';
+
+export const countPaperBills = (n: number): string => `${n} paper ${n === 1 ? 'bill' : 'bills'}`;
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-12-25T11:05:00Z" → "25 Dec, 4:35 pm", in India's time. */
+export function showWhen(iso: string): string {
+  const at = new Date(Date.parse(iso) + 5.5 * 60 * 60 * 1000);
+  const hour = at.getUTCHours();
+  return `${at.getUTCDate()} ${MONTH_NAMES[at.getUTCMonth()]}, ${hour % 12 || 12}:${String(at.getUTCMinutes()).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
+/** Files in the order they were added, so page 1 comes first. */
+export const inPageOrder = <T extends BillFileInfo>(files: readonly T[]): T[] => [...files].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
 export const countFiles = (n: number): string => `${n} ${n === 1 ? 'file' : 'files'}`;
 

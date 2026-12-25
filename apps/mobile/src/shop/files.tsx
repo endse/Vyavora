@@ -1,6 +1,6 @@
-import { countFiles, fileSize, filesLeft, type BillFileInfo } from '@vyavora/contracts';
+import { countFiles, fileSize, filesLeft, inPageOrder, type BillFileInfo } from '@vyavora/contracts';
 import { Camera, FileText, Image as ImageIcon, Images, X } from 'lucide-react-native';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { palette, themed } from '../theme';
 import { openPdf, pickFiles, savedFileUri, type FileSource } from './pick-files';
@@ -15,16 +15,16 @@ export function DraftFiles({ draftKey }: { draftKey: string }): ReactElement {
   return (
     <Card title="Photos and PDFs">
       <Uploads files={files} />
-      <AddFiles owner={{ owner: draftKey, onBill: false }} count={count} />
+      <AddFiles owner={{ owner: draftKey, to: 'DRAFT' }} count={count} />
       {count > 0 && <Text style={ui.rowSub}>These are added when you save the bill.</Text>}
     </Card>
   );
 }
 
-/** The files of a saved bill: add, open, remove. */
-export function BillFiles({ saleId, saved }: { saleId: string; saved: BillFileInfo[] }): ReactElement {
+/** The files of a saved bill or a paper bill: add, open, remove. */
+export function BillFiles({ of, saved }: { of: FileOwner; saved: BillFileInfo[] }): ReactElement {
   const { api, apiBaseUrl, changed } = useShop();
-  const uploads = useUploads(saleId);
+  const uploads = useUploads(of.owner);
   const [photo, setPhoto] = useState<{ uri: string; name: string } | null>(null);
   const [removed, setRemoved] = useState<BillFileInfo | null>(null);
   const [busy, setBusy] = useState('');
@@ -93,13 +93,13 @@ export function BillFiles({ saleId, saved }: { saleId: string; saved: BillFileIn
       {failed && (
         <Notice look="careful">
           <Text style={styles.waiting}>
-            {countFiles(waiting)} waiting to be sent. The bill itself is saved, and this phone keeps the {waiting === 1 ? 'file' : 'files'} until the server has {waiting === 1 ? 'it' : 'them'}.
+            {countFiles(waiting)} waiting to be sent. {of.to === 'SALE' ? 'The bill itself is saved, and this' : 'This'} phone keeps the {waiting === 1 ? 'file' : 'files'} until the server has {waiting === 1 ? 'it' : 'them'}.
           </Text>
           <Text style={ui.rowSub}>{failed.error}</Text>
           <Btn label="Try again" onPress={sendAgain} />
         </Notice>
       )}
-      <AddFiles owner={{ owner: saleId, onBill: true }} count={count} />
+      <AddFiles owner={of} count={count} />
       {photo && <PhotoView {...photo} onClose={() => setPhoto(null)} />}
     </Card>
   );
@@ -169,48 +169,117 @@ const FileName = ({ name, note, bad }: { name: string; note: string; bad?: boole
   </View>
 );
 
-const Thumb = ({ uri, isPdf }: { uri: string; isPdf: boolean }): ReactElement => (
+export const Thumb = ({ uri, isPdf }: { uri: string; isPdf: boolean }): ReactElement => (
   <View style={styles.thumb}>
     {isPdf ? <FileText size={24} color={palette.muted} /> : uri ? <Image source={{ uri }} resizeMethod="resize" style={styles.picture} /> : <ImageIcon size={24} color={palette.muted} />}
   </View>
 );
 
-function SavedThumb({ file }: { file: BillFileInfo }): ReactElement {
+/** Where a photo on the server can be shown from, once it has been fetched. A PDF is not fetched. */
+function useSavedPhoto(file: BillFileInfo) {
   const { apiBaseUrl } = useShop();
   const [uri, setUri] = useState('');
+  const [error, setError] = useState('');
+  const [round, setRound] = useState(0);
   useEffect(() => {
     if (file.kind === 'pdf') return;
     let current = true;
-    savedFileUri(apiBaseUrl, file).then((at) => current && setUri(at), () => {});
+    setError('');
+    savedFileUri(apiBaseUrl, file).then((at) => current && setUri(at), (e: unknown) => current && setError(errorText(e)));
     return () => {
       current = false;
     };
-  }, [apiBaseUrl, file.id, file.kind]);
-  return <Thumb uri={uri} isPdf={file.kind === 'pdf'} />;
+  }, [apiBaseUrl, file.id, file.kind, round]);
+  return { uri, error, retry: useCallback(() => setRound((n) => n + 1), []) };
 }
 
-/** One photo over the whole screen. A tap makes it large enough to read small writing. */
-function PhotoView({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }): ReactElement {
+export function SavedThumb({ file }: { file: BillFileInfo }): ReactElement {
+  return <Thumb uri={useSavedPhoto(file).uri} isPdf={file.kind === 'pdf'} />;
+}
+
+/** The photos of a paper bill, one at a time, in a window that stays in view while it is typed in. */
+export function PaperPhotos({ id, saved, height }: { id: string; saved: BillFileInfo[]; height: number }): ReactElement {
+  const coming = useUploads(id).filter((u) => (isWaiting(u) || u.state === 'SENT') && u.state !== 'PREPARING' && !saved.some((f) => f.id === u.sent?.id));
+  const pages = [...inPageOrder(saved).map((file) => ({ key: file.id, file })), ...coming.map((upload) => ({ key: upload.key, upload }))];
+  const [chosen, setChosen] = useState('');
+  const page = pages.find((p) => p.key === chosen) ?? pages[0];
+  return (
+    <View style={[styles.paper, { height }]}>
+      {!page ? (
+        <Text style={[ui.muted, styles.paperNote]}>No photo on this paper bill yet.</Text>
+      ) : 'file' in page ? (
+        <SavedPage key={page.key} file={page.file} />
+      ) : page.upload.mimeType.startsWith('image/') ? (
+        <Zoomable key={page.key} uri={uriOf(page.upload)} />
+      ) : (
+        <Text style={[ui.muted, styles.paperNote]}>{page.upload.name}</Text>
+      )}
+      {pages.length > 1 && (
+        <View style={styles.pages}>
+          {pages.map((p, i) => (
+            <Pressable key={p.key} accessibilityRole="button" accessibilityLabel={`Page ${i + 1}`} accessibilityState={{ selected: p === page }} hitSlop={4} style={[styles.pageBtn, p === page && styles.pageOn]} onPress={() => setChosen(p.key)}>
+              <Text style={[ui.rowTitle, p === page && { color: palette.limeInk }]}>{i + 1}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function SavedPage({ file }: { file: BillFileInfo }): ReactElement {
+  const { apiBaseUrl } = useShop();
+  const { uri, error, retry } = useSavedPhoto(file);
+  const [problem, setProblem] = useState('');
+  if (file.kind === 'pdf') {
+    return (
+      <View style={styles.paperNote}>
+        <Btn label="Open the PDF" icon={FileText} onPress={() => void savedFileUri(apiBaseUrl, file).then(openPdf).catch((e: unknown) => setProblem(errorText(e)))} />
+        {problem !== '' && <Text style={ui.rowSub}>{problem}</Text>}
+      </View>
+    );
+  }
+  if (uri) return <Zoomable uri={uri} />;
+  if (!error) return <ActivityIndicator accessibilityLabel="Loading the photo" color={palette.lime} style={ui.loading} />;
+  return (
+    <View style={styles.paperNote}>
+      <Text style={ui.muted}>The photo could not be shown. {error}</Text>
+      <Btn label="Try again" onPress={retry} />
+    </View>
+  );
+}
+
+/** A photo as wide as the screen. A tap makes it large enough to read small writing. */
+function Zoomable({ uri, onLarge }: { uri: string; onLarge?: (large: boolean) => void }): ReactElement {
   const { width } = useWindowDimensions();
   const [shape, setShape] = useState(0);
   const [large, setLarge] = useState(false);
   useEffect(() => Image.getSize(uri, (w, h) => setShape(h / w), () => setShape(1)), [uri]);
   const wide = large ? width * 2.5 : width;
+  if (shape === 0) return <ActivityIndicator color={palette.lime} style={ui.loading} />;
+  const turn = () => {
+    setLarge(!large);
+    onLarge?.(!large);
+  };
+  return (
+    <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="always">
+      <ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="always">
+        <Pressable accessibilityRole="imagebutton" accessibilityLabel={large ? 'Make the photo smaller' : 'Make the photo larger'} onPress={turn}>
+          <Image source={{ uri }} resizeMethod="scale" style={{ width: wide, height: wide * shape }} />
+        </Pressable>
+      </ScrollView>
+    </ScrollView>
+  );
+}
+
+/** One photo over the whole screen. */
+export function PhotoView({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }): ReactElement {
+  const [large, setLarge] = useState(false);
   return (
     <Modal visible statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <SafeAreaView style={styles.viewer}>
         <Header title={name} onBack={onClose} />
-        {shape === 0 ? (
-          <ActivityIndicator color={palette.lime} style={ui.loading} />
-        ) : (
-          <ScrollView>
-            <ScrollView horizontal>
-              <Pressable accessibilityRole="imagebutton" accessibilityLabel={large ? 'Make the photo smaller' : 'Make the photo larger'} onPress={() => setLarge(!large)}>
-                <Image source={{ uri }} resizeMethod="scale" style={{ width: wide, height: wide * shape }} />
-              </Pressable>
-            </ScrollView>
-          </ScrollView>
-        )}
+        <View style={ui.fill}><Zoomable uri={uri} onLarge={setLarge} /></View>
         <Text style={styles.tip}>{large ? 'Tap the photo to see all of it' : 'Tap the photo to make it larger'}</Text>
       </SafeAreaView>
     </Modal>
@@ -230,6 +299,11 @@ const styles = themed(() =>
     sources: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     source: { flexGrow: 1, paddingHorizontal: 10 },
     viewer: { flex: 1, backgroundColor: palette.bg, paddingTop: StatusBar.currentHeight ?? 0 },
+    paper: { backgroundColor: palette.surface2, borderBottomWidth: 1, borderColor: palette.line },
+    paperNote: { flex: 1, padding: 16, gap: 10, justifyContent: 'center' },
+    pages: { position: 'absolute', right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 },
+    pageBtn: { minWidth: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface },
+    pageOn: { backgroundColor: palette.lime, borderColor: palette.lime },
     tip: { color: palette.muted, fontSize: 15, textAlign: 'center', padding: 12 },
   }),
 );

@@ -1,13 +1,14 @@
-import { CalendarCheck, IndianRupee, Package, Plus, ShoppingCart, UserPlus, WalletCards } from 'lucide-react-native';
+import { CalendarCheck, Camera, IndianRupee, Package, Plus, ShoppingCart, UserPlus, WalletCards } from 'lucide-react-native';
 import type { ReactElement } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { BillRow, type BillSummary } from './bills';
-import { Btn, Card, Header, Loading, Nothing, money, styles as ui } from './ui';
+import { PaperWaitingRow, usePhotographPaper } from './paper-bills';
+import { Btn, Card, Header, Loading, Nothing, Notice, money, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
 
 interface Dashboard {
-  kpis: { receivablesPaise?: number | null; payablesPaise?: number | null };
+  kpis: { receivablesPaise?: number | null; payablesPaise?: number | null; photoBillsToCompleteCount?: number | null };
   today?: { billCount: number; totalPaise: number; cashPaise: number; upiPaise: number; cardPaise: number; bankPaise: number; creditPaise: number };
 }
 
@@ -15,6 +16,7 @@ export function HomeScreen(): ReactElement {
   const { session, go, goTab } = useShop();
   const figures = useLoad<Dashboard>('/commerce/dashboard');
   const bills = useLoad<{ sales: BillSummary[] }>('/commerce/sales');
+  const paper = usePhotographPaper();
   const today = figures.data?.today;
   const reload = () => {
     figures.reload();
@@ -29,6 +31,9 @@ export function HomeScreen(): ReactElement {
           <Plus size={30} color={palette.limeInk} />
           <Text style={styles.newBillText}>New bill</Text>
         </Pressable>
+        <Btn label={paper.busy ? 'One moment…' : 'Photograph paper bills'} icon={Camera} big disabled={paper.busy} onPress={() => void paper.add('camera')} />
+        {paper.error !== '' && <Notice look="problem">{paper.error}</Notice>}
+        <PaperWaitingRow onServer={figures.data?.kpis.photoBillsToCompleteCount ?? 0} />
         <View style={styles.actions}>
           {[
             { label: 'Receive payment', icon: IndianRupee, open: () => go({ name: 'payment', kind: 'customer' }) },

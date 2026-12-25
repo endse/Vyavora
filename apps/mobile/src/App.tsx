@@ -14,6 +14,7 @@ import { NewBillScreen } from './shop/new-bill';
 import { NewPurchaseScreen } from './shop/new-purchase';
 import { OpeningScreen } from './shop/opening';
 import { photosLeftBehind } from './shop/pick-files';
+import { PaperBillScreen, PaperBillsScreen } from './shop/paper-bills';
 import { PartiesScreen, PartyScreen } from './shop/parties';
 import { PaymentScreen } from './shop/payments';
 import { keepLook, savedLook } from './shop/prefs';
@@ -24,7 +25,7 @@ import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
 import { SignInScreen } from './shop/sign-in';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
 import { closeTop, openRoute, START, swapTop, type Place } from './shop/navigation';
-import { addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
+import { addPaperBills, addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
 import { ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
 import { palette, setLook, themed, type Look } from './theme';
 
@@ -157,10 +158,11 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
     void (async () => {
       const owner = await startUploads(apiBaseUrl, changed);
       if (!owner) return;
-      const photos = await photosLeftBehind();
+      const photos = await photosLeftBehind(owner.since);
       if (photos.length > 0) {
-        await addUploads(owner, photos, 0);
-        toast('The photo was added to its bill.');
+        const isPaper = owner.to === 'NEW_PHOTO_BILL';
+        await (isPaper ? addPaperBills(photos) : addUploads(owner, photos, 0));
+        toast(isPaper ? 'The paper bill was added.' : 'The photo was added to its bill.');
       }
       await setChoosing(null);
     })().catch(() => {});
@@ -184,6 +186,8 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
     switch (route.name) {
       case 'new-bill': return <NewBillScreen />;
       case 'bill': return <BillScreen id={route.id} justSaved={route.justSaved ?? false} />;
+      case 'paper-bills': return <PaperBillsScreen />;
+      case 'paper-bill': return <PaperBillScreen id={route.id} />;
       case 'party': return <PartyScreen kind={route.kind} id={route.id} />;
       case 'suppliers': return <PartiesScreen kind="supplier" onBack={shop.back} />;
       case 'product': return <ProductScreen id={route.id} />;
