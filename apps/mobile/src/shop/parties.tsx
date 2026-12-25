@@ -2,9 +2,9 @@ import { emptyParty, readParty, rupeesText, searchByWords, withoutNulls, type Pa
 import { Plus } from 'lucide-react-native';
 import { useState, type ComponentProps, type ReactElement } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
-import { Field, SubmitButton } from '../components/form';
+import { Field, Screen, SubmitButton } from '../components/form';
 import { themed } from '../theme';
-import { BillRow, type BillSummary } from './bills';
+import { CustomerHistory } from './history';
 import { SupplierPayments } from './purchases';
 import { Btn, Card, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
@@ -66,9 +66,10 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
   const w = words[kind];
   const { back, go, replace, toast, changed } = useShop();
   const isNew = id === 'new';
-  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; purchases?: BillSummary[]; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; duePaise: number }>; payments?: ComponentProps<typeof SupplierPayments>['payments'] }>(
+  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; duePaise: number }>; payments?: ComponentProps<typeof SupplierPayments>['payments'] }>(
     isNew ? null : `${w.api}/${id}`,
   );
+  const [editing, setEditing] = useState(false);
   const party = data?.[kind];
 
   if (isNew) {
@@ -85,6 +86,18 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
       </Page>
     );
   }
+  const editor = party && (
+    <PartyEditor
+      key={party.id}
+      kind={kind}
+      party={party}
+      onSaved={() => {
+        toast('Details saved');
+        setEditing(false);
+        changed();
+      }}
+    />
+  );
   return (
     <Page title={party?.displayName ?? (kind === 'customer' ? 'Customer' : 'Supplier')} onBack={back}>
       {!party ? (
@@ -97,28 +110,27 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
               <Btn label={kind === 'customer' ? 'Receive payment' : 'Pay supplier'} look={party.outstandingPaise > 0 ? 'primary' : 'secondary'} onPress={() => go({ name: 'payment', kind, partyId: party.id })} />
             </Card>
           )}
-          <Card title="Details">
-            <PartyEditor
-              key={party.id}
-              kind={kind}
-              party={party}
-              onSaved={() => {
-                toast('Details saved');
-                changed();
-              }}
-            />
-          </Card>
-          <Text style={ui.heading}>{kind === 'customer' ? 'Bills' : 'Their bills'}</Text>
-          {kind === 'customer' && data.purchases?.length ? (
-            <View style={ui.list}>
-              {data.purchases.map((b) => <BillRow key={b.id} bill={{ ...b, buyerName: party.displayName }} />)}
-            </View>
-          ) : kind === 'supplier' && data.bills?.length ? (
-            <View style={ui.list}>
-              {data.bills.map((b) => <Row key={b.id} title={b.supplierInvoiceNumber || b.billNumber} sub={showDate(b.billDate)} right={money(b.totalPaise)} rightSub={b.duePaise > 0 ? `${money(b.duePaise)} to pay` : 'Paid'} rightWarn={b.duePaise > 0} onPress={() => go({ name: 'purchase', id: b.id })} />)}
-            </View>
+          {kind === 'customer' ? (
+            <>
+              <Card title="Details">
+                <Text style={ui.muted}>{[party.phone ?? 'No phone number', party.address, party.gstin && `GSTIN ${party.gstin}`].filter(Boolean).join('\n')}</Text>
+                <Btn label="Change details" onPress={() => setEditing(true)} />
+              </Card>
+              <CustomerHistory customerId={party.id} />
+              {editing && <Screen title="Change details" onBack={() => setEditing(false)}>{editor}</Screen>}
+            </>
           ) : (
-            <Nothing>{kind === 'customer' ? 'No bills for this customer yet.' : 'No bills from this supplier yet.'}</Nothing>
+            <>
+              <Card title="Details">{editor}</Card>
+              <Text style={ui.heading}>Their bills</Text>
+              {data.bills?.length ? (
+                <View style={ui.list}>
+                  {data.bills.map((b) => <Row key={b.id} title={b.supplierInvoiceNumber || b.billNumber} sub={showDate(b.billDate)} right={money(b.totalPaise)} rightSub={b.duePaise > 0 ? `${money(b.duePaise)} to pay` : 'Paid'} rightWarn={b.duePaise > 0} onPress={() => go({ name: 'purchase', id: b.id })} />)}
+                </View>
+              ) : (
+                <Nothing>No bills from this supplier yet.</Nothing>
+              )}
+            </>
           )}
           {kind === 'supplier' && <SupplierPayments payments={data.payments ?? []} />}
         </>

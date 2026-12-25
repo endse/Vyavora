@@ -4,6 +4,7 @@ import { BarChart3, CalendarCheck, Home, Landmark, LayoutGrid, Menu, Package, Pl
 import { useEffect, useState, type ReactNode } from 'react';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { useFailedBills } from './uploads';
 import { useShop } from './use-shop';
 
 const PLACES = [
@@ -28,6 +29,8 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
   const { session } = useShop();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
+  // The bill's own page says this itself.
+  const unsent = useFailedBills().filter((id) => pathname !== `/bills/${id}`);
 
   const menu = (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
@@ -75,6 +78,11 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
       {offline && (
         <p role="status" className="m-0 border-b border-warning/40 bg-warning/10 px-5 py-2.5 text-[15px] text-warning">
           The server is not answering. Nothing can be saved until it is back.
+        </p>
+      )}
+      {unsent[0] && (
+        <p role="status" className="m-0 border-b border-warning/40 bg-warning/10 px-5 py-2.5 text-[15px] text-warning">
+          Some photos were not sent. Keep this page open and <Link href={`/bills/${unsent[0]}`} className="font-semibold underline">open their bill</Link> to try again.
         </p>
       )}
       {children}

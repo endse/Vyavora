@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import { emptyParty, readParty, rupeesText, searchByWords, withoutNulls, type PartyForm } from '@vyavora/contracts';
 import { useState } from 'react';
 import { Btn, Card, Field, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
-import { BillRows, type BillSummary } from './bills';
+import { CustomerHistory } from './history';
 import { SupplierPayments } from './purchases';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -67,7 +67,7 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
   const { pushToast } = useShop();
   const router = useRouter();
   const isNew = id === 'new';
-  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; purchases?: Array<Omit<BillSummary, 'buyerName'>>; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; duePaise: number }>; payments?: React.ComponentProps<typeof SupplierPayments>['payments'] }>(
+  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; duePaise: number }>; payments?: React.ComponentProps<typeof SupplierPayments>['payments'] }>(
     isNew ? null : `${w.api}/${id}`,
   );
   const party = data?.[kind];
@@ -103,7 +103,7 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
             }}
           />
         </Card>
-        <div className="grid gap-4">
+        <div className="order-first grid gap-4 lg:order-none">
           {party.outstandingPaise !== undefined && (
             <Card title={party.outstandingPaise < 0 ? w.ahead : w.owes}>
               <p className="m-0 mb-3 text-[28px] font-bold">{money(Math.abs(party.outstandingPaise))}</p>
@@ -111,14 +111,7 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
             </Card>
           )}
           {kind === 'customer' ? (
-            <div>
-              <h2 className="m-0 mb-3 text-[17px] font-semibold">Bills</h2>
-              {data.purchases?.length ? (
-                <BillRows bills={data.purchases.map((b) => ({ ...b, buyerName: party.displayName }))} />
-              ) : (
-                <Nothing>No bills for this customer yet.</Nothing>
-              )}
-            </div>
+            <CustomerHistory customerId={party.id} />
           ) : (
             <Card title="Their bills">
               {data.bills?.length ? (

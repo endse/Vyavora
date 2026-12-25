@@ -1,9 +1,9 @@
 import {
   PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
-  rupeesText, saleBody, saleFailure, searchByWords, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
-  type BillCustomer, type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
+  rupeesText, saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
+  type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
-import { Minus, Plus, Trash2, UserRound } from 'lucide-react-native';
+import { Minus, Plus, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MobileApiError } from '../api/mobile-store';
@@ -11,10 +11,12 @@ import { Field, Screen, SwitchRow } from '../components/form';
 import { todayIst } from '../lib/dates';
 import { newIdempotencyKey } from '../lib/input';
 import { palette, themed } from '../theme';
+import { CustomerPicker } from './customer-picker';
 import { keepDraft, loadDraft } from './drafts';
-import { PartyEditor, type Party } from './parties';
+import { DraftFiles } from './files';
 import { ProductEditor } from './products';
 import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, Row, SearchBox, money, styles as ui } from './ui';
+import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useKeyboard, useLoad, useShop } from './use-shop';
 
 export function NewBillScreen(): ReactElement {
@@ -84,6 +86,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
   const scroller = useRef<ScrollView>(null);
   const typing = useKeyboard();
   const sending = useRef(false);
+  const hasFiles = useUploads(bill.key).length > 0;
 
   useEffect(() => void keepDraft(businessId, bill), [bill, businessId]);
 
@@ -98,12 +101,13 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
     setJustAdded({ variantId: item.variantId });
   };
   const startAgain = () => {
+    dropUploadsOf(bill.key);
     setBill(newBill(newIdempotencyKey()));
     setFailure(null);
     setQuery('');
   };
   const askToClear = () =>
-    Alert.alert('Clear this bill?', 'All items on it will be removed.', [
+    Alert.alert('Clear this bill?', 'All items and photos on it will be removed.', [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Clear', style: 'destructive', onPress: startAgain },
     ]);
@@ -116,6 +120,8 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
     setSaving(true);
     try {
       const saved = await api<{ id: string }>('/commerce/sales', { method: 'POST', idempotencyKey: bill.key, body });
+      // Before the draft goes, so its photos are never left without a bill.
+      await billSaved(bill.key, saved.id);
       void keepDraft(businessId, null);
       changed();
       replace({ name: 'bill', id: saved.id, justSaved: true });
@@ -130,7 +136,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
   return (
     <View style={ui.page}>
       <Header title="New bill" onBack={back}>
-        {bill.lines.length > 0 && <Btn label="Clear" accessibilityLabel="Clear bill" look="quiet" onPress={askToClear} />}
+        {(bill.lines.length > 0 || hasFiles) && <Btn label="Clear" accessibilityLabel="Clear bill" look="quiet" onPress={askToClear} />}
       </Header>
       <View style={styles.searchWrap}>
         <SearchBox label="Search item to add" inputRef={search} autoFocus={bill.lines.length === 0} value={query} onChange={setQuery} onSubmitEditing={() => {
@@ -166,6 +172,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
             />
           ))}
           <CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} />
+          <DraftFiles draftKey={bill.key} />
           <Card title="Payment">
             <Choices
               label="How the customer pays"
@@ -362,73 +369,6 @@ function Line({ line, quoted, justAdded, onChange, onRemove, onDone }: {
   );
 }
 
-function CustomerPicker({ customer, onPick }: { customer: BillCustomer | null; onPick: (customer: BillCustomer | null) => void }): ReactElement {
-  const { data, error, reload } = useLoad<{ customers: Party[] }>('/commerce/customers');
-  const [query, setQuery] = useState('');
-  const [step, setStep] = useState<'closed' | 'choose' | 'add'>('closed');
-  const known = data?.customers.find((c) => c.id === customer?.id);
-  const found = searchByWords(data?.customers ?? [], query, (c) => `${c.displayName} ${c.phone ?? ''}`, 40);
-  const pick = (next: Party | null) => {
-    onPick(next && { id: next.id, displayName: next.displayName, phone: next.phone });
-    setStep('closed');
-    setQuery('');
-  };
-
-  return (
-    <>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Customer: ${customer?.displayName ?? 'Walk-in customer'}. Change`} style={styles.customer} onPress={() => setStep('choose')}>
-        <UserRound size={24} color={palette.muted} />
-        <View style={ui.fill}>
-          <Text style={ui.rowSub}>Customer</Text>
-          <Text style={styles.itemName} numberOfLines={1}>{customer?.displayName ?? 'Walk-in customer'}</Text>
-          {(known?.outstandingPaise ?? 0) > 0 && <Text style={[styles.note, { color: palette.amber }]}>Owes you {money(known!.outstandingPaise!)}</Text>}
-        </View>
-        <Text style={styles.change}>{customer ? 'Change' : 'Choose'}</Text>
-      </Pressable>
-      {step === 'choose' && (
-        <Screen title="Choose customer" onBack={() => setStep('closed')}>
-          <SearchBox label="Name or phone" value={query} onChange={setQuery} />
-          <View style={styles.footRow}>
-            <Btn label="New customer" icon={Plus} style={styles.wide} onPress={() => setStep('add')} />
-            <Btn label="Walk-in" style={ui.fill} onPress={() => pick(null)} />
-          </View>
-          {!data ? (
-            <Loading error={error} onRetry={reload} />
-          ) : found.length === 0 ? (
-            <Nothing>{query ? 'No customer matches. Tap New customer to add them.' : 'No customers yet.'}</Nothing>
-          ) : (
-            <View style={ui.list}>
-              {found.map((c) => (
-                <View key={c.id}>
-                  <Row
-                    title={c.displayName}
-                    sub={c.phone ?? undefined}
-                    {...((c.outstandingPaise ?? 0) > 0 ? { right: money(c.outstandingPaise!), rightSub: 'Owes you', rightWarn: true } : {})}
-                    onPress={() => pick(c)}
-                  />
-                  <View style={ui.line} />
-                </View>
-              ))}
-            </View>
-          )}
-        </Screen>
-      )}
-      {step === 'add' && (
-        <Screen title="Add customer" onBack={() => setStep('choose')}>
-          <PartyEditor
-            kind="customer"
-            startName={query.trim()}
-            onSaved={(saved) => {
-              reload();
-              pick(saved);
-            }}
-          />
-        </Screen>
-      )}
-    </>
-  );
-}
-
 const styles = themed(() =>
   StyleSheet.create({
     searchWrap: { paddingHorizontal: 12, paddingVertical: 10 },
@@ -443,12 +383,10 @@ const styles = themed(() =>
     unit: { color: palette.muted, fontSize: 14, width: 46 },
     priceWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
     note: { fontSize: 15, fontWeight: '600' },
-    customer: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, paddingHorizontal: 14, paddingVertical: 10 },
     change: { color: palette.lime, fontSize: 16, fontWeight: '600' },
     split: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
     splitBox: { flexGrow: 1, flexBasis: '45%' },
     footer: { backgroundColor: palette.surface, borderTopWidth: 1, borderColor: palette.line, paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
-    wide: { flex: 1.7 },
     footRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     next: { color: palette.amber, fontSize: 15, fontWeight: '500' },
     problem: { color: palette.red, fontSize: 15, lineHeight: 21, fontWeight: '500' },

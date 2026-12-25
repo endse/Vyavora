@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
-import { MobileApiError, shopRequest, type MobileSession } from '../api/mobile-store';
+import { MobileApiError, shopPage, shopRequest, type MobileSession } from '../api/mobile-store';
 import type { PurchaseSource } from './drafts';
 
 /** The screens that open over the tabs. */
@@ -62,7 +62,8 @@ export function useShop() {
     <T,>(path: string, options?: CallOptions): Promise<T> => shopRequest<T>(apiBaseUrl, path, options),
     [apiBaseUrl],
   );
-  return { ...shop, api, businessId: shop.session.businessId };
+  const page = useCallback(<T,>(path: string) => shopPage<T>(apiBaseUrl, path), [apiBaseUrl]);
+  return { ...shop, api, page, businessId: shop.session.businessId };
 }
 
 /** Loads one screen's data. Shows the old data while a reload runs. */

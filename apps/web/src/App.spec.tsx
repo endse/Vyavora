@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { saveWebSession } from './lib/api-client';
@@ -8,6 +8,8 @@ const session = { accessToken: 't', refreshToken: 'r', userEmail: 'o@example.tes
 interface Call { method: string; path: string; body: any; key?: string }
 let calls: Call[];
 let customers: any[];
+let sale: any;
+let uploadReply: () => Response | Promise<Response>;
 let saleReply: (body: any) => Response | Promise<Response>;
 
 const ok = (data: unknown) => new Response(JSON.stringify({ success: true, data, meta: {} }));
@@ -38,11 +40,40 @@ function reply(method: string, path: string, body: any): Response | Promise<Resp
   if (path === '/commerce/sales') return ok({ sales: [] });
   if (path === '/commerce/dashboard') return ok({ kpis: { receivablesPaise: 120000, payablesPaise: 0 }, today: { billCount: 1, totalPaise: 9650, cashPaise: 9650, upiPaise: 0, cardPaise: 0, bankPaise: 0, creditPaise: 0 } });
   if (path.startsWith('/commerce/sales/s9/bill.pdf')) return new Response('%PDF-1.7');
-  if (path === '/commerce/sales/s9') {
-    return ok({ id: 's9', invoiceNumber: 'INV-9', buyerName: null, buyerGstin: null, buyerAddress: null, saleDate: '2026-12-25', subtotalPaise: 9650, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, totalPaise: 9650, creditPaise: 0, lines: [], tenders: [], returns: [] });
+  if (path === '/commerce/sales/s9/customer') {
+    sale = { ...sale, customerId: body.customerId, customerName: customers.find((c) => c.id === body.customerId).displayName };
+    return ok({});
   }
+  if (path === '/attachments') return uploadReply();
+  if (path === '/attachments/f1' && method === 'DELETE') {
+    sale = { ...sale, attachments: [] };
+    return ok({});
+  }
+  if (path === '/attachments/f1/restore') {
+    sale = { ...sale, attachments: [savedFile] };
+    return ok(savedFile);
+  }
+  if (path === '/commerce/customers/c1') return ok({ customer: customers[0], purchases: [] });
+  if (path.startsWith('/commerce/customers/c1/history')) {
+    const older = path.includes('cursor=');
+    const line = { type: 'BILL', date: '2026-12-25', amountPaise: 9650, paidPaise: 0, account: null, fileCount: 0 };
+    return new Response(JSON.stringify({
+      success: true,
+      data: older
+        ? [{ ...line, id: 'h1', number: 'INV-1', dueChangePaise: 45000, amountPaise: 45000, balancePaise: 45000, saleId: 's1' }]
+        : [{ ...line, id: 'h2', type: 'RETURN', number: 'CN-1', dueChangePaise: -9650, balancePaise: 35350, saleId: 's9', fileCount: 0 }],
+      meta: { pagination: { limit: 1, nextCursor: older ? null : 'more', hasMore: !older } },
+    }));
+  }
+  if (path === '/commerce/sales/s9') return ok(sale);
   return fail(404, 'NOT_FOUND', `no stub for ${method} ${path}`);
 }
+
+const savedFile = { id: 'f1', fileName: 'bill.pdf', mimeType: 'application/pdf', kind: 'pdf', sizeBytes: 5000, createdAt: '2026-12-25T10:00:00Z' };
+const walkInSale = {
+  id: 's9', invoiceNumber: 'INV-9', buyerName: null, buyerGstin: null, buyerAddress: null, customerId: null, customerName: null, canChangeCustomer: true, attachments: [] as unknown[],
+  saleDate: '2026-12-25', subtotalPaise: 9650, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, totalPaise: 9650, creditPaise: 0, lines: [], tenders: [], returns: [],
+};
 
 // Node's own localStorage is off in tests, so the page gets a plain one.
 const storage = () => {
@@ -58,12 +89,17 @@ beforeEach(() => {
   calls = [];
   customers = [{ id: 'c1', displayName: 'Ramesh', phone: '9876543210', gstin: null, address: null, outstandingPaise: 45000 }];
   saleReply = () => ok({ id: 's9' });
+  sale = walkInSale;
+  uploadReply = () => {
+    sale = { ...sale, attachments: [savedFile] };
+    return ok(savedFile);
+  };
   Object.defineProperty(window, 'localStorage', { configurable: true, value: storage() });
   window.scrollTo = () => {};
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = url.replace('/api/v1', '');
     const method = init.method ?? 'GET';
-    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    const body = init.body ? (init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(String(init.body))) : undefined;
     calls.push({ method, path, body, key: (init.headers as Record<string, string>)['idempotency-key'] });
     return reply(method, path, body);
   });
@@ -201,4 +237,70 @@ describe('new bill', () => {
     expect(second!.key).toBe(first!.key);
     expect(second!.body).toEqual(first!.body);
   });
+});
+
+describe('photos and PDFs on a bill', () => {
+  const pdf = () => new File(['%PDF-1.7'], 'bill.pdf', { type: 'application/pdf' });
+  const choose = (...files: File[]) => fireEvent.change(screen.getByLabelText('Photos or PDFs to add'), { target: { files } });
+
+  it('sends files chosen while billing once the bill is saved, never before', async () => {
+    open('/bill/new');
+    await addItem('hammer');
+    choose(pdf(), new File(['<html>'], 'page.html', { type: 'text/html' }));
+    expect(await screen.findByText(/waiting to be sent/i)).toBeTruthy();
+    expect(screen.getByText(/only photos and PDFs/i)).toBeTruthy();
+    expect(posted('/attachments')).toHaveLength(0);
+    await saveReady();
+    fireEvent.click(button('Save bill'));
+    expect(await screen.findByRole('list', { name: 'Files on this bill' })).toBeTruthy();
+    expect(posted('/attachments').map((c) => [c.body.entityType, c.body.entityId, c.body.file.name])).toEqual([['SALE', 's9', 'bill.pdf']]);
+  });
+
+  it('keeps a file that could not be sent, warns before leaving, and sends it again', async () => {
+    const works = uploadReply;
+    uploadReply = () => Promise.reject(new TypeError('Failed to fetch'));
+    open('/bills/s9');
+    await screen.findByText('Bill INV-9');
+    await screen.findByText('Photos and PDFs');
+    choose(pdf());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/1 file not sent. The bill itself is saved/);
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    uploadReply = works;
+    fireEvent.click(button('Try again'));
+    expect(await screen.findByRole('list', { name: 'Files on this bill' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Files being added' })).toBeNull());
+    const after = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
+  it('removes a file and puts it back', async () => {
+    sale = { ...walkInSale, attachments: [savedFile] };
+    open('/bills/s9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove bill.pdf' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('button', { name: 'Remove bill.pdf' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+it('names the customer of a walk-in bill afterwards', async () => {
+  open('/bills/s9');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add customer' }));
+  fireEvent.click(await within(screen.getByRole('dialog')).findByRole('button', { name: /Ramesh/ }));
+  expect(await screen.findByRole('link', { name: 'Ramesh' })).toBeTruthy();
+  expect(posted('/commerce/sales/s9/customer')[0]!.body).toEqual({ customerId: 'c1' });
+  expect(button('Change customer')).toBeTruthy();
+});
+
+it('shows a customer the history of what they owe, older lines on request', async () => {
+  open('/customers/c1');
+  const list = await screen.findByRole('list', { name: 'History' });
+  expect(list.textContent).toMatch(/Return CN-1.*Taken off what they owe.*₹96.50.*Owes ₹353.50/);
+  fireEvent.click(button('Show older'));
+  await waitFor(() => expect(list.textContent).toMatch(/Bill INV-1.*On credit.*Owes ₹450.00/));
+  expect(within(list).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/bills/s9', '/bills/s1']);
+  expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
 });

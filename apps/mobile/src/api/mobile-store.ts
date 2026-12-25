@@ -86,14 +86,15 @@ async function apiReq<T>(
   body?: unknown,
   idemKey?: string,
   fetchImpl: typeof fetch = fetch,
+  read: (reply: unknown) => T = unwrapApiData,
 ): Promise<T> {
   try {
-    return await sendReq<T>(baseUrl, method, path, session, body, idemKey, fetchImpl);
+    return await sendReq<T>(baseUrl, method, path, session, body, idemKey, fetchImpl, read);
   } catch (e) {
     if (!session || !(e instanceof MobileApiError) || e.status !== 401) throw e;
     const accessToken = await renewToken(baseUrl, session, fetchImpl);
     if (!accessToken) throw e;
-    return sendReq<T>(baseUrl, method, path, { ...session, accessToken }, body, idemKey, fetchImpl);
+    return sendReq<T>(baseUrl, method, path, { ...session, accessToken }, body, idemKey, fetchImpl, read);
   }
 }
 
@@ -105,6 +106,7 @@ async function sendReq<T>(
   body: unknown,
   idemKey: string | undefined,
   fetchImpl: typeof fetch,
+  read: (reply: unknown) => T = unwrapApiData,
 ): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   if (session) {
@@ -125,7 +127,7 @@ async function sendReq<T>(
     throw new MobileApiError(0, 'NETWORK', 'Could not reach Vyavora. Check the internet connection and try again.');
   }
   if (!res.ok) throw await readError(res);
-  return unwrapApiData<T>(await res.json());
+  return read(await res.json());
 }
 
 async function readError(res: Response): Promise<MobileApiError> {
@@ -159,7 +161,16 @@ export async function shopRequest<T>(
   return apiReq<T>(baseUrl, options.method ?? 'GET', `/api/v1${path}`, current, options.body, options.idempotencyKey, fetchImpl);
 }
 
-/** Runs a download that does not go through fetch, renewing the sign-in when it has expired. */
+/** One page of a long list, and where the next page starts. */
+export async function shopPage<T>(baseUrl: string, path: string, fetchImpl: typeof fetch = fetch): Promise<{ items: T[]; next: string | null }> {
+  if (!current) throw signedOut();
+  return apiReq(baseUrl, 'GET', `/api/v1${path}`, current, undefined, undefined, fetchImpl, (reply) => {
+    const { data, meta } = reply as { data: T[]; meta?: { pagination?: { nextCursor: string | null } } };
+    return { items: data, next: meta?.pagination?.nextCursor ?? null };
+  });
+}
+
+/** Runs a download or upload that does not go through fetch, renewing the sign-in when it has expired. */
 export async function withSignIn<T extends { status: number }>(
   baseUrl: string,
   download: (headers: Record<string, string>) => Promise<T>,

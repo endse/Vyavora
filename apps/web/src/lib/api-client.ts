@@ -176,12 +176,14 @@ async function sendRaw(path: string, options: ApiRequestOptions): Promise<Respon
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.businessId) headers['x-business-id'] = options.businessId;
   if (options.idempotencyKey) headers['idempotency-key'] = options.idempotencyKey;
-  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  // The browser itself writes the content type of a form with files.
+  const isForm = options.body instanceof FormData;
+  if (options.body !== undefined && !isForm) headers['content-type'] = 'application/json';
 
   const res = await fetchImpl(`${base}${path}`, {
     method: options.method ?? 'GET',
     headers,
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    ...(options.body !== undefined ? { body: isForm ? (options.body as FormData) : JSON.stringify(options.body) } : {}),
   });
 
   if (!res.ok) {

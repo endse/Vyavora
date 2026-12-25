@@ -32,6 +32,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | See customers and what each one owes | Yes | Yes | 3 | Money paid ahead is taken off. |
 | Add a customer | Yes | Yes | 3 | Also from inside a bill. |
 | Edit a customer: address, GSTIN, credit limit | Yes | Yes | 3 |  |
+| See a customer's bills, returns and payments with the balance after each | Yes | Yes | B | |
 | See suppliers | Yes | Yes | 3 | |
 | Add and edit a supplier | Yes | Yes | 3 |  |
 
@@ -43,7 +44,9 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Sell by UPI, card, split payment or on credit | Yes | Yes | 4 | Credit needs a named customer. |
 | See the server's tax and total before saving | Yes | Yes | 4 | The same five-item bill gave the same tax, stock and accounts from both. |
 | See a past sale with its items and payments | Yes | Yes | 4 |  |
-| Edit a sale's notes and files | Part | Part | B | Notes are on the bill page. Files are being built separately. |
+| Add, open and remove photos and PDFs on a bill | Yes | Yes | B | On a new or saved bill. The phone keeps a file until the server has it. |
+| Add the customer to a bill after the sale | Yes | Yes | B | Fully paid walk-in bills only. |
+| Edit a sale's notes | Yes | Yes | B | On the bill page. |
 | Take back items from a sale | Yes | Yes | B | Reduces what the customer owes first, then gives money back. |
 | Receive a payment from a customer | Yes | Yes | B | Pays off the oldest bill first. Anything over is kept as an advance. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
