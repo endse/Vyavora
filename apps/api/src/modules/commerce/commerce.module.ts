@@ -12,6 +12,7 @@ import { DevSeederController } from './dev-seeder.controller';
 import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
 import { MoneyService } from './money.service';
+import { OpeningService } from './opening.service';
 import { ParityService } from './parity.service';
 import { PhotoBillsService } from './photo-bills.service';
 import { ProductImportService } from './product-import.service';
@@ -38,6 +39,7 @@ import { StockService } from './stock.service';
     ProductImportService,
     ExpensesService,
     MoneyService,
+    OpeningService,
     DashboardService,
     ParityService,
   ],

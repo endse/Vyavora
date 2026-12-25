@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { IsoDateSchema } from './dates.js';
-import { formatPaiseToInr, PositivePaiseSchema, RateDecimalSchema } from './money.js';
+import { formatPaiseToInr, NonNegativePaiseSchema, PositivePaiseSchema, RateDecimalSchema } from './money.js';
 import type { PaymentMode } from './purchases.js';
 import { parseRupees } from './shop-billing.js';
 import type { SupplierPay } from './shop-purchasing.js';
@@ -132,6 +132,80 @@ export interface MoneyBook {
 
 export const CancelEntrySchema = z.object({ reason: z.string().trim().min(1, 'Write the reason').max(300) });
 export type CancelEntryDto = z.infer<typeof CancelEntrySchema>;
+
+// --- Opening balances ---
+
+export const OPENING_KINDS = ['CASH', 'BANK', 'CUSTOMER', 'SUPPLIER'] as const;
+export type OpeningKind = (typeof OPENING_KINDS)[number];
+
+/** One amount the shop started with. Sending it again corrects it, and 0 takes it away. */
+export const SetOpeningSchema = z
+  .object({
+    asOf: IsoDateSchema,
+    kind: z.enum(OPENING_KINDS),
+    partyId: z.string().uuid().optional(),
+    amountPaise: NonNegativePaiseSchema,
+    /** The customer had paid the shop ahead, or the shop had paid the supplier ahead. */
+    paidAhead: z.boolean().default(false),
+    /** How old the due is, so reports and reminders count from the right day. */
+    dueSince: IsoDateSchema.optional(),
+  })
+  .superRefine((o, ctx) => {
+    const fail = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    const isParty = o.kind === 'CUSTOMER' || o.kind === 'SUPPLIER';
+    if (isParty !== Boolean(o.partyId)) fail('partyId', isParty ? 'Choose the person' : 'Cash and bank belong to nobody');
+    if (o.paidAhead && !isParty) fail('paidAhead', 'Only a person can have paid ahead');
+    if (o.dueSince && (!isParty || o.paidAhead)) fail('dueSince', 'Only money that is owed has a due date');
+    if (o.dueSince && o.dueSince > o.asOf) fail('dueSince', 'The old due cannot be newer than the starting day');
+  });
+export type SetOpeningDto = z.infer<typeof SetOpeningSchema>;
+
+export interface OpeningParty {
+  partyId: string;
+  name: string;
+  amountPaise: number;
+  paidAhead: boolean;
+  dueSince: string | null;
+}
+
+export interface OpeningBalances {
+  /** The day the shop started; null until the first amount is entered. */
+  asOf: string | null;
+  cashPaise: number;
+  bankPaise: number;
+  customers: OpeningParty[];
+  suppliers: OpeningParty[];
+  /** Opening stock at cost, entered with the products. */
+  stockPaise: number;
+  /** What the owner had put in by then: everything the shop had, less what it owed. */
+  ownerPaise: number;
+}
+
+export interface OpeningForm {
+  amount: string;
+  paidAhead: boolean;
+  /** Empty means not known. */
+  dueSince: string;
+}
+export const emptyOpening: OpeningForm = { amount: '', paidAhead: false, dueSince: '' };
+
+export function readOpening(form: OpeningForm, kind: OpeningKind, asOf: string, partyId?: string):
+  | { ok: false; text: string }
+  | { ok: true; body: SetOpeningDto } {
+  const amountPaise = form.amount.trim() ? parseRupees(form.amount) : 0;
+  if (amountPaise === null) return { ok: false, text: 'Enter the amount in rupees, like 5000.' };
+  const isParty = kind === 'CUSTOMER' || kind === 'SUPPLIER';
+  const owes = isParty && !form.paidAhead && amountPaise > 0;
+  if (owes && form.dueSince && form.dueSince > asOf) return { ok: false, text: 'The old due cannot be newer than the starting day.' };
+  return {
+    ok: true,
+    body: {
+      asOf, kind, amountPaise, paidAhead: isParty && form.paidAhead,
+      ...(partyId ? { partyId } : {}),
+      ...(owes && form.dueSince ? { dueSince: form.dueSince } : {}),
+    },
+  };
+}
 
 // --- Reading what was typed ---
 

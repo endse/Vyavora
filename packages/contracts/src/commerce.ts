@@ -228,9 +228,13 @@ export interface PhotoBill {
 
 // --- Customer history ---
 
-/** INVOICE and INVOICE_CANCELLED are amounts entered in the books without a bill, such as an opening balance. */
+/**
+ * OPENING is what stood between them when the shop started. INVOICE is an amount entered in the books
+ * without a bill.
+ */
 export const CUSTOMER_HISTORY_TYPES = [
   'BILL', 'PAYMENT', 'PAYMENT_CANCELLED', 'RETURN', 'REFUND', 'INVOICE', 'INVOICE_CANCELLED',
+  'OPENING', 'OPENING_CANCELLED',
 ] as const;
 export type CustomerHistoryType = (typeof CUSTOMER_HISTORY_TYPES)[number];
 

@@ -1,4 +1,4 @@
-import { bigint, date, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, date, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { businesses } from './identity';
 
 /** Money moved between the drawer, the bank and the owner. Cancelled when its journal is reversed. */
@@ -22,5 +22,30 @@ export const moneyMoves = pgTable(
   (t) => [
     unique('uq_money_moves_biz_id').on(t.businessId, t.id),
     unique('uq_money_moves_biz_number').on(t.businessId, t.moveNumber),
+  ],
+);
+
+/** What the shop had and owed when it started. The one in force has a journal that is not reversed. */
+export const openingBalances = pgTable(
+  'opening_balances',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    kind: text('kind').notNull(),
+    partyId: uuid('party_id'),
+    asOf: date('as_of').notNull(),
+    amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
+    paidAhead: boolean('paid_ahead').notNull().default(false),
+    dueSince: date('due_since'),
+    journalEntryId: uuid('journal_entry_id').notNull(),
+    documentId: uuid('document_id'),
+    createdByActorId: uuid('created_by_actor_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_opening_balances_biz_id').on(t.businessId, t.id),
+    unique('uq_opening_balances_biz_journal').on(t.businessId, t.journalEntryId),
   ],
 );

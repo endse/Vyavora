@@ -1281,7 +1281,9 @@ export class SubledgerService {
       .where(and(eq(subledgerDocuments.businessId, businessId), eq(subledgerDocuments.journalEntryId, journalId)))
       .orderBy(asc(subledgerDocuments.id))
       .for('update');
-    const payment = docs.find((d) => d.docType === 'RECEIPT' || d.docType === 'PAYMENT');
+    // Money paid ahead before the shop started has no receipt, only the advance.
+    const payment =
+      docs.find((d) => d.docType === 'RECEIPT' || d.docType === 'PAYMENT') ?? docs.find((d) => d.docType === 'ADVANCE');
     if (!payment) {
       throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Payment not found');
     }
@@ -1299,7 +1301,7 @@ export class SubledgerService {
       ...actor,
       journalId,
       reason,
-      allowedSourceTypes: ['AR_RECEIPT', 'AP_PAYMENT'],
+      allowedSourceTypes: ['AR_RECEIPT', 'AP_PAYMENT', 'OPENING_BALANCE'],
     });
 
     const settled = await tx

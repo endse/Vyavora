@@ -7,6 +7,7 @@ import { RequirePermissions } from '../identity/decorators/auth.decorators';
 import { BusinessScopeGuard, JwtAuthGuard, PermissionsGuard } from '../identity/guards';
 import { ExpensesService } from './expenses.service';
 import { MoneyService } from './money.service';
+import { OpeningService } from './opening.service';
 
 const DateRangeSchema = z
   .object({ from: IsoDateSchema, to: IsoDateSchema })
@@ -19,6 +20,7 @@ export class BooksController {
   constructor(
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(MoneyService) private readonly money: MoneyService,
+    @Inject(OpeningService) private readonly opening: OpeningService,
   ) {}
 
   private actor(req: AuthenticatedRequest) {
@@ -65,6 +67,19 @@ export class BooksController {
   @HttpCode(HttpStatus.CREATED)
   move(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.money.move(this.actor(req), body, req.header('idempotency-key'));
+  }
+
+  @Get('opening')
+  @RequirePermissions('accounting.reports.read')
+  openingBalances(@Req() req: AuthenticatedRequest) {
+    return this.opening.read(req.auth!.businessId!);
+  }
+
+  @Post('opening')
+  @RequirePermissions('accounting.journals.write', 'accounting.journals.reverse')
+  @HttpCode(HttpStatus.OK)
+  setOpening(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.opening.set(this.actor(req), body, req.header('idempotency-key'));
   }
 
   @Post('entries/:entryId/cancel')

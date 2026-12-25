@@ -32,6 +32,7 @@ const ENTRY_TYPES: Record<string, MoneyEntryType> = {
   AP_PAYMENT: 'PAYMENT_OUT',
   EXPENSE: 'EXPENSE',
   MONEY_MOVE: 'MONEY_MOVE',
+  OPENING_BALANCE: 'OPENING',
 };
 /** A wrong bill is corrected with a return instead, because its goods and GST have to come back too. */
 const CANCELLABLE = new Set(['AR_RECEIPT', 'AP_PAYMENT', 'EXPENSE', 'MONEY_MOVE']);
@@ -224,10 +225,13 @@ export class MoneyService {
           AND j.status IN ('POSTED', 'REVERSED') AND j.entry_date < ${from}
       `);
       const start = before.rows[0] as { cash: string; bank: string };
-      const side = (startPaise: number, key: 'cashPaise' | 'bankPaise'): MoneySide => {
+      const side = (beforePaise: number, key: 'cashPaise' | 'bankPaise'): MoneySide => {
+        // The shop starts with its opening balance; it did not come in that day.
+        const startPaise = beforePaise + entries.filter((e) => e.type === 'OPENING').reduce((sum, e) => sum + e[key], 0);
+        const moved = entries.filter((e) => e.type !== 'OPENING');
         // An entry and its cancellation leave both totals as if neither had happened.
-        const live = entries.filter((e) => e.cancelled === null).map((e) => e[key]);
-        const cancelledNet = entries.filter((e) => e.cancelled !== null).reduce((sum, e) => sum + e[key], 0);
+        const live = moved.filter((e) => e.cancelled === null).map((e) => e[key]);
+        const cancelledNet = moved.filter((e) => e.cancelled !== null).reduce((sum, e) => sum + e[key], 0);
         const inPaise = live.reduce((sum, paise) => sum + Math.max(0, paise), 0) + Math.max(0, cancelledNet);
         const outPaise = live.reduce((sum, paise) => sum + Math.max(0, -paise), 0) + Math.max(0, -cancelledNet);
         return { startPaise, inPaise, outPaise, endPaise: startPaise + inPaise - outPaise };
@@ -252,6 +256,8 @@ export class MoneyService {
           return [joined(r.expense_type, r.party_name), r.expense_number!, r.expense_note];
         case 'MONEY_MOVE':
           return [MOVE_LABELS[r.move_kind!], r.move_number!, r.move_note];
+        case 'OPENING':
+          return ['Opening balance', r.entry_number, null];
         default:
           return [r.description, r.entry_number, null];
       }

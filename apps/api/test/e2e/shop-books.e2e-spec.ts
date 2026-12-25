@@ -300,4 +300,123 @@ describe('Shop books', () => {
       await api.as(stranger, theirs.id)('post', `/commerce/books/entries/${journalEntryId}/cancel`, key()).send({ reason: 'x' }).expect(404);
     });
   });
+
+  describe('opening balances', () => {
+    let shopCall: ReturnType<Api['as']>;
+    const send = (method: 'get' | 'post', url: string, body?: object) => {
+      const req = shopCall(method, url, method === 'post' ? key() : {});
+      return body ? req.send(body) : req;
+    };
+    const ok = async (method: 'get' | 'post', url: string, body?: object) => {
+      const res = await send(method, url, body);
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+      return res.body.data;
+    };
+    const set = (body: object) => send('post', '/commerce/books/opening', { asOf: DAY, ...body });
+    const dueOf = async (who: 'customers' | 'suppliers') =>
+      Object.fromEntries((await ok('get', `/commerce/${who}`))[who].map((p: { displayName: string; outstandingPaise: number }) => [p.displayName, p.outstandingPaise]));
+    let people: Record<string, string>;
+
+    beforeAll(async () => {
+      const fresh = await api.createShop(owner, `Opening ${short()}`);
+      shopCall = api.as(owner, fresh.id);
+      const add = async (who: string, displayName: string) => [displayName, (await ok('post', `/commerce/${who}`, { displayName })).id];
+      people = Object.fromEntries(await Promise.all([
+        add('customers', 'Ramesh'), add('customers', 'Meena'), add('suppliers', 'Sharma Traders'), add('suppliers', 'Gupta Pipes'),
+      ]));
+    });
+
+    it('starts empty, then holds what the shop had and owed, with sales and GST at zero', async () => {
+      expect(await ok('get', '/commerce/books/opening')).toEqual({
+        asOf: null, cashPaise: 0, bankPaise: 0, customers: [], suppliers: [], stockPaise: 0, ownerPaise: 0,
+      });
+      for (const body of [
+        { kind: 'CASH', amountPaise: 500000 },
+        { kind: 'BANK', amountPaise: 4000000 },
+        { kind: 'CUSTOMER', partyId: people['Ramesh'], amountPaise: 150000, dueSince: '2026-04-01' },
+        { kind: 'CUSTOMER', partyId: people['Meena'], amountPaise: 20000, paidAhead: true },
+        { kind: 'SUPPLIER', partyId: people['Sharma Traders'], amountPaise: 300000, dueSince: '2026-04-20' },
+        { kind: 'SUPPLIER', partyId: people['Gupta Pipes'], amountPaise: 10000, paidAhead: true },
+      ]) expect((await set(body)).status).toBe(200);
+
+      expect(await ok('get', '/commerce/books/opening')).toMatchObject({
+        asOf: DAY, cashPaise: 500000, bankPaise: 4000000,
+        customers: [{ name: 'Meena', paidAhead: true }, { name: 'Ramesh', amountPaise: 150000, dueSince: '2026-04-01' }],
+        ownerPaise: 500000 + 4000000 + 150000 - 20000 - 300000 + 10000,
+      });
+      expect(await dueOf('customers')).toEqual({ Ramesh: 150000, Meena: -20000 });
+      expect(await dueOf('suppliers')).toEqual({ 'Sharma Traders': 300000, 'Gupta Pipes': -10000 });
+      const pl = await ok('get', `/reports/profit-loss?from=2026-04-01&to=${LATER}`);
+      expect([pl.totalIncomePaise, pl.totalExpensePaise]).toEqual([0, 0]);
+      for (const type of ['SALES', 'PURCHASE']) {
+        expect(await ok('get', `/reports/gst-register?type=${type}&from=2026-04-01&to=${LATER}`)).toMatchObject({ entries: [], ledgerTaxPaise: 0 });
+      }
+      expect((await ok('get', `/reports/balance-sheet?asOf=${DAY}`)).isBalanced).toBe(true);
+      const { items } = await ok('get', `/reports/ageing?type=AR&asOf=${DAY}`);
+      expect(items).toMatchObject([{ daysOverdue: 39, outstandingPaise: 150000 }]);
+    });
+
+    it('is what the first day starts with, not money that came in', async () => {
+      const money = await ok('get', `/commerce/books/money?from=${DAY}&to=${LATER}`);
+      expect(money.cash).toEqual({ startPaise: 500000, inPaise: 0, outPaise: 0, endPaise: 500000 });
+      expect(money.bank.startPaise).toBe(4000000);
+    });
+
+    it('settles the old due first when the customer pays', async () => {
+      const paid = await ok('post', '/commerce/payments/received', { customerId: people['Ramesh'], mode: 'CASH', amountPaise: 50000, date: LATER });
+      expect(paid.outstandingPaise).toBe(100000);
+      const blocked = await set({ kind: 'CUSTOMER', partyId: people['Ramesh'], amountPaise: 160000 });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error.message).toBe('Some of the opening balance of Ramesh has been paid. Cancel that payment first');
+      const { entries } = await ok('get', `/commerce/books/money?from=${LATER}&to=${LATER}`);
+      await ok('post', `/commerce/books/entries/${entries[0].id}/cancel`, { reason: 'Test' });
+    });
+
+    it('corrects an amount by entering it again, and removes it with 0', async () => {
+      const corrected = [
+        { kind: 'CASH', amountPaise: 510000 },
+        { kind: 'CUSTOMER', partyId: people['Ramesh'], amountPaise: 160000 },
+        { kind: 'CUSTOMER', partyId: people['Meena'], amountPaise: 0 },
+        { kind: 'SUPPLIER', partyId: people['Sharma Traders'], amountPaise: 290000, dueSince: '2026-04-21' },
+        { kind: 'SUPPLIER', partyId: people['Gupta Pipes'], amountPaise: 5000 },
+      ];
+      for (const body of corrected) expect((await set(body)).status).toBe(200);
+      const now = await ok('get', '/commerce/books/opening');
+      expect(now).toMatchObject({ cashPaise: 510000, customers: [{ name: 'Ramesh', amountPaise: 160000, dueSince: null }] });
+      expect(now.ownerPaise).toBe(510000 + 4000000 + 160000 - 290000 - 5000);
+      expect(await dueOf('customers')).toEqual({ Ramesh: 160000, Meena: 0 });
+      expect(await dueOf('suppliers')).toEqual({ 'Sharma Traders': 290000, 'Gupta Pipes': 5000 });
+      const tb = await ok('get', `/reports/trial-balance?asOf=${LATER}`);
+      expect(tb.isBalanced).toBe(true);
+      expect((await ok('get', `/commerce/books/money?from=${DAY}&to=${DAY}`)).cash.startPaise).toBe(510000);
+      // Entering the same thing again changes nothing.
+      const count = (await ok('get', `/commerce/books/money?from=${DAY}&to=${DAY}`)).entries.length;
+      await set({ kind: 'CASH', amountPaise: 510000 });
+      expect((await ok('get', `/commerce/books/money?from=${DAY}&to=${DAY}`)).entries).toHaveLength(count);
+
+      for (const [name, types, balance] of [
+        ['Ramesh', ['OPENING', 'OPENING_CANCELLED', 'OPENING'], 160000],
+        ['Meena', ['OPENING_CANCELLED', 'OPENING'], 0],
+      ] as const) {
+        const entries = (await shopCall('get', `/commerce/customers/${people[name]}/history`).expect(200)).body.data;
+        expect(entries.map((e: { type: string }) => e.type).filter((t: string) => t.startsWith('OPENING'))).toEqual(types);
+        expect(entries[0].balancePaise).toBe(balance);
+      }
+    });
+
+    it('keeps one starting day and one amount each', async () => {
+      const other = await send('post', '/commerce/books/opening', { asOf: LATER, kind: 'BANK', amountPaise: 1 });
+      expect(other.status).toBe(409);
+      const all = await Promise.all([1, 2, 3].map((n) => set({ kind: 'BANK', amountPaise: 4000000 + n })));
+      expect(all.map((r) => r.status)).toEqual([200, 200, 200]);
+      const { bankPaise } = await ok('get', '/commerce/books/opening');
+      expect((await ok('get', `/commerce/books/money?from=${DAY}&to=${DAY}`)).bank.startPaise).toBe(bankPaise);
+      for (const wrong of [
+        { kind: 'CASH', partyId: people['Ramesh'], amountPaise: 1 }, { kind: 'CUSTOMER', amountPaise: 1 },
+        { kind: 'CASH', amountPaise: 1, paidAhead: true }, { kind: 'CUSTOMER', partyId: people['Ramesh'], amountPaise: 1, dueSince: LATER },
+        { kind: 'CASH', amountPaise: -1 },
+      ]) expect((await set(wrong)).status, JSON.stringify(wrong)).toBe(400);
+      expect((await set({ kind: 'SUPPLIER', partyId: people['Ramesh'], amountPaise: 1 })).status).toBe(404);
+    });
+  });
 });

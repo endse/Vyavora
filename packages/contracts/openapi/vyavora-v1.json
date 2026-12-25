@@ -2836,6 +2836,32 @@
         ]
       }
     },
+    "/api/v1/commerce/books/opening": {
+      "get": {
+        "operationId": "BooksController_openingBalances",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "operationId": "BooksController_setOpening",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
     "/api/v1/commerce/books/entries/{entryId}/cancel": {
       "post": {
         "operationId": "BooksController_cancel",
