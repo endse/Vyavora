@@ -197,6 +197,15 @@ describe('Sample day', () => {
     ]);
   });
 
+  it("tells the same story in the customer's history", async () => {
+    const lines: Array<Record<string, unknown>> = await get(`/commerce/customers/${ramesh}/history`);
+    expect(lines.map((l) => [l.type, l.balancePaise, l.account])).toEqual([
+      ['PAYMENT', rupees(1000), 'Bank'],
+      ['BILL', rupees(2000), null],
+      ['OPENING', rupees(1500), null],
+    ]);
+  });
+
   it('splits GST by rate and by HSN', async () => {
     const gst: GstSummary = await get(`/commerce/books/gst?from=${DAY}&to=${DAY}`);
     const row = (a: GstAmounts) => [a.taxablePaise / 100, a.cgstPaise / 100, a.sgstPaise / 100, a.igstPaise / 100];

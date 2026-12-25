@@ -8,6 +8,7 @@ import { bigintToPaise } from '../../common/money';
 import { parsePageLimit } from '../../common/pagination';
 import { DatabaseService } from '../../database/database.service';
 import { businessCustomers } from '../../database/schema';
+import { STARTER_COA_CODES as C } from '../accounting/coa-template';
 
 /** Entries sort by business date first, so the cursor carries it as well as the time of entry. */
 const CursorSchema = z.object({
@@ -97,9 +98,10 @@ export class CustomerHistoryService {
           p.due::text AS "dueChangePaise", p.balance::text AS "balancePaise", p.paid::text AS "paidPaise",
           p.sale_id AS "saleId",
           (SELECT a.name FROM journal_lines l
-            JOIN cash_bank_accounts cb ON cb.business_id = l.business_id AND cb.account_id = l.account_id
             JOIN chart_of_accounts a ON a.business_id = l.business_id AND a.id = l.account_id
             WHERE l.business_id = ${businessId} AND l.journal_entry_id = p.journal_id
+              AND (a.code IN (${C.CASH}, ${C.BANK}, ${C.PAYMENT_CLEARING}) OR EXISTS (
+                SELECT 1 FROM cash_bank_accounts cb WHERE cb.business_id = l.business_id AND cb.account_id = l.account_id))
             ORDER BY l.line_number LIMIT 1) AS account,
           (SELECT COUNT(*)::int FROM document_attachments f
             WHERE f.business_id = ${businessId} AND f.entity_type = 'SALE' AND f.removed_at IS NULL
