@@ -40,6 +40,7 @@ const config: VyavoraExpoConfig = {
       'android.permission.FOREGROUND_SERVICE_MICROPHONE',
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.INTERNET',
+      'android.permission.CAMERA',
     ],
     adaptiveIcon: {
       backgroundColor: '#15191D',

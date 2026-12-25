@@ -30,6 +30,7 @@ Status on 25 December 2026, after stage A (products, customers and billing). Sta
 | See customers and what each one owes | Yes | Yes | 3 | Money paid ahead is taken off. |
 | Add a customer | Yes | Yes | 3 | Also from inside a bill. |
 | Edit a customer: address, GSTIN, credit limit | Yes | Yes | 3 |  |
+| See a customer's bills, returns and payments with the balance after each | Yes | Yes | B | |
 | See suppliers | Yes | Yes | 3 | |
 | Add and edit a supplier | Yes | Yes | 3 |  |
 
@@ -41,7 +42,9 @@ Status on 25 December 2026, after stage A (products, customers and billing). Sta
 | Sell by UPI, card, split payment or on credit | Yes | Yes | 4 | Credit needs a named customer. |
 | See the server's tax and total before saving | Yes | Yes | 4 | The same five-item bill gave the same tax, stock and accounts from both. |
 | See a past sale with its items and payments | Yes | Yes | 4 |  |
-| Edit a sale's notes and files | Part | No | B | Web has it only in the earlier sales screen, which is no longer linked. It belongs on the new bill page. |
+| Add, open and remove photos and PDFs on a bill | Yes | Yes | B | On a new or saved bill. The phone keeps a file until the server has it. |
+| Add the customer to a bill after the sale | Yes | Yes | B | Fully paid walk-in bills only. |
+| Edit a sale's notes | Part | No | B | Web has it only in the earlier sales screen, which is no longer linked. |
 | Take back items from a sale | No | No | B |  |
 | Receive a payment from a customer | No | Part | B | The web dialog cannot be submitted. Mobile takes cash only. It pays off the oldest bill first. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |

@@ -1,18 +1,20 @@
 import { useRouter } from 'next/navigation';
-import { Minus, Plus, Trash2, UserRound } from 'lucide-react';
+import { Minus, Plus, Trash2 } from 'lucide-react';
 import {
   PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
-  saleBody, saleFailure, searchByWords, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
-  type BillCustomer, type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
+  saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
+  type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/components/ui';
 import { ApiClientError, newIdempotencyKey } from '@/lib/api-client';
 import { todayIst } from '@/lib/dates';
 import { cn } from '@/lib/utils';
-import { PartyEditor, type Party } from './parties';
+import { CustomerPicker } from './customer-picker';
+import { DraftFiles } from './files';
 import { ProductEditor } from './products';
 import { Btn, Card, Field, Notice, Page, SearchBox, money } from './ui';
+import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useLoad, useShop } from './use-shop';
 
 const draftKey = (businessId: string) => `vyavora_bill_draft_${businessId}`;
@@ -81,6 +83,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
   const [newItem, setNewItem] = useState<string | null>(null);
   const [justAdded, setJustAdded] = useState<{ variantId: string } | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  const hasFiles = useUploads(bill.key).length > 0;
 
   const change = (next: BillDraft) => {
     setBill(next);
@@ -92,6 +95,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
     setJustAdded({ variantId: item.variantId });
   };
   const startAgain = () => {
+    dropUploadsOf(bill.key);
     setBill(newBill(newIdempotencyKey()));
     setFailure(null);
     search.current?.focus();
@@ -105,6 +109,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
     try {
       const saved = await api<{ id: string }>('/commerce/sales', { method: 'POST', idempotencyKey: bill.key, body });
       window.localStorage.removeItem(draftKey(businessId));
+      billSaved(bill.key, saved.id);
       onSaved(saved.id);
       router.replace(`/bills/${saved.id}`);
     } catch (e) {
@@ -119,7 +124,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
     <Page
       title="New bill"
       wide
-      actions={bill.lines.length > 0 && <Btn look="quiet" onClick={startAgain}><Trash2 size={18} /> Clear bill</Btn>}
+      actions={(bill.lines.length > 0 || hasFiles) && <Btn look="quiet" onClick={startAgain}><Trash2 size={18} /> Clear bill</Btn>}
     >
       <div className="grid items-start gap-5 xl:grid-cols-[1fr_400px]">
         <div className="grid gap-4">
@@ -154,6 +159,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
               ))}
             </ul>
           )}
+          <DraftFiles draftKey={bill.key} />
         </div>
 
         <div className="grid gap-4 xl:sticky xl:top-6">
@@ -401,77 +407,5 @@ function Line({ line, quoted, justAdded, onChange, onRemove, onDone }: {
         )}
       </div>
     </li>
-  );
-}
-
-function CustomerPicker({ customer, onPick }: { customer: BillCustomer | null; onPick: (customer: BillCustomer | null) => void }) {
-  const { data, error, reload } = useLoad<{ customers: Party[] }>('/commerce/customers');
-  const [query, setQuery] = useState('');
-  const [choosing, setChoosing] = useState(false);
-  const [adding, setAdding] = useState<string | null>(null);
-  const known = data?.customers.find((c) => c.id === customer?.id);
-  const found = searchByWords(data?.customers ?? [], query, (c) => `${c.displayName} ${c.phone ?? ''}`, 6);
-  const pick = (next: Party | null) => {
-    onPick(next && { id: next.id, displayName: next.displayName, phone: next.phone });
-    setChoosing(false);
-    setQuery('');
-  };
-
-  return (
-    <Card title="Customer">
-      {!choosing ? (
-        <div className="flex items-center gap-3">
-          <UserRound size={22} className="shrink-0 text-muted" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[17px] font-semibold">{customer?.displayName ?? 'Walk-in customer'}</span>
-            {customer?.phone && <span className="block text-[14px] text-muted">{customer.phone}</span>}
-            {(known?.outstandingPaise ?? 0) > 0 && <span className="block text-[14px] text-warning">Owes you {money(known!.outstandingPaise!)}</span>}
-          </span>
-          <Btn onClick={() => setChoosing(true)}>{customer ? 'Change' : 'Choose'}</Btn>
-        </div>
-      ) : (
-        <div>
-          <SearchBox
-            label="Name or phone"
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && query.trim() && found[0]) pick(found[0]);
-              if (e.key === 'Escape') setChoosing(false);
-            }}
-          />
-          {!data && <p className="m-0 mt-2 text-[15px] text-muted">{error || 'Loading…'} {error && <Btn look="quiet" onClick={reload}>Try again</Btn>}</p>}
-          <ul aria-label="Matching customers" className="m-0 mt-2 list-none p-0">
-            {found.map((c) => (
-              <li key={c.id}>
-                <button type="button" onClick={() => pick(c)} className="focus-ring flex w-full justify-between gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface2">
-                  <span className="truncate text-[16px] font-medium">{c.displayName}</span>
-                  <span className="shrink-0 text-[15px] text-muted">{c.phone}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Btn look="quiet" onClick={() => setAdding(query.trim())}><Plus size={18} /> New customer</Btn>
-            <Btn look="quiet" onClick={() => pick(null)}>Walk-in</Btn>
-          </div>
-        </div>
-      )}
-      <Modal open={adding !== null} onClose={() => setAdding(null)} title="Add customer">
-        <div className="p-5">
-          <PartyEditor
-            kind="customer"
-            startName={adding ?? ''}
-            onCancel={() => setAdding(null)}
-            onSaved={(saved) => {
-              setAdding(null);
-              reload();
-              pick(saved);
-            }}
-          />
-        </div>
-      </Modal>
-    </Card>
   );
 }

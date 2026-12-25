@@ -20,8 +20,13 @@ export function useShop() {
       (await apiRequest<T>(`/api/v1${path}`, { ...options, ...now.current })).data,
     [],
   );
+  /** One page of a long list, and where the next page starts. */
+  const page = useCallback(async <T,>(path: string): Promise<{ items: T[]; next: string | null }> => {
+    const { data, meta } = await apiRequest<T[]>(`/api/v1${path}`, now.current);
+    return { items: data, next: meta?.pagination?.nextCursor ?? null };
+  }, []);
   const file = useCallback((path: string) => apiFile(`/api/v1${path}`, now.current), []);
-  return { api, file, businessId, session, pushToast };
+  return { api, page, file, businessId, session, pushToast };
 }
 
 /** Loads one page's data. Shows the old data while a reload runs. */

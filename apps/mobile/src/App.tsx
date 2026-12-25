@@ -9,11 +9,13 @@ import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
 import { MoreScreen, SettingsScreen } from './shop/more';
 import { NewBillScreen } from './shop/new-bill';
+import { photosLeftBehind } from './shop/pick-files';
 import { PartiesScreen, PartyScreen } from './shop/parties';
 import { keepLook, savedLook } from './shop/prefs';
 import { ProductScreen, ProductsScreen } from './shop/products';
 import { SignInScreen } from './shop/sign-in';
 import { closeTop, openRoute, START, swapTop, type Place } from './shop/navigation';
+import { addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
 import { ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
 import { palette, setLook, themed, type Look } from './theme';
 
@@ -141,6 +143,20 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
     return () => sub.remove();
   }, []);
 
+  // Sends the photos the phone still keeps, and picks up one Android closed the app over.
+  useEffect(() => {
+    void (async () => {
+      const owner = await startUploads(apiBaseUrl, changed);
+      if (!owner) return;
+      const photos = await photosLeftBehind();
+      if (photos.length > 0) {
+        await addUploads(owner, photos, 0);
+        toast('The photo was added to its bill.');
+      }
+      await setChoosing(null);
+    })().catch(() => {});
+  }, [apiBaseUrl, changed, toast]);
+
   // Someone may have used the web while the phone was away.
   useEffect(() => {
     let away = false;
@@ -149,6 +165,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       else if (state === 'active' && away) {
         away = false;
         changed();
+        sendAgain();
       }
     });
     return () => sub.remove();

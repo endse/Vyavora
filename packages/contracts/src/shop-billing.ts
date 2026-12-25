@@ -1,5 +1,6 @@
-import { GSTIN_REGEX, PHONE_REGEX } from './commerce.js';
+import { GSTIN_REGEX, PHONE_REGEX, type CustomerHistoryEntry } from './commerce.js';
 import { formatPaiseToInr } from './money.js';
+import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENTS_PER_DOCUMENT, MAX_ATTACHMENT_BYTES } from './platform-features.js';
 
 /**
  * How the web and Android apps turn what the shopkeeper types into a bill. Kept in one place so
@@ -325,7 +326,77 @@ export function saleFailure(
   return { kind: 'NOT_SAVED', text: `The bill was not saved. ${message}` };
 }
 
+// --- Files on a bill ---
+
+/** Large photos are made this size before sending: an A4 page stays at about 200 dots an inch, so handwriting stays readable. */
+export const PHOTO_MAX_SIDE = 2400;
+export const PHOTO_QUALITY = 0.85;
+/** Photos lighter than this are sent as they are. */
+export const PHOTO_SMALL_BYTES = 1_500_000;
+
+export interface BillFileInfo {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  kind: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+/** Why a file cannot be put on a bill, or null when it can. */
+export function fileProblem(file: { mimeType: string; sizeBytes: number }): string | null {
+  if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(file.mimeType)) return 'Only photos and PDFs can be added.';
+  if (file.sizeBytes === 0) return 'This file is empty.';
+  if (file.sizeBytes > MAX_ATTACHMENT_BYTES) return 'This file is larger than 10 MB.';
+  return null;
+}
+
+/** How many more files a bill can take. */
+export const filesLeft = (count: number): number => Math.max(0, MAX_ATTACHMENTS_PER_DOCUMENT - count);
+
+/** Whether sending a file again can work. Status is null when no answer came. */
+export const canSendAgain = (status: number | null): boolean =>
+  status === null || status >= 500 || status === 401 || status === 408 || status === 429;
+
+export const countFiles = (n: number): string => `${n} ${n === 1 ? 'file' : 'files'}`;
+
+export function fileSize(bytes: number): string {
+  return bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 // --- Customers and suppliers ---
+
+/** One line of a customer's history, in the words of a khata. */
+export function historyLine(entry: CustomerHistoryEntry): { title: string; note: string; balance: string } {
+  const { amountPaise, dueChangePaise, balancePaise, account } = entry;
+  const rupees = formatPaiseToInr;
+  const words = (): { title: string; note: string } => {
+    switch (entry.type) {
+      case 'BILL': {
+        const paid = entry.paidPaise ?? 0;
+        const note = dueChangePaise <= 0 ? 'Paid in full' : paid > 0 ? `${rupees(paid)} paid, ${rupees(dueChangePaise)} on credit` : 'On credit';
+        return { title: `Bill ${entry.number}`, note };
+      }
+      case 'PAYMENT':
+        return { title: 'Payment received', note: account ? `Into ${account}` : '' };
+      case 'RETURN': {
+        const off = -dueChangePaise;
+        const back = amountPaise - off;
+        const note =
+          off <= 0 ? 'Money paid back' : back <= 0 ? 'Taken off what they owe' : `${rupees(off)} taken off what they owe, ${rupees(back)} paid back`;
+        return { title: `Return ${entry.number}`, note };
+      }
+      case 'REFUND':
+        return { title: 'Money given back', note: account ? `From ${account}` : '' };
+      case 'INVOICE':
+        return { title: 'Amount added to what they owe', note: entry.number };
+      case 'INVOICE_CANCELLED':
+        return { title: 'Amount taken off what they owe', note: entry.number };
+    }
+  };
+  const balance = balancePaise > 0 ? `Owes ${rupees(balancePaise)}` : balancePaise < 0 ? `${rupees(-balancePaise)} paid extra` : 'Owes nothing';
+  return { ...words(), balance };
+}
 
 export interface PartyForm {
   displayName: string;

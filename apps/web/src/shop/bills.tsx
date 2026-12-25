@@ -1,19 +1,28 @@
 import Link from 'next/link';
-import { Download, Plus, Printer, Share2 } from 'lucide-react';
-import { PAY_LABELS, qtyText, searchByWords, unitLabel, type BillPaper } from '@vyavora/contracts';
+import { Download, Plus, Printer, Share2, UserPlus } from 'lucide-react';
+import { PAY_LABELS, qtyText, searchByWords, unitLabel, type BillFileInfo, type BillPaper } from '@vyavora/contracts';
 import { useEffect, useState } from 'react';
+import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { CustomerSearch } from './customer-picker';
+import { BillFiles } from './files';
+import type { Party } from './parties';
 import { Btn, Card, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
 export interface BillSummary {
   id: string;
   invoiceNumber: string;
+  /** The name printed on the bill. */
   buyerName: string | null;
+  /** The customer whose account the bill is in; may be added after the sale. */
+  customerName: string | null;
   saleDate: string;
   totalPaise: number;
   creditPaise: number;
 }
+
+const nameOn = (bill: Pick<BillSummary, 'buyerName' | 'customerName'>) => bill.customerName ?? bill.buyerName ?? 'Walk-in customer';
 
 export function BillRows({ bills }: { bills: BillSummary[] }) {
   return (
@@ -22,7 +31,7 @@ export function BillRows({ bills }: { bills: BillSummary[] }) {
         <li key={bill.id}>
           <Link href={`/bills/${bill.id}`} className="focus-ring flex items-center justify-between gap-4 px-5 py-3.5 hover:bg-surface2">
             <span className="min-w-0">
-              <span className="block truncate text-[16px] font-semibold">{bill.buyerName ?? 'Walk-in customer'}</span>
+              <span className="block truncate text-[16px] font-semibold">{nameOn(bill)}</span>
               <span className="text-[14px] text-muted">
                 {bill.invoiceNumber} · {showDate(bill.saleDate)}
               </span>
@@ -41,7 +50,7 @@ export function BillRows({ bills }: { bills: BillSummary[] }) {
 export function BillsPage() {
   const { data, error, reload } = useLoad<{ sales: BillSummary[] }>('/commerce/sales');
   const [query, setQuery] = useState('');
-  const found = searchByWords(data?.sales ?? [], query, (b) => `${b.buyerName ?? 'walk-in customer'} ${b.invoiceNumber} ${showDate(b.saleDate)}`, 200);
+  const found = searchByWords(data?.sales ?? [], query, (b) => `${nameOn(b)} ${b.invoiceNumber} ${showDate(b.saleDate)}`, 200);
   return (
     <Page title="Bills" actions={<LinkBtn href="/bill/new" look="primary"><Plus size={19} /> New bill</LinkBtn>}>
       <SearchBox label="Search by customer, bill number or date" value={query} onChange={(e) => setQuery(e.target.value)} className="mb-4" />
@@ -57,6 +66,9 @@ export function BillsPage() {
 }
 
 interface BillDetail extends BillSummary {
+  customerId: string | null;
+  canChangeCustomer: boolean;
+  attachments: BillFileInfo[];
   buyerGstin: string | null;
   buyerAddress: string | null;
   subtotalPaise: number;
@@ -85,7 +97,7 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
           <Card>
             <div className="mb-4 flex flex-wrap justify-between gap-3">
               <div>
-                <p className="m-0 text-[18px] font-semibold">{bill.buyerName ?? 'Walk-in customer'}</p>
+                <BillCustomer bill={bill} onChanged={reload} />
                 {bill.buyerGstin && <p className="m-0 text-[14px] text-muted">GSTIN {bill.buyerGstin}</p>}
                 {bill.buyerAddress && <p className="m-0 text-[14px] text-muted">{bill.buyerAddress}</p>}
               </div>
@@ -124,9 +136,61 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
               ))}
             </dl>
           </Card>
+          <BillFiles saleId={id} saved={bill.attachments} onChanged={reload} />
         </div>
       )}
     </Page>
+  );
+}
+
+/** Names the customer of a walk-in bill after the sale, or corrects that. */
+function BillCustomer({ bill, onChanged }: { bill: BillDetail; onChanged: () => void }) {
+  const [choosing, setChoosing] = useState(false);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {bill.customerId ? (
+          <Link href={`/customers/${bill.customerId}`} className="focus-ring rounded text-[18px] font-semibold hover:underline">{nameOn(bill)}</Link>
+        ) : (
+          <p className="m-0 text-[18px] font-semibold">{nameOn(bill)}</p>
+        )}
+        {bill.canChangeCustomer && (
+          <Btn look="quiet" onClick={() => setChoosing(true)}>{bill.customerId ? 'Change customer' : <><UserPlus size={18} /> Add customer</>}</Btn>
+        )}
+      </div>
+      {bill.customerId && bill.canChangeCustomer && (
+        <p className="m-0 text-[14px] text-muted">Added after the sale, so the printed bill says {bill.buyerName ?? 'walk-in customer'}.</p>
+      )}
+      {choosing && <ChooseCustomer bill={bill} onClose={() => setChoosing(false)} onChanged={onChanged} />}
+    </>
+  );
+}
+
+function ChooseCustomer({ bill, onClose, onChanged }: { bill: BillDetail; onClose: () => void; onChanged: () => void }) {
+  const { api, pushToast } = useShop();
+  const customers = useLoad<{ customers: Party[] }>('/commerce/customers');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (customerId: string, name: string) => {
+    setSaving(true);
+    setError('');
+    try {
+      await api(`/commerce/sales/${bill.id}/customer`, { method: 'POST', body: { customerId } });
+      pushToast(`Bill added to ${name}`, undefined, 'success');
+      onChanged();
+      onClose();
+    } catch (e) {
+      setError(`The customer was not saved. ${errorText(e)}`);
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title={bill.customerId ? 'Change customer' : 'Add customer'}>
+      <div className="p-5">
+        <CustomerSearch customers={customers} busy={saving} onPick={(c) => c && void save(c.id, c.displayName)} />
+        {error && <Notice look="problem" className="mt-3">{error}</Notice>}
+      </div>
+    </Modal>
   );
 }
 

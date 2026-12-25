@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CreateSaleSchema, addToBill, billProblem, changeLine, newBill, parseQty, parseRupees, priceMemory, qtyText, quoteBody,
   readParty, readProduct, emptyParty, emptyProduct, removeLine, rupeesText, saleBody, saleFailure, searchItems, shopItems,
-  splitLeft, stepQty, withoutNulls, type BillQuote, type ShopItem,
+  canSendAgain, fileProblem, fileSize, filesLeft, historyLine, splitLeft, stepQty, withoutNulls, type BillQuote, type CustomerHistoryEntry, type ShopItem,
 } from '../src/index.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -109,4 +109,33 @@ it('checks customer and product forms', () => {
   expect(withoutNulls(good)).not.toHaveProperty('address');
   expect(readProduct({ ...emptyProduct, name: 'Bolt', hsnSac: '731' })).toMatchObject({ ok: false, field: 'hsnSac' });
   expect(readProduct({ ...emptyProduct, name: 'Bolt', hsnSac: '7318' })).toMatchObject({ ok: true, taxRatePercent: '18', sellingPricePaise: 0 });
+});
+
+it('says which files a bill can take and when sending again can work', () => {
+  const file = { mimeType: 'image/jpeg', sizeBytes: 10 * 1024 * 1024 };
+  expect(fileProblem(file)).toBeNull();
+  expect(fileProblem({ ...file, sizeBytes: file.sizeBytes + 1 })).toMatch(/10 MB/);
+  expect(fileProblem({ ...file, sizeBytes: 0 })).toMatch(/empty/);
+  expect(fileProblem({ ...file, mimeType: 'text/html' })).toMatch(/photos and PDFs/);
+  expect([0, 9, 10, 12].map(filesLeft)).toEqual([10, 1, 0, 0]);
+  expect([null, 500, 503, 429, 401].every(canSendAgain)).toBe(true);
+  expect([400, 403, 404, 409, 413].some(canSendAgain)).toBe(false);
+  expect([10, 340_400, 2_340_000].map(fileSize)).toEqual(['1 KB', '340 KB', '2.3 MB']);
+});
+
+it('explains each line of what a customer owes', () => {
+  const line = (e: Partial<CustomerHistoryEntry>) => {
+    const { title, note, balance } = historyLine({
+      id: id(1), type: 'BILL', date: '2026-12-25', number: '7', amountPaise: 10000, dueChangePaise: 0, balancePaise: 0,
+      paidPaise: null, saleId: null, account: null, fileCount: 0, ...e,
+    });
+    return [title, note, balance].map((t) => t.replace(/\s/g, ' '));
+  };
+  expect(line({ paidPaise: 10000 })).toEqual(['Bill 7', 'Paid in full', 'Owes nothing']);
+  expect(line({ paidPaise: 0, dueChangePaise: 10000, balancePaise: 10000 })).toEqual(['Bill 7', 'On credit', 'Owes ₹100.00']);
+  expect(line({ paidPaise: 4000, dueChangePaise: 6000 })[1]).toBe('₹40.00 paid, ₹60.00 on credit');
+  expect(line({ type: 'RETURN' })[1]).toBe('Money paid back');
+  expect(line({ type: 'RETURN', dueChangePaise: -10000 })[1]).toBe('Taken off what they owe');
+  expect(line({ type: 'RETURN', dueChangePaise: -4000 })[1]).toBe('₹40.00 taken off what they owe, ₹60.00 paid back');
+  expect(line({ type: 'PAYMENT', account: 'Cash', dueChangePaise: -10000, balancePaise: -500 })).toEqual(['Payment received', 'Into Cash', '₹5.00 paid extra']);
 });
