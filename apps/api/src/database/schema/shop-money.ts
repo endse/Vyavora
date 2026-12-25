@@ -1,4 +1,5 @@
-import { bigint, boolean, date, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { DayFigures } from '@vyavora/contracts';
+import { bigint, boolean, date, integer, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { businesses } from './identity';
 
 /** Money moved between the drawer, the bank and the owner. Cancelled when its journal is reversed. */
@@ -47,5 +48,29 @@ export const openingBalances = pgTable(
   (t) => [
     unique('uq_opening_balances_biz_id').on(t.businessId, t.id),
     unique('uq_opening_balances_biz_journal').on(t.businessId, t.journalEntryId),
+  ],
+);
+
+/** The drawer counted at the end of a day. Only added to: the highest version of a day is the one that counts. */
+export const dayEnds = pgTable(
+  'day_ends',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'restrict' }),
+    day: date('day').notNull(),
+    version: integer('version').notNull(),
+    expectedPaise: bigint('expected_paise', { mode: 'bigint' }).notNull(),
+    countedPaise: bigint('counted_paise', { mode: 'bigint' }).notNull(),
+    figures: jsonb('figures').$type<DayFigures>().notNull(),
+    note: text('note'),
+    journalEntryId: uuid('journal_entry_id'),
+    createdByActorId: uuid('created_by_actor_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_day_ends_biz_id').on(t.businessId, t.id),
+    unique('uq_day_ends_biz_day_version').on(t.businessId, t.day, t.version),
   ],
 );

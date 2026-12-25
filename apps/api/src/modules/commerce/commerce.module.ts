@@ -7,6 +7,7 @@ import { CatalogService } from './catalog.service';
 import { CommerceController } from './commerce.controller';
 import { CounterpartiesService } from './counterparties.service';
 import { CustomerHistoryService } from './customer-history.service';
+import { DayEndService } from './day-end.service';
 import { DashboardService } from './dashboard.service';
 import { DevSeederController } from './dev-seeder.controller';
 import { ExpensesService } from './expenses.service';
@@ -39,6 +40,7 @@ import { StockService } from './stock.service';
     ProductImportService,
     ExpensesService,
     MoneyService,
+    DayEndService,
     OpeningService,
     DashboardService,
     ParityService,

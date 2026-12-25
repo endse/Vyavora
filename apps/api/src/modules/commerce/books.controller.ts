@@ -5,6 +5,7 @@ import { parseWithZod } from '../accounting/accounting.types';
 import type { AuthenticatedRequest } from '../identity/auth.types';
 import { RequirePermissions } from '../identity/decorators/auth.decorators';
 import { BusinessScopeGuard, JwtAuthGuard, PermissionsGuard } from '../identity/guards';
+import { DayEndService } from './day-end.service';
 import { ExpensesService } from './expenses.service';
 import { MoneyService } from './money.service';
 import { OpeningService } from './opening.service';
@@ -21,6 +22,7 @@ export class BooksController {
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(MoneyService) private readonly money: MoneyService,
     @Inject(OpeningService) private readonly opening: OpeningService,
+    @Inject(DayEndService) private readonly dayEnd: DayEndService,
   ) {}
 
   private actor(req: AuthenticatedRequest) {
@@ -80,6 +82,26 @@ export class BooksController {
   @HttpCode(HttpStatus.OK)
   setOpening(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.opening.set(this.actor(req), body, req.header('idempotency-key'));
+  }
+
+  @Get('day-end')
+  @RequirePermissions('accounting.reports.read')
+  readDayEnd(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
+    return this.dayEnd.read(req.auth!.businessId!, parseWithZod(z.object({ date: IsoDateSchema }), query).date);
+  }
+
+  @Get('day-ends')
+  @RequirePermissions('accounting.reports.read')
+  listDayEnds(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
+    const { from, to } = parseWithZod(DateRangeSchema, query);
+    return this.dayEnd.list(req.auth!.businessId!, from, to);
+  }
+
+  @Post('day-end')
+  @RequirePermissions('accounting.journals.write', 'accounting.journals.reverse')
+  @HttpCode(HttpStatus.OK)
+  saveDayEnd(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.dayEnd.save(this.actor(req), body, req.header('idempotency-key'));
   }
 
   @Post('entries/:entryId/cancel')

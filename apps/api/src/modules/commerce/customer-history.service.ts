@@ -69,7 +69,11 @@ export class CustomerHistoryService {
             CASE WHEN first.source_type = 'OPENING_BALANCE'
               THEN CASE WHEN first.id = j.id THEN 'OPENING' ELSE 'OPENING_CANCELLED' END
             ELSE CASE d.doc_type WHEN 'RECEIPT' THEN 'PAYMENT' WHEN 'CANCELLATION' THEN 'PAYMENT_CANCELLED' WHEN 'CREDIT_NOTE' THEN 'INVOICE_CANCELLED' ELSE d.doc_type END END,
-            d.doc_date, d.created_at, d.doc_number, d.total_paise,
+            d.doc_date,
+            -- A corrected opening balance is cancelled and entered again at the same moment, in that order.
+            d.created_at + CASE WHEN first.source_type = 'OPENING_BALANCE' AND first.id = j.id
+              THEN interval '1 microsecond' ELSE interval '0' END,
+            d.doc_number, d.total_paise,
             CASE WHEN d.doc_type IN ('INVOICE', 'REFUND', 'CANCELLATION') THEN d.total_paise ELSE -d.total_paise END, NULL, NULL,
             CASE WHEN d.doc_type IN ('RECEIPT', 'REFUND', 'CANCELLATION') AND first.source_type <> 'OPENING_BALANCE' THEN d.journal_entry_id END
           FROM subledger_documents d

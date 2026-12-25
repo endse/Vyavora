@@ -2862,6 +2862,46 @@
         ]
       }
     },
+    "/api/v1/commerce/books/day-end": {
+      "get": {
+        "operationId": "BooksController_readDayEnd",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "operationId": "BooksController_saveDayEnd",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/api/v1/commerce/books/day-ends": {
+      "get": {
+        "operationId": "BooksController_listDayEnds",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Books"
+        ]
+      }
+    },
     "/api/v1/commerce/books/entries/{entryId}/cancel": {
       "post": {
         "operationId": "BooksController_cancel",

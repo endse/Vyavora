@@ -33,6 +33,7 @@ const ENTRY_TYPES: Record<string, MoneyEntryType> = {
   EXPENSE: 'EXPENSE',
   MONEY_MOVE: 'MONEY_MOVE',
   OPENING_BALANCE: 'OPENING',
+  DAY_END: 'DAY_END',
 };
 /** A wrong bill is corrected with a return instead, because its goods and GST have to come back too. */
 const CANCELLABLE = new Set(['AR_RECEIPT', 'AP_PAYMENT', 'EXPENSE', 'MONEY_MOVE']);
@@ -175,56 +176,7 @@ export class MoneyService {
   /** What went into and out of the drawer and the bank between two dates. */
   async book(businessId: string, from: string, to: string): Promise<MoneyBook> {
     return this.db.withTenant(businessId, async (tx) => {
-      const res = await tx.execute(sql`
-        WITH moved AS (
-          SELECT l.journal_entry_id AS id,
-            SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.CASH}) AS cash,
-            SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.BANK}) AS bank
-          FROM journal_lines l
-          JOIN chart_of_accounts a ON a.business_id = l.business_id AND a.id = l.account_id
-          JOIN journal_entries j ON j.business_id = l.business_id AND j.id = l.journal_entry_id
-          WHERE l.business_id = ${businessId} AND a.code IN (${C.CASH}, ${C.BANK})
-            AND j.status IN ('POSTED', 'REVERSED') AND j.entry_date BETWEEN ${from} AND ${to}
-          GROUP BY l.journal_entry_id
-        )
-        SELECT j.id, j.entry_date::text AS date, first.source_type, first.description, j.entry_number,
-          j.reversal_of_entry_id IS NOT NULL AS is_cancellation,
-          regexp_replace(undo.description, '^Reversal of [^:]*: ', '') AS cancelled,
-          COALESCE(m.cash, 0) AS cash, COALESCE(m.bank, 0) AS bank,
-          COALESCE(s.id, ret.sale_id) AS sale_id, s.invoice_number, ret.credit_note_number,
-          d.doc_number, COALESCE(c.display_name, v.display_name) AS party_name,
-          e.expense_number, t.name AS expense_type, NULLIF(e.description, t.name) AS expense_note,
-          mv.move_number, mv.kind AS move_kind, mv.note AS move_note
-        FROM moved m
-        JOIN journal_entries j ON j.business_id = ${businessId} AND j.id = m.id
-        -- A cancellation is described by the entry it undoes.
-        JOIN journal_entries first ON first.business_id = j.business_id AND first.id = COALESCE(j.reversal_of_entry_id, j.id)
-        LEFT JOIN journal_entries undo ON undo.business_id = j.business_id AND undo.id = first.reversed_by_entry_id
-        LEFT JOIN sales s ON first.source_type = 'SALE' AND s.business_id = j.business_id AND s.id::text = first.source_id
-        LEFT JOIN sales_returns ret ON first.source_type = 'SALES_RETURN'
-          AND ret.business_id = j.business_id AND ret.id::text = first.source_id
-        LEFT JOIN sales rs ON rs.business_id = j.business_id AND rs.id = ret.sale_id
-        LEFT JOIN subledger_documents d ON first.source_type IN ('AR_RECEIPT', 'AP_PAYMENT')
-          AND d.business_id = j.business_id AND d.journal_entry_id = first.id AND d.doc_type IN ('RECEIPT', 'PAYMENT')
-        LEFT JOIN expenses e ON first.source_type = 'EXPENSE' AND e.business_id = j.business_id AND e.journal_entry_id = first.id
-        LEFT JOIN expense_categories t ON t.business_id = e.business_id AND t.id = e.category_id
-        LEFT JOIN money_moves mv ON first.source_type = 'MONEY_MOVE'
-          AND mv.business_id = j.business_id AND mv.journal_entry_id = first.id
-        LEFT JOIN business_customers c ON c.business_id = j.business_id AND c.id = COALESCE(s.customer_id, rs.customer_id, d.party_id)
-        LEFT JOIN business_suppliers v ON v.business_id = j.business_id AND v.id = COALESCE(e.supplier_id, d.party_id)
-        ORDER BY j.entry_date DESC, j.created_at DESC, j.entry_number DESC
-      `);
-      const entries = (res.rows as unknown as BookRow[]).map((r) => this.entry(r));
-      const before = await tx.execute(sql`
-        SELECT COALESCE(SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.CASH}), 0) AS cash,
-          COALESCE(SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.BANK}), 0) AS bank
-        FROM journal_lines l
-        JOIN chart_of_accounts a ON a.business_id = l.business_id AND a.id = l.account_id
-        JOIN journal_entries j ON j.business_id = l.business_id AND j.id = l.journal_entry_id
-        WHERE l.business_id = ${businessId} AND a.code IN (${C.CASH}, ${C.BANK})
-          AND j.status IN ('POSTED', 'REVERSED') AND j.entry_date < ${from}
-      `);
-      const start = before.rows[0] as { cash: string; bank: string };
+      const { entries, beforeCashPaise, beforeBankPaise } = await this.entriesInTx(tx, businessId, from, to);
       const side = (beforePaise: number, key: 'cashPaise' | 'bankPaise'): MoneySide => {
         // The shop starts with its opening balance; it did not come in that day.
         const startPaise = beforePaise + entries.filter((e) => e.type === 'OPENING').reduce((sum, e) => sum + e[key], 0);
@@ -236,8 +188,63 @@ export class MoneyService {
         const outPaise = live.reduce((sum, paise) => sum + Math.max(0, -paise), 0) + Math.max(0, -cancelledNet);
         return { startPaise, inPaise, outPaise, endPaise: startPaise + inPaise - outPaise };
       };
-      return { from, to, cash: side(Number(start.cash), 'cashPaise'), bank: side(Number(start.bank), 'bankPaise'), entries };
+      return { from, to, cash: side(beforeCashPaise, 'cashPaise'), bank: side(beforeBankPaise, 'bankPaise'), entries };
     });
+  }
+
+  /** Every entry that touched the drawer or the bank, newest first, and what both held before them. */
+  async entriesInTx(tx: DbTransaction, businessId: string, from: string, to: string) {
+    const res = await tx.execute(sql`
+      WITH moved AS (
+        SELECT l.journal_entry_id AS id,
+          SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.CASH}) AS cash,
+          SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.BANK}) AS bank
+        FROM journal_lines l
+        JOIN chart_of_accounts a ON a.business_id = l.business_id AND a.id = l.account_id
+        JOIN journal_entries j ON j.business_id = l.business_id AND j.id = l.journal_entry_id
+        WHERE l.business_id = ${businessId} AND a.code IN (${C.CASH}, ${C.BANK})
+          AND j.status IN ('POSTED', 'REVERSED') AND j.entry_date BETWEEN ${from} AND ${to}
+        GROUP BY l.journal_entry_id
+      )
+      SELECT j.id, j.entry_date::text AS date, first.source_type, first.description, j.entry_number,
+        j.reversal_of_entry_id IS NOT NULL AS is_cancellation,
+        regexp_replace(undo.description, '^Reversal of [^:]*: ', '') AS cancelled,
+        COALESCE(m.cash, 0) AS cash, COALESCE(m.bank, 0) AS bank,
+        COALESCE(s.id, ret.sale_id) AS sale_id, s.invoice_number, ret.credit_note_number,
+        d.doc_number, COALESCE(c.display_name, v.display_name) AS party_name,
+        e.expense_number, t.name AS expense_type, NULLIF(e.description, t.name) AS expense_note,
+        mv.move_number, mv.kind AS move_kind, mv.note AS move_note
+      FROM moved m
+      JOIN journal_entries j ON j.business_id = ${businessId} AND j.id = m.id
+      -- A cancellation is described by the entry it undoes.
+      JOIN journal_entries first ON first.business_id = j.business_id AND first.id = COALESCE(j.reversal_of_entry_id, j.id)
+      LEFT JOIN journal_entries undo ON undo.business_id = j.business_id AND undo.id = first.reversed_by_entry_id
+      LEFT JOIN sales s ON first.source_type = 'SALE' AND s.business_id = j.business_id AND s.id::text = first.source_id
+      LEFT JOIN sales_returns ret ON first.source_type = 'SALES_RETURN'
+        AND ret.business_id = j.business_id AND ret.id::text = first.source_id
+      LEFT JOIN sales rs ON rs.business_id = j.business_id AND rs.id = ret.sale_id
+      LEFT JOIN subledger_documents d ON first.source_type IN ('AR_RECEIPT', 'AP_PAYMENT')
+        AND d.business_id = j.business_id AND d.journal_entry_id = first.id AND d.doc_type IN ('RECEIPT', 'PAYMENT')
+      LEFT JOIN expenses e ON first.source_type = 'EXPENSE' AND e.business_id = j.business_id AND e.journal_entry_id = first.id
+      LEFT JOIN expense_categories t ON t.business_id = e.business_id AND t.id = e.category_id
+      LEFT JOIN money_moves mv ON first.source_type = 'MONEY_MOVE'
+        AND mv.business_id = j.business_id AND mv.journal_entry_id = first.id
+      LEFT JOIN business_customers c ON c.business_id = j.business_id AND c.id = COALESCE(s.customer_id, rs.customer_id, d.party_id)
+      LEFT JOIN business_suppliers v ON v.business_id = j.business_id AND v.id = COALESCE(e.supplier_id, d.party_id)
+      ORDER BY j.entry_date DESC, j.created_at DESC, j.entry_number DESC
+    `);
+    const entries = (res.rows as unknown as BookRow[]).map((r) => this.entry(r));
+    const before = await tx.execute(sql`
+      SELECT COALESCE(SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.CASH}), 0) AS cash,
+        COALESCE(SUM(l.debit_paise - l.credit_paise) FILTER (WHERE a.code = ${C.BANK}), 0) AS bank
+      FROM journal_lines l
+      JOIN chart_of_accounts a ON a.business_id = l.business_id AND a.id = l.account_id
+      JOIN journal_entries j ON j.business_id = l.business_id AND j.id = l.journal_entry_id
+      WHERE l.business_id = ${businessId} AND a.code IN (${C.CASH}, ${C.BANK})
+        AND j.status IN ('POSTED', 'REVERSED') AND j.entry_date < ${from}
+    `);
+    const start = before.rows[0] as { cash: string; bank: string };
+    return { entries, beforeCashPaise: Number(start.cash), beforeBankPaise: Number(start.bank) };
   }
 
   private entry(r: BookRow): MoneyEntry {
@@ -274,6 +281,7 @@ export class MoneyService {
       cancelled: r.cancelled,
       isCancellation: r.is_cancellation,
       canCancel: r.cancelled === null && CANCELLABLE.has(r.source_type),
+      moveKind: r.move_kind,
       saleId: r.sale_id,
     };
   }

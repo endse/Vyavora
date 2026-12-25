@@ -110,6 +110,7 @@ export interface MoneyEntry {
   /** True on the opposite entry that a cancellation made. */
   isCancellation: boolean;
   canCancel: boolean;
+  moveKind: MoneyMoveKind | null;
   /** The bill to open, for a sale or its return. */
   saleId: string | null;
 }
