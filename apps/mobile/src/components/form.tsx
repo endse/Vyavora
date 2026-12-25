@@ -6,6 +6,7 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -14,12 +15,12 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
-import { palette } from '../theme';
+import { palette, themed } from '../theme';
 
 /** A full screen with a title and a way back. The phone's back button works too. */
 export function Screen({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }): ReactElement {
   return (
-    <Modal visible animationType="slide" onRequestClose={onBack}>
+    <Modal visible statusBarTranslucent animationType="slide" onRequestClose={onBack}>
       <SafeAreaView style={styles.screen}>
         <View style={styles.head}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.back} onPress={onBack}>
@@ -37,17 +38,17 @@ export function Screen({ title, onBack, children }: { title: string; onBack: () 
   );
 }
 
-export function Field({ label, hint, style, ...input }: TextInputProps & { label: string; hint?: string }): ReactElement {
+export function Field({ label, hint, error, style, ...input }: TextInputProps & { label: string; hint?: string; error?: string | false | undefined }): ReactElement {
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={palette.faint}
-        style={[styles.input, input.multiline && styles.multiline, style]}
+        style={[styles.input, input.multiline && styles.multiline, Boolean(error) && styles.wrong, style]}
         {...input}
       />
-      {hint && <Text style={styles.hint}>{hint}</Text>}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
 }
@@ -64,7 +65,7 @@ export function SwitchRow({ label, hint, value, onChange }: { label: string; hin
         value={value}
         onValueChange={onChange}
         trackColor={{ false: palette.surface3, true: palette.lime }}
-        thumbColor={palette.text}
+        thumbColor="#FFFFFF"
       />
     </View>
   );
@@ -89,22 +90,23 @@ export function FormError({ children }: { children: string | null }): ReactEleme
   return children ? <Text accessibilityRole="alert" style={styles.error}>{children}</Text> : null;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: palette.bg },
+const styles = themed(() => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: palette.bg, paddingTop: StatusBar.currentHeight ?? 0 },
   fill: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: palette.lineSoft },
   back: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  title: { color: palette.text, fontSize: 18, fontWeight: '700', flexShrink: 1 },
-  body: { padding: 20, gap: 16, paddingBottom: 40 },
+  title: { color: palette.text, fontSize: 19, fontWeight: '700', flexShrink: 1 },
+  body: { padding: 16, gap: 16, paddingBottom: 40 },
   field: { gap: 6 },
-  label: { color: palette.muted, fontSize: 13 },
-  input: { minHeight: 48, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 10, color: palette.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+  label: { color: palette.text, fontSize: 15, fontWeight: '500' },
+  input: { minHeight: 52, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 12, color: palette.text, paddingHorizontal: 14, paddingVertical: 10, fontSize: 17 },
+  wrong: { borderColor: palette.red },
   multiline: { minHeight: 84, textAlignVertical: 'top' },
-  hint: { color: palette.muted, fontSize: 12, lineHeight: 17 },
+  hint: { color: palette.muted, fontSize: 14, lineHeight: 20 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
-  switchLabel: { color: palette.text, fontSize: 15, marginBottom: 2 },
-  submit: { minHeight: 50, backgroundColor: palette.lime, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  switchLabel: { color: palette.text, fontSize: 16, marginBottom: 2 },
+  submit: { minHeight: 56, backgroundColor: palette.lime, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.6 },
-  submitText: { color: palette.limeInk, fontSize: 15, fontWeight: '700' },
-  error: { color: palette.red, fontSize: 13, lineHeight: 18 },
-});
+  submitText: { color: palette.limeInk, fontSize: 18, fontWeight: '700' },
+  error: { color: palette.red, fontSize: 15, lineHeight: 21 },
+}));

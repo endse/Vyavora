@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   CreatePriceListSchema,
@@ -5,6 +6,8 @@ import {
   CreateUomConversionSchema,
   CreateUomSchema,
   SetPriceListItemsSchema,
+  STANDARD_UNITS,
+  type StandardUnitCode,
 } from '@vyavora/contracts';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
@@ -48,6 +51,8 @@ function serializeProduct(
   row: typeof products.$inferSelect,
   variants: Array<typeof productVariants.$inferSelect>,
   currentTaxRate = row.taxRatePercent,
+  unitCode: string | null = null,
+  onHand: ReadonlyMap<string, string> = new Map(),
 ) {
   return {
     id: row.id,
@@ -57,16 +62,21 @@ function serializeProduct(
     hsnSac: row.hsnSac,
     taxRatePercent: currentTaxRate,
     baseUomId: row.baseUomId,
+    unitCode,
+    reviewNote: row.reviewNote,
     stockMode: row.stockMode,
     pickingPolicy: row.pickingPolicy,
     trackBatch: row.trackBatch,
     trackExpiry: row.trackExpiry,
     isPublished: row.isPublished,
     status: row.status,
-    variants: variants.map(serializeVariant),
+    variants: variants.map((v) => ({ ...serializeVariant(v), onHandQty: onHand.get(v.id) ?? '0.000000' })),
     createdAt: row.createdAt.toISOString(),
   };
 }
+
+/** A readable item code for shops that do not keep their own. */
+export const newSku = () => `P-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
 /** Opening date for a product's first rate, so back-dated documents find one. */
 export const GST_START_DATE = '2017-07-01';
@@ -115,6 +125,20 @@ export class CatalogService {
       .where(and(eq(inventoryLocations.businessId, businessId), eq(inventoryLocations.code, 'MAIN')))
       .limit(1);
     return fetched!;
+  }
+
+  /** The shop's own unit with this code, added on first use. */
+  async ensureUnitInTx(tx: DbTransaction, businessId: string, code: StandardUnitCode): Promise<string> {
+    const unit = STANDARD_UNITS.find((u) => u.code === code)!;
+    await tx
+      .insert(unitsOfMeasure)
+      .values({ businessId, code: unit.code, name: unit.name, dimension: unit.dimension, isBase: true })
+      .onConflictDoNothing();
+    const [row] = await tx
+      .select({ id: unitsOfMeasure.id })
+      .from(unitsOfMeasure)
+      .where(and(eq(unitsOfMeasure.businessId, businessId), eq(unitsOfMeasure.code, code)));
+    return row!.id;
   }
 
   async listLocations(businessId: string) {
@@ -382,7 +406,8 @@ export class CatalogService {
             description: dto.description ?? null,
             hsnSac: dto.hsnSac ?? null,
             taxRatePercent: dto.taxRatePercent,
-            baseUomId: dto.baseUomId,
+            baseUomId: dto.baseUomId ?? (await this.ensureUnitInTx(tx, businessId, dto.unitCode!)),
+            reviewNote: dto.reviewNote ?? null,
             stockMode: dto.stockMode,
             pickingPolicy: dto.pickingPolicy,
             trackBatch: dto.trackBatch,
@@ -405,7 +430,7 @@ export class CatalogService {
             .values({
               businessId,
               productId: product!.id,
-              sku: v.sku,
+              sku: v.sku ?? newSku(),
               barcode: v.barcode ?? null,
               name: v.name,
               sellingPricePaise: paiseToBigint(v.sellingPricePaise),
@@ -417,7 +442,7 @@ export class CatalogService {
           createdVariants.push(variant!);
         }
 
-        return serializeProduct(product!, createdVariants);
+        return serializeProduct(product!, createdVariants, dto.taxRatePercent, dto.unitCode ?? null);
       });
     } catch (error) {
       if (isPgUniqueViolation(error)) {
@@ -456,6 +481,16 @@ export class CatalogService {
         .orderBy(asc(productVariants.sku));
 
       const rates = await this.effectiveTaxRatesInTx(tx, businessId, getCurrentIstDateString());
+      const units = await tx
+        .select({ id: unitsOfMeasure.id, code: unitsOfMeasure.code })
+        .from(unitsOfMeasure)
+        .where(eq(unitsOfMeasure.businessId, businessId));
+      const unitCodes = new Map(units.map((u) => [u.id, u.code]));
+      const stock = await tx.execute(sql`
+        SELECT variant_id, SUM(remaining_qty)::numeric(20,6) AS qty FROM inventory_cost_layers
+        WHERE business_id = ${businessId} AND remaining_qty > 0 GROUP BY variant_id
+      `);
+      const onHand = new Map((stock.rows as Array<{ variant_id: string; qty: string }>).map((r) => [r.variant_id, r.qty]));
       const byProduct = new Map<string, Array<typeof productVariants.$inferSelect>>();
       for (const v of varRows) {
         const list = byProduct.get(v.productId) ?? [];
@@ -464,7 +499,9 @@ export class CatalogService {
       }
 
       return {
-        products: prodRows.map((p) => serializeProduct(p, byProduct.get(p.id) ?? [], rates.get(p.id))),
+        products: prodRows.map((p) =>
+          serializeProduct(p, byProduct.get(p.id) ?? [], rates.get(p.id), unitCodes.get(p.baseUomId) ?? null, onHand),
+        ),
       };
     });
   }

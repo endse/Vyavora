@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  fetchMobileSnapshot,
   getShopDetailsMobile,
   loginLiveMobileStore,
   logoutMobile,
@@ -8,6 +7,8 @@ import {
   onSessionChange,
   recordQuickPayment,
   setCurrentSession,
+  shopRequest,
+  withSignIn,
   type MobileSession,
 } from '../src/api/mobile-store';
 
@@ -54,7 +55,7 @@ afterEach(() => {
 
 describe('an expired sign-in on the phone', () => {
   it('is renewed once for requests made together, and passed on to be kept', async () => {
-    await fetchMobileSnapshot('http://api', signedIn, fetchImpl);
+    await Promise.all(['/commerce/dashboard', '/commerce/customers', '/commerce/sales'].map((path) => shopRequest('http://api', path, {}, fetchImpl)));
     expect(refreshes()).toHaveLength(1);
     expect(seen).toEqual([{ ...signedIn, accessToken: 'new', refreshToken: 'r2' }]);
   });
@@ -145,4 +146,31 @@ describe('recording a customer payment on the phone', () => {
 it("reads the shop's details from the server's reply", async () => {
   reply = () => ok({ business: { displayName: 'Shop', billTrialCopy: true } });
   await expect(getShopDetailsMobile('http://api', signedIn, fetchImpl)).resolves.toEqual({ displayName: 'Shop', billTrialCopy: true });
+});
+
+describe('requests from the shop screens', () => {
+  it('passes on the details the server gives with a refusal', async () => {
+    setCurrentSession({ ...signedIn, accessToken: 'new' });
+    reply = () => json(409, { success: false, error: { code: 'CONFLICT', message: 'Over the limit', details: { limitPaise: 500 } } });
+    await expect(shopRequest('http://api', '/commerce/sales', { method: 'POST', body: {}, idempotencyKey: 'k1' }, fetchImpl)).rejects.toMatchObject({
+      status: 409, details: { limitPaise: 500 },
+    });
+    expect(calls).toEqual([{ path: '/api/v1/commerce/sales', token: 'new', key: 'k1', body: {} }]);
+  });
+
+  it('renews an expired sign-in before downloading a bill again', async () => {
+    const tokens: Array<string | undefined> = [];
+    const file = await withSignIn('http://api', async (headers) => {
+      tokens.push(headers.authorization);
+      return { status: headers.authorization === 'Bearer new' ? 200 : 401 };
+    }, fetchImpl);
+    expect(file.status).toBe(200);
+    expect(tokens).toEqual(['Bearer old', 'Bearer new']);
+  });
+
+  it('asks for a sign-in when nobody is signed in', async () => {
+    setCurrentSession(null);
+    await expect(shopRequest('http://api', '/commerce/sales', {}, fetchImpl)).rejects.toMatchObject({ status: 401 });
+    expect(calls).toEqual([]);
+  });
 });

@@ -1,0 +1,18 @@
+import type { BillPaper } from '@vyavora/contracts';
+import * as SecureStore from 'expo-secure-store';
+import type { Look } from '../theme';
+
+/** Choices kept on this phone. Read at once, so the app never opens in the wrong look. */
+const read = (key: string): string | null => {
+  try {
+    return SecureStore.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, value: string) => void SecureStore.setItemAsync(key, value).catch(() => {});
+
+export const savedLook = (): Look => (read('vyavora.look') === 'dark' ? 'dark' : 'light');
+export const keepLook = (look: Look) => write('vyavora.look', look);
+export const savedPaper = (): BillPaper => (read('vyavora.paper') === 'A5' ? 'A5' : 'A4');
+export const keepPaper = (paper: BillPaper) => write('vyavora.paper', paper);

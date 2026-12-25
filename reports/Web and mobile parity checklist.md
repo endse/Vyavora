@@ -2,7 +2,7 @@
 
 The pilot shop's owner must be able to do every job below on the web and on Android, with the same result. This list decides when a step is finished.
 
-Status on 25 December 2026, during step 2 (shared base).
+Status on 25 December 2026, after stage A (products, customers and billing). Stage A covers steps 3 and 4 except returns and customer payments, which moved to stage B with step 5. Stage C is step 6.
 
 - **Yes**: works with a real shop's data and has been tested.
 - **Part**: works, but something listed in the notes is missing.
@@ -23,28 +23,28 @@ Status on 25 December 2026, during step 2 (shared base).
 
 | Job | Web | Mobile | Step | Notes |
 |---|---|---|---|---|
-| See and search products | Part | Part | 3 | Web shows every unit as "PCS". Mobile has no search. |
-| Add and edit a product: price including GST, HSN, rate, unit | No | No | 3 | |
+| See and search products | Yes | Yes | 3 | Filters for items to check, without a price and without stock. |
+| Add and edit a product: price including GST, HSN, rate, unit | Yes | Yes | 3 | The unit cannot change once the item has stock. |
 | Units and conversions, such as box to piece | No | No | 3 | |
-| Import products from Excel | No | Not planned | 3 | The one agreed exception: web only. |
-| See customers and what each one owes | Part | Part | 3 | Web lists always show ₹0 owed. Mobile shows the right amount only on the customer's own page. |
-| Add a customer | No | Part | 3 | Mobile takes name and phone only. |
-| Edit a customer: address, GSTIN, credit limit | No | No | 3 | |
+| Import products from Excel | Yes | Not planned | 3 | The one agreed exception: web only. |
+| See customers and what each one owes | Yes | Yes | 3 | Money paid ahead is taken off. |
+| Add a customer | Yes | Yes | 3 | Also from inside a bill. |
+| Edit a customer: address, GSTIN, credit limit | Yes | Yes | 3 |  |
 | See suppliers | Yes | Yes | 3 | |
-| Add and edit a supplier | No | No | 3 | |
+| Add and edit a supplier | Yes | Yes | 3 |  |
 
 ## Sales
 
 | Job | Web | Mobile | Step | Notes |
 |---|---|---|---|---|
-| Sell several items for cash | Part | No | 4 | Web needs a customer, so there is no walk-in sale. |
-| Sell by UPI, card, split payment or on credit | No | No | 4 | |
-| See the server's tax and total before saving | Part | No | 4 | Web checks the total while saving but does not show it first. |
-| See a past sale with its items and payments | Yes | Part | 4 | Mobile shows only the number of items. |
-| Edit a sale's notes and files | Yes | No | 4 | |
-| Take back items from a sale | No | No | 4 | |
-| Receive a payment from a customer | No | Part | 4 | The web dialog cannot be submitted. Mobile takes cash only, and does not match it to bills. |
-| Print or share the bill as an A4 or A5 PDF | No | No | 4 | The server makes the PDF already. |
+| Sell several items for cash | Yes | Yes | 4 | Walk-in customer unless one is chosen. |
+| Sell by UPI, card, split payment or on credit | Yes | Yes | 4 | Credit needs a named customer. |
+| See the server's tax and total before saving | Yes | Yes | 4 | The same five-item bill gave the same tax, stock and accounts from both. |
+| See a past sale with its items and payments | Yes | Yes | 4 |  |
+| Edit a sale's notes and files | Part | No | B | Web has it only in the earlier sales screen, which is no longer linked. It belongs on the new bill page. |
+| Take back items from a sale | No | No | B |  |
+| Receive a payment from a customer | No | Part | B | The web dialog cannot be submitted. Mobile takes cash only. It pays off the oldest bill first. |
+| Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 
 ## Purchases and stock
 
@@ -83,11 +83,11 @@ Status on 25 December 2026, during step 2 (shared base).
 ## To clear up before the pilot
 
 - Web screens that still say "prototype" or "fictional": customers, purchases, invoice review, voice, analytics and the supplier profile. Each goes when its screen is rebuilt.
-- Mobile sample actions (first item sale, first supplier order, "Return 1 unit", "Count 10", sample file) are hidden from the shop's app. Delete them when the real screens replace them.
-- Mobile's "Stock in", "New sale" and "Expense" buttons tell a real shop to use the web until steps 4 to 6.
+- Mobile's sample sale, purchase, return and count forms are deleted. The demo shop button shows only in development.
+- Mobile's More tab says purchases, returns, stock counts and expenses are coming next. That line goes with stages B and C.
 
 ## For the shop's CA
 
-- On each item, an odd paisa of GST goes to SGST. On a bill with many items, CGST and SGST can therefore differ by a few paise. Is that acceptable, or must they be equal on every bill?
+- On each item, an odd paisa of GST goes to CGST. On a bill with many items, CGST and SGST can therefore differ by a few paise. Is that acceptable, or must they be equal on every bill?
 - Opening stock is credited to Owner's Capital (3100). Is that right for this shop?
 - The chart of accounts, bill numbering, GST on lost stock and the cost of oversold items also need the CA's approval.

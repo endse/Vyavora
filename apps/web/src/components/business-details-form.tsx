@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui";
+import { Btn, Field, Notice } from "@/shop/ui";
 import { useVyavora } from "@/components/vyavora-provider";
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, loadWebSession } from "@/lib/api-client";
 
 interface BusinessDetails {
   displayName: string;
@@ -13,12 +13,10 @@ interface BusinessDetails {
 }
 
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-const inputClass =
-  "os-well h-10.5 w-full rounded-xl px-3.5 text-[13.5px] text-ink outline-none focus:border-lime disabled:opacity-60";
 
 /** The shop's own details. All of them are printed on its bills. */
 export function BusinessDetailsForm() {
-  const { session, activeBusinessId, refreshLiveData, pushToast } = useVyavora();
+  const { session, setSession, activeBusinessId, refreshLiveData, pushToast } = useVyavora();
   const [details, setDetails] = useState<BusinessDetails | null>(null);
   const [savedGstin, setSavedGstin] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -89,6 +87,9 @@ export function BusinessDetailsForm() {
       });
       setDetails(data.business);
       setSavedGstin(data.business.gstin);
+      // Read again: the sign-in may have been renewed while this was saving.
+      const signedIn = loadWebSession();
+      if (signedIn?.businessId === businessId) setSession({ ...signedIn, businessName: data.business.displayName });
       pushToast("Shop details saved", data.business.displayName, "success");
       await refreshLiveData();
     } catch (e) {
@@ -100,67 +101,44 @@ export function BusinessDetailsForm() {
 
   return (
     <form
+      noValidate
       className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <label>
-        <span className="mb-2 block text-[12px] font-medium text-muted">Shop name</span>
-        <input value={details.displayName} maxLength={200} onChange={(e) => change({ displayName: e.target.value })} className={inputClass} />
-      </label>
-      <label>
-        <span className="mb-2 block text-[12px] font-medium text-muted">Legal name (as registered for GST)</span>
-        <input value={details.legalName} maxLength={200} onChange={(e) => change({ legalName: e.target.value })} className={inputClass} />
-      </label>
+      <Field label="Shop name" value={details.displayName} maxLength={200} onChange={(e) => change({ displayName: e.target.value })} />
+      <Field label="Legal name (as registered for GST)" value={details.legalName} maxLength={200} onChange={(e) => change({ legalName: e.target.value })} />
       <label className="sm:col-span-2">
-        <span className="mb-2 block text-[12px] font-medium text-muted">Address</span>
+        <span className="mb-1.5 block text-[15px] font-medium">Address</span>
         <textarea
           value={details.address ?? ""}
           rows={2}
           maxLength={500}
           onChange={(e) => change({ address: e.target.value })}
-          className="os-well w-full resize-none rounded-xl p-3.5 text-[13.5px] text-ink outline-none focus:border-lime"
+          className="w-full resize-none rounded-xl border border-line bg-surface p-3.5 text-[16px] text-ink outline-none focus:border-lime"
         />
       </label>
-      <label>
-        <span className="mb-2 block text-[12px] font-medium text-muted">Phone</span>
-        <input type="tel" value={details.phone ?? ""} maxLength={40} onChange={(e) => change({ phone: e.target.value })} className={inputClass} />
-      </label>
-      <label>
-        <span className="mb-2 block text-[12px] font-medium text-muted">GSTIN</span>
-        <input
-          value={details.gstin ?? ""}
-          maxLength={15}
-          spellCheck={false}
-          onChange={(e) => change({ gstin: e.target.value.toUpperCase() })}
-          className={`${inputClass} font-mono`}
-        />
-      </label>
+      <Field label="Phone" type="tel" value={details.phone ?? ""} maxLength={40} onChange={(e) => change({ phone: e.target.value })} />
+      <Field label="GSTIN" value={details.gstin ?? ""} maxLength={15} spellCheck={false} onChange={(e) => change({ gstin: e.target.value.toUpperCase() })} />
       <label className="flex items-start gap-3 sm:col-span-2">
         <input
           type="checkbox"
           checked={details.billTrialCopy}
           onChange={(e) => change({ billTrialCopy: e.target.checked })}
-          className="mt-0.5 h-4.5 w-4.5 accent-lime"
+          className="mt-0.5 h-5 w-5 accent-lime"
         />
         <span>
-          <span className="block text-[13px] font-medium text-ink">Print “Trial copy” on bills</span>
-          <span className="mt-0.5 block text-[12px] text-muted">
-            Keep this on while the shop still gives customers bills from its current system.
-          </span>
+          <span className="block text-[15px] font-medium">Print “Trial copy” on bills</span>
+          <span className="block text-[14px] text-muted">Keep this on while the shop still gives customers bills from its current system.</span>
         </span>
       </label>
-      {error && (
-        <p role="alert" className="text-[12.5px] text-danger sm:col-span-2">
-          {error}
-        </p>
-      )}
+      {error && <Notice look="problem" className="sm:col-span-2">{error}</Notice>}
       <div className="sm:col-span-2">
-        <Button type="submit" variant="primary" size="sm" disabled={saving}>
+        <Btn type="submit" look="primary" disabled={saving}>
           {saving ? "Saving…" : "Save shop details"}
-        </Button>
+        </Btn>
       </div>
     </form>
   );

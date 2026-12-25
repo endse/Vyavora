@@ -9,3 +9,4 @@ export * from './commerce.js';
 export * from './envelope.js';
 export * from './platform-features.js';
 export * from './agent.js';
+export * from './shop-billing.js';

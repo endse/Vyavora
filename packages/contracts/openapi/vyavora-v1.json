@@ -1341,6 +1341,20 @@
         ]
       }
     },
+    "/api/v1/commerce/products/import": {
+      "post": {
+        "operationId": "CommerceController_importProducts",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Commerce"
+        ]
+      }
+    },
     "/api/v1/commerce/variants/by-barcode/{barcode}": {
       "get": {
         "operationId": "CommerceController_findByBarcode",

@@ -184,16 +184,29 @@ export interface PostedSale {
   totalPaise: number;
 }
 
+const THEME_KEY = "vyavora_theme";
+
+function savedTheme(): Theme {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
 const VyavoraContext = createContext<VyavoraContextValue | null>(null);
 
 export function VyavoraProvider({
   children,
   initialSession,
+  loadAll = true,
 }: {
   children: ReactNode;
   initialSession?: WebAuthSession | null;
+  /** The earlier screens share one big load of everything; the shop screens load what they show. */
+  loadAll?: boolean;
 }) {
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>(savedTheme);
   const [session, setSessionState] = useState<WebAuthSession | null>(() =>
     initialSession !== undefined
       ? initialSession
@@ -269,7 +282,7 @@ export function VyavoraProvider({
   useEffect(() => onSessionChange(setSession), [setSession]);
 
   const refreshLiveData = useCallback(async () => {
-    if (!session) return;
+    if (!session || !loadAll) return;
     const token = session.accessToken;
     const bizId = activeBusinessId || session.businessId;
     const opts = { token, businessId: bizId };
@@ -582,7 +595,7 @@ export function VyavoraProvider({
     } catch (err) {
       pushToast("Live sync issue", err instanceof Error ? err.message : "Failed to load", "warning");
     }
-  }, [session, activeBusinessId, activeInvoiceId, pushToast]);
+  }, [session, loadAll, activeBusinessId, activeInvoiceId, pushToast]);
 
   useEffect(() => {
     if (session) void refreshLiveData();
@@ -609,6 +622,11 @@ export function VyavoraProvider({
   const toggleTheme = useCallback(() => {
     setTheme((current) => {
       const next = current === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // The choice then lasts until the page is closed.
+      }
       if (session) {
         void apiRequest("/api/v1/commerce/preferences", {
           method: "PUT",
@@ -972,7 +990,7 @@ export function VyavoraProvider({
             cashBankAccountId,
             receiptDate: todayIst(),
             amountPaise: Math.round(amount * 100),
-            allocations: [],
+            allocationStrategy: "OLDEST_FIRST",
             reference: method,
           },
         });

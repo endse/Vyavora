@@ -1,4 +1,4 @@
-export const palette = {
+const dark = {
   bg: '#15191D',
   bgSubtle: '#181D22',
   surface: '#1D2329',
@@ -27,7 +27,60 @@ export const palette = {
   blueBorder: 'rgba(96, 165, 250, 0.26)',
   avatarBg: '#D7C5A5',
   avatarInk: '#282319',
-} as const;
+};
+export type Palette = typeof dark;
+
+/** The same colours as the web app's light look. */
+const light: Palette = {
+  bg: '#F3F4EF',
+  bgSubtle: '#ECEEE8',
+  surface: '#FFFFFF',
+  surface2: '#EEF0EA',
+  surface3: '#E3E6DE',
+  text: '#161C18',
+  muted: '#5D6760',
+  faint: '#67716A',
+  line: '#D4D9D0',
+  lineSoft: '#E4E8E0',
+  lime: '#4D7C0F',
+  limeInk: '#FFFFFF',
+  limeSoft: 'rgba(77, 124, 15, 0.12)',
+  limeBorder: 'rgba(77, 124, 15, 0.34)',
+  aiSurface: 'rgba(77, 124, 15, 0.06)',
+  green: '#15803D',
+  greenSoft: 'rgba(21, 128, 61, 0.12)',
+  amber: '#B45309',
+  amberSoft: 'rgba(180, 83, 9, 0.10)',
+  amberBorder: 'rgba(180, 83, 9, 0.32)',
+  red: '#DC2626',
+  redSoft: 'rgba(220, 38, 38, 0.08)',
+  redBorder: 'rgba(220, 38, 38, 0.32)',
+  blue: '#2563EB',
+  blueSoft: 'rgba(37, 99, 235, 0.10)',
+  blueBorder: 'rgba(37, 99, 235, 0.30)',
+  avatarBg: '#D7C5A5',
+  avatarInk: '#282319',
+};
+
+export type Look = 'light' | 'dark';
+let look: Look = 'light';
+
+/** Changes the colours. Whatever is on screen has to be drawn again afterwards. */
+export function setLook(next: Look): void {
+  look = next;
+}
+
+/** The colours of the look in use. */
+export const palette: Palette = new Proxy(dark, {
+  get: (_, name) => (look === 'dark' ? dark : light)[name as keyof Palette],
+});
+
+/** Styles that follow the look: made once for each and picked when used. */
+export function themed<T extends object>(make: () => T): T {
+  const made: Partial<Record<Look, T>> = {};
+  const now = () => (made[look] ??= make());
+  return new Proxy({} as T, { get: (_, name) => now()[name as keyof T] });
+}
 
 /** `null` means the signed-in user may not see the figure. */
 export function formatInrFromPaise(paise: number | null): string {
@@ -48,26 +101,4 @@ export function compactInrFromPaise(paise: number | null): string {
   if (abs >= 100_000) return `${sign}₹${(abs / 100_000).toFixed(2)}L`;
   if (abs >= 1_000) return `${sign}₹${(abs / 1_000).toFixed(1)}K`;
   return `${sign}₹${Math.round(abs)}`;
-}
-
-export function getInitials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return 'VY';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0]!}${parts[1]![0]!}`.toUpperCase();
-}
-
-export function getGreetingDateLabel(): string {
-  try {
-    return new Date().toLocaleDateString('en-IN', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    });
-  } catch {
-    return 'Today';
-  }
 }

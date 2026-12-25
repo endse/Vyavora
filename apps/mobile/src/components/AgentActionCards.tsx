@@ -6,7 +6,7 @@ import {
   type MobileAgentAction,
   type MobileSession,
 } from '../api/mobile-store';
-import { palette } from '../theme';
+import { palette, themed } from '../theme';
 
 /** Actions the assistant prepared. Every detail is on the card before it can be approved. */
 export function AgentActionCards({
@@ -76,7 +76,7 @@ export function AgentActionCards({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   card: { borderWidth: 1, borderColor: palette.muted, borderRadius: 16, padding: 14, marginBottom: 12 },
   title: { color: palette.text, fontSize: 15, fontWeight: '700', marginBottom: 8 },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: 6 },
@@ -87,4 +87,4 @@ const styles = StyleSheet.create({
   button: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: palette.muted },
   primary: { backgroundColor: palette.lime, borderColor: palette.lime },
   primaryText: { color: '#10140a', fontSize: 13, fontWeight: '700' },
-});
+}));

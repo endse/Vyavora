@@ -146,21 +146,30 @@ export function newIdempotencyKey(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function apiRequest<T>(
+export function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<{ data: T; meta?: ResponseMeta }> {
+  return withRenewal(options, (current) => sendRequest<T>(path, current));
+}
+
+/** Fetches a file, such as a bill PDF. */
+export function apiFile(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
+  return withRenewal(options, async (current) => (await sendRaw(path, current)).blob());
+}
+
+async function withRenewal<R>(options: ApiRequestOptions, send: (options: ApiRequestOptions) => Promise<R>): Promise<R> {
   try {
-    return await sendRequest<T>(path, options);
+    return await send(options);
   } catch (e) {
     if (!options.token || !(e instanceof ApiClientError) || e.status !== 401) throw e;
     const token = await renewToken(options.token, options);
     if (!token) throw e;
-    return sendRequest<T>(path, { ...options, token });
+    return send({ ...options, token });
   }
 }
 
-async function sendRequest<T>(path: string, options: ApiRequestOptions): Promise<{ data: T; meta?: ResponseMeta }> {
+async function sendRaw(path: string, options: ApiRequestOptions): Promise<Response> {
   const base = (options.baseUrl ?? '').replace(/\/+$/, '');
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -175,17 +184,9 @@ async function sendRequest<T>(path: string, options: ApiRequestOptions): Promise
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
 
-  const text = await res.text();
-  let json: unknown = {};
-  if (text) {
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = { raw: text };
-    }
-  }
-
   if (!res.ok) {
+    const text = await res.text();
+    const json = readJson(text);
     const errObj =
       json && typeof json === 'object' && 'error' in json
         ? (json as { error: ApiErrorBody }).error
@@ -197,7 +198,20 @@ async function sendRequest<T>(path: string, options: ApiRequestOptions): Promise
           };
     throw new ApiClientError(res.status, errObj);
   }
+  return res;
+}
 
+function readJson(text: string): unknown {
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text };
+  }
+}
+
+async function sendRequest<T>(path: string, options: ApiRequestOptions): Promise<{ data: T; meta?: ResponseMeta }> {
+  const json = readJson(await (await sendRaw(path, options)).text());
   if (
     json &&
     typeof json === 'object' &&

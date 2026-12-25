@@ -18,6 +18,7 @@ import {
   businessCustomers,
   businesses,
   saleLines,
+  productVariants,
   sales,
   salesReturnLines,
   salesReturns,
@@ -45,6 +46,7 @@ import {
   compareDecimals,
   computeDiscountPercent,
   computeLineTax,
+  multiplyQtyByDecimalPaise,
   multiplyQtyByPaise,
   splitGstPaise,
   subDecimals,
@@ -53,6 +55,7 @@ import {
 import { recordStockLossInTx } from './stock-loss';
 import { StockService, type IssueResult } from './stock.service';
 
+const PRICE_PERMISSION = 'commerce.catalog.write';
 const OVERRIDE_PERMISSION = 'commerce.sales.discount_override';
 /** CGST Rule 46(e): from this taxable value an unregistered buyer's name and address are needed. */
 const BUYER_DETAILS_THRESHOLD_PAISE = 5_000_000;
@@ -80,6 +83,10 @@ interface PricedLine extends LineAmounts {
   unitPricePaise: number;
   discountPaise: number;
   taxRatePercent: string;
+  /** Store the typed price as the item's usual one. */
+  savePrice: boolean;
+  belowCost: boolean;
+  onHandQty: string;
   overrideReason: string | null;
   allowExpired: boolean;
   batchId?: string;
@@ -87,6 +94,11 @@ interface PricedLine extends LineAmounts {
 
 function conflict(message: string, details?: Record<string, unknown>) {
   return new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, message, { details });
+}
+/** "Standard" is what a single-variant item is called; repeating it on a bill helps nobody. */
+function lineDescription(productName: string, variantName: string) {
+  const plain = ['standard', productName.trim().toLowerCase()].includes(variantName.trim().toLowerCase());
+  return plain ? productName : `${productName} - ${variantName}`;
 }
 function invalid(message: string, details?: Record<string, unknown>) {
   return new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message, { details });
@@ -178,7 +190,7 @@ export class SalesService {
       const { customer: _customer, lines, ...quote } = await this.priceSaleInTx(tx, businessId, permissions, dto, false);
       return {
         ...quote,
-        lines: lines.map(({ allowExpired: _a, batchId: _b, overrideReason: _o, ...line }) => line),
+        lines: lines.map(({ allowExpired: _a, batchId: _b, overrideReason: _o, savePrice: _s, ...line }) => line),
       };
     });
   }
@@ -220,6 +232,7 @@ export class SalesService {
     }
 
     const taxRates = await this.catalog.effectiveTaxRatesInTx(tx, businessId, dto.saleDate);
+    const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
     const lines: PricedLine[] = [];
     for (const input of dto.lines) {
       const { variant, product } = await this.inventory.getVariantWithProductInTx(tx, businessId, input.variantId);
@@ -266,13 +279,29 @@ export class SalesService {
       const amounts = variant.priceIncludesTax
         ? computeInclusiveLineTax({ netPaise: grossPaise - input.discountPaise, taxRatePercent, taxMode })
         : computeLineTax({ grossPaise, discountPaise: input.discountPaise, taxRatePercent, taxMode });
+      const stockRef = { businessId, locationId: location.id, variantId: variant.id };
+      const costPaise = multiplyQtyByDecimalPaise(baseQty, await this.inventory.lastKnownUnitCostInTx(tx, stockRef));
+
+      const typed = input.unitPricePaise !== undefined && input.unitPricePaise > 0 && uomId === product.baseUomId;
+      if (input.rememberPrice && !typed) throw invalid("Only a price typed for the item's own unit can be remembered");
+      const mayKeepPrice = permissions.includes(PRICE_PERMISSION);
+      if (input.rememberPrice && !mayKeepPrice) {
+        throw new ApiException(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, 'You cannot change the usual price of an item');
+      }
+      // An item without a price takes the first one typed, unless told not to.
+      const savePrice =
+        typed && mayKeepPrice && (input.rememberPrice ?? variant.sellingPricePaise === 0n) &&
+        BigInt(unitPricePaise) !== variant.sellingPricePaise;
       lines.push({
         ...amounts,
+        savePrice,
+        belowCost: amounts.taxablePaise < costPaise,
+        onHandQty: (await this.stock.getPositionInTx(tx, stockRef)).onHandQty,
         variantId: variant.id,
         uomId,
         quantity: input.quantity,
         baseQty,
-        description: `${product.name} - ${variant.name}`,
+        description: lineDescription(product.name, variant.name),
         hsnSac: product.hsnSac,
         listPricePaise: list.pricePaise,
         priceSource: unitPricePaise === list.pricePaise ? list.source : 'OVERRIDE',
@@ -289,8 +318,9 @@ export class SalesService {
     const sum = (pick: (l: PricedLine) => number) => lines.reduce((t, l) => t + pick(l), 0);
     const subtotalPaise = sum((l) => l.taxablePaise);
     const buyerName = dto.buyerName ?? customer?.displayName ?? null;
+    const buyerAddress = dto.buyerAddress ?? customer?.address ?? null;
     const warnings: string[] = [];
-    if (sellerGstin && !customer?.gstin && subtotalPaise >= BUYER_DETAILS_THRESHOLD_PAISE && !(buyerName && dto.buyerAddress)) {
+    if (sellerGstin && !customer?.gstin && subtotalPaise >= BUYER_DETAILS_THRESHOLD_PAISE && !(buyerName && buyerAddress)) {
       warnings.push('GST invoices of Rs 50,000 or more need the buyer\'s name and address');
     }
     if (sellerGstin && taxMode !== 'EXEMPT' && lines.some((l) => !l.hsnSac)) {
@@ -303,7 +333,7 @@ export class SalesService {
       sellerGstin,
       buyerName,
       buyerGstin: customer?.gstin ?? null,
-      buyerAddress: dto.buyerAddress ?? null,
+      buyerAddress,
       subtotalPaise,
       discountPaise: sum((l) => l.discountPaise),
       cgstPaise: sum((l) => l.cgstPaise),
@@ -511,6 +541,17 @@ export class SalesService {
             })),
           )
           .returning();
+        for (const line of priced.lines.filter((l) => l.savePrice)) {
+          await tx
+            .update(productVariants)
+            .set({ sellingPricePaise: paiseToBigint(line.unitPricePaise) })
+            .where(and(eq(productVariants.businessId, businessId), eq(productVariants.id, line.variantId)));
+          await this.audit.record(tx, {
+            businessId, actorType: 'USER', actorId, action: 'PRODUCT_PRICE_CHANGED', entityType: 'product_variant',
+            entityId: line.variantId, correlationId,
+            metadata: { saleId, sellingPricePaise: line.unitPricePaise },
+          });
+        }
         const insertedTenders = await tx
           .insert(saleTenders)
           .values(
@@ -1036,6 +1077,7 @@ export class SalesService {
           id: s.id,
           invoiceNumber: s.invoiceNumber,
           customerId: s.customerId,
+          buyerName: s.buyerName,
           saleDate: s.saleDate,
           totalPaise: bigintToPaise(s.totalPaise),
           paidPaise: bigintToPaise(s.paidPaise),

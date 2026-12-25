@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, Line, LinearGradient, Path, Stop, Circle, Text as SvgText } from 'react-native-svg';
-import { compactInrFromPaise, palette } from '../theme';
+import { compactInrFromPaise, palette, themed } from '../theme';
 
 export interface PulsePoint {
   date: string;
@@ -162,7 +162,7 @@ export function PulseChart({ data, height = 168 }: PulseChartProps): ReactElemen
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   wrap: { width: '100%' },
   legendRow: {
     flexDirection: 'row',
@@ -181,4 +181,4 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontVariant: ['tabular-nums'],
   },
-});
+}));

@@ -10,6 +10,7 @@ import { DevSeederController } from './dev-seeder.controller';
 import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
 import { ParityService } from './parity.service';
+import { ProductImportService } from './product-import.service';
 import { ProcurementService } from './procurement.service';
 import { SalesService } from './sales.service';
 import { StockService } from './stock.service';
@@ -25,6 +26,7 @@ import { StockService } from './stock.service';
     InventoryService,
     SalesService,
     ProcurementService,
+    ProductImportService,
     ExpensesService,
     DashboardService,
     ParityService,

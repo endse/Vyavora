@@ -7,8 +7,8 @@ import {
   RateDecimalSchema,
 } from './money.js';
 
-const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
-const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+export const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
+export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
 /** Two-digit GST state code, e.g. 27 for Maharashtra. */
 export const GstStateCodeSchema = z.string().regex(/^\d{2}$/, 'State code must be 2 digits');
@@ -33,6 +33,7 @@ export const CreateCustomerSchema = z.object({
   /** 0 means no limit has been set. */
   creditLimitPaise: NonNegativePaiseSchema.default(0),
   priceListId: z.string().uuid().optional(),
+  address: z.string().trim().min(1).max(500).optional(),
 });
 export type CreateCustomerDto = z.infer<typeof CreateCustomerSchema>;
 
@@ -44,6 +45,7 @@ export const CreateSupplierSchema = z.object({
   gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
   creditTermsDays: z.number().int().min(0).max(365).default(30),
   poAcceptanceMethod: z.enum(['VERBAL', 'DIGITAL', 'BOTH']).default('BOTH'),
+  address: z.string().trim().min(1).max(500).optional(),
 });
 export type CreateSupplierDto = z.infer<typeof CreateSupplierSchema>;
 
@@ -52,6 +54,24 @@ export type CreateSupplierDto = z.infer<typeof CreateSupplierSchema>;
 export const UomDimensionSchema = z.enum(['COUNT', 'WEIGHT', 'VOLUME', 'LENGTH', 'AREA', 'PACK']);
 export const StockModeSchema = z.enum(['BASE', 'PACKAGING', 'HYBRID']);
 export const PickingPolicySchema = z.enum(['FIFO', 'FEFO', 'MANUAL']);
+
+/** Units a shop can use without setting them up first; codes follow the GST unit list. */
+export const STANDARD_UNITS = [
+  { code: 'PCS', name: 'Piece', dimension: 'COUNT' },
+  { code: 'MTR', name: 'Metre', dimension: 'LENGTH' },
+  { code: 'KGS', name: 'Kilogram', dimension: 'WEIGHT' },
+  { code: 'LTR', name: 'Litre', dimension: 'VOLUME' },
+  { code: 'BDL', name: 'Bundle', dimension: 'PACK' },
+  { code: 'BOX', name: 'Box', dimension: 'PACK' },
+  { code: 'PAC', name: 'Packet', dimension: 'PACK' },
+  { code: 'ROL', name: 'Roll', dimension: 'PACK' },
+  { code: 'SET', name: 'Set', dimension: 'COUNT' },
+  { code: 'BAG', name: 'Bag', dimension: 'PACK' },
+] as const;
+export type StandardUnitCode = (typeof STANDARD_UNITS)[number]['code'];
+export const StandardUnitCodeSchema = z.enum(
+  STANDARD_UNITS.map((u) => u.code) as [StandardUnitCode, ...StandardUnitCode[]],
+);
 
 export const CreateUomSchema = z.object({
   code: z.string().trim().min(1).max(16),
@@ -69,7 +89,8 @@ export const CreateUomConversionSchema = z.object({
 export type CreateUomConversionDto = z.infer<typeof CreateUomConversionSchema>;
 
 export const CreateVariantInputSchema = z.object({
-  sku: z.string().trim().min(1).max(64),
+  /** Left out, the server makes one up. */
+  sku: z.string().trim().min(1).max(64).optional(),
   barcode: z.string().trim().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(160),
   sellingPricePaise: NonNegativePaiseSchema,
@@ -80,12 +101,16 @@ export const CreateVariantInputSchema = z.object({
 });
 export type CreateVariantInputDto = z.infer<typeof CreateVariantInputSchema>;
 
-export const CreateProductSchema = z.object({
+export const CreateProductSchema = z
+  .object({
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(500).optional(),
   hsnSac: z.string().trim().max(16).optional(),
   taxRatePercent: RateDecimalSchema.default('0.0000'),
-  baseUomId: z.string().uuid(),
+  /** Give one of these two. */
+  baseUomId: z.string().uuid().optional(),
+  unitCode: StandardUnitCodeSchema.optional(),
+  reviewNote: z.string().trim().min(1).max(300).optional(),
   stockMode: StockModeSchema.default('BASE'),
   pickingPolicy: PickingPolicySchema.default('FIFO'),
   trackBatch: z.boolean().default(false),
@@ -93,7 +118,11 @@ export const CreateProductSchema = z.object({
   // PD-045: new products are unpublished by default
   isPublished: z.boolean().default(false),
   variants: z.array(CreateVariantInputSchema).min(1),
-});
+  })
+  .refine((v) => Boolean(v.baseUomId) !== Boolean(v.unitCode), {
+    message: 'Give either baseUomId or unitCode',
+    path: ['unitCode'],
+  });
 export type CreateProductDto = z.infer<typeof CreateProductSchema>;
 
 // --- Sales & POS ---
@@ -106,6 +135,8 @@ export const SaleLineInputSchema = z.object({
   uomId: z.string().uuid().optional(),
   quantity: PositiveQuantityDecimalSchema,
   unitPricePaise: NonNegativePaiseSchema.optional(),
+  /** Keep unitPricePaise as the item's usual price for the next sale. */
+  rememberPrice: z.boolean().optional(),
   discountPaise: NonNegativePaiseSchema.default(0),
   /** Sell from a specific batch instead of the automatic earliest-expiry pick. */
   batchId: z.string().uuid().optional(),
@@ -287,6 +318,31 @@ export const CreateOpeningStockSchema = z.object({
   lines: z.array(OpeningStockLineSchema).min(1).max(500),
 });
 export type CreateOpeningStockDto = z.infer<typeof CreateOpeningStockSchema>;
+
+// --- Product list import ---
+
+export const ImportProductRowSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  hsnSac: z.string().trim().regex(/^\d{4,8}$/, 'HSN must have 4 to 8 digits').optional(),
+  taxRatePercent: RateDecimalSchema,
+  unitCode: StandardUnitCodeSchema,
+  /** Cost of one unit; costIncludesTax says whether GST is inside it. */
+  costPaise: NonNegativePaiseSchema.default(0),
+  /** GST included. 0 means the price is typed on the first bill. */
+  sellingPricePaise: NonNegativePaiseSchema.default(0),
+  openingQty: NonNegativeQuantityDecimalSchema.default('0.000000'),
+  reviewNote: z.string().trim().min(1).max(300).optional(),
+});
+export type ImportProductRow = z.input<typeof ImportProductRowSchema>;
+
+export const ImportProductsSchema = z.object({
+  asOfDate: IsoDateSchema,
+  costIncludesTax: z.boolean(),
+  /** Leave out items whose name is already in the shop, instead of refusing the whole list. */
+  skipExisting: z.boolean().default(false),
+  rows: z.array(ImportProductRowSchema).min(1).max(1000),
+});
+export type ImportProductsDto = z.infer<typeof ImportProductsSchema>;
 
 // --- Stocktake & Repacking ---
 

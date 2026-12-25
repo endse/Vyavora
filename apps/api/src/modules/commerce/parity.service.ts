@@ -7,6 +7,7 @@ import {
   UpdateSupplierSchema,
   UpdateSaleNotesSchema,
   UpdateUserPreferencesSchema,
+  type StandardUnitCode,
 } from '@vyavora/contracts';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
@@ -33,12 +34,13 @@ import {
   stocktakes,
   subledgerDocuments,
   supplierBills,
+  unitsOfMeasure,
   userPreferences,
 } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { CatalogService, GST_START_DATE } from './catalog.service';
-import { requirePriceListInTx } from './counterparties.service';
+import { outstandingByPartyInTx, requirePriceListInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
 
 @Injectable()
@@ -114,18 +116,7 @@ export class ParityService {
         .orderBy(desc(subledgerDocuments.createdAt))
         .limit(50);
 
-      const outstandingRes = await tx.execute(sql`
-        SELECT COALESCE(SUM(sd.total_paise), 0)::bigint -
-          COALESCE((SELECT SUM(sa.amount_paise) FROM subledger_allocations sa
-            INNER JOIN subledger_documents sd2 ON sd2.id = sa.target_doc_id AND sd2.business_id = sa.business_id
-            WHERE sa.business_id = ${businessId} AND sd2.party_id = ${customerId} AND sd2.ledger_type = 'AR' AND sd2.doc_type = 'INVOICE'), 0)::bigint AS outstanding
-        FROM subledger_documents sd
-        WHERE sd.business_id = ${businessId} AND sd.ledger_type = 'AR' AND sd.party_id = ${customerId} AND sd.doc_type = 'INVOICE'
-      `);
-      const outstandingPaise = Math.max(
-        0,
-        bigintToPaise(BigInt(String((outstandingRes.rows[0] as { outstanding?: string })?.outstanding ?? 0))),
-      );
+      const outstandingPaise = (await outstandingByPartyInTx(tx, businessId, 'AR')).get(customerId) ?? 0;
 
       return {
         customer: {
@@ -135,6 +126,7 @@ export class ParityService {
           phone: cust.phone,
           email: cust.email,
           gstin: cust.gstin,
+          address: cust.address,
           creditLimitPaise: bigintToPaise(cust.creditLimitPaise),
           status: cust.status,
           outstandingPaise,
@@ -169,6 +161,7 @@ export class ParityService {
       if (dto.phone !== undefined) updates.phone = dto.phone;
       if (dto.email !== undefined) updates.email = dto.email;
       if (dto.gstin !== undefined) updates.gstin = dto.gstin;
+      if (dto.address !== undefined) updates.address = dto.address;
       if (dto.creditLimitPaise !== undefined) updates.creditLimitPaise = paiseToBigint(dto.creditLimitPaise);
       if (dto.priceListId !== undefined) {
         if (dto.priceListId) await requirePriceListInTx(tx, businessId, dto.priceListId);
@@ -190,6 +183,7 @@ export class ParityService {
         phone: updated.phone,
         email: updated.email,
         gstin: updated.gstin,
+        address: updated.address,
         creditLimitPaise: bigintToPaise(updated.creditLimitPaise),
         priceListId: updated.priceListId,
         status: updated.status,
@@ -235,6 +229,7 @@ export class ParityService {
           phone: sup.phone,
           email: sup.email,
           gstin: sup.gstin,
+          address: sup.address,
           creditTermsDays: sup.creditTermsDays,
           status: sup.status,
           totalBilledPaise: bills.reduce((acc, b) => acc + bigintToPaise(b.totalPaise), 0),
@@ -272,6 +267,7 @@ export class ParityService {
       if (dto.phone !== undefined) updates.phone = dto.phone;
       if (dto.email !== undefined) updates.email = dto.email;
       if (dto.gstin !== undefined) updates.gstin = dto.gstin;
+      if (dto.address !== undefined) updates.address = dto.address;
       if (dto.creditTermsDays !== undefined) updates.creditTermsDays = dto.creditTermsDays;
       if (dto.poAcceptanceMethod !== undefined) updates.poAcceptanceMethod = dto.poAcceptanceMethod;
       if (dto.status !== undefined) updates.status = dto.status;
@@ -290,6 +286,7 @@ export class ParityService {
         phone: updated.phone,
         email: updated.email,
         gstin: updated.gstin,
+        address: updated.address,
         creditTermsDays: updated.creditTermsDays,
         poAcceptanceMethod: updated.poAcceptanceMethod,
         status: updated.status,
@@ -316,12 +313,18 @@ export class ParityService {
         .select()
         .from(productVariants)
         .where(and(eq(productVariants.businessId, businessId), eq(productVariants.productId, productId)));
+      const [unit] = await tx
+        .select({ code: unitsOfMeasure.code })
+        .from(unitsOfMeasure)
+        .where(and(eq(unitsOfMeasure.businessId, businessId), eq(unitsOfMeasure.id, p.baseUomId)));
       return {
         id: p.id,
         name: p.name,
         description: p.description,
         hsnSac: p.hsnSac,
         taxRatePercent: p.taxRatePercent,
+        unitCode: unit?.code ?? null,
+        reviewNote: p.reviewNote,
         reorderLevel: p.reorderLevel,
         isPublished: p.isPublished,
         status: p.status,
@@ -332,6 +335,7 @@ export class ParityService {
           name: v.name,
           sellingPricePaise: bigintToPaise(v.sellingPricePaise),
           purchasePricePaise: bigintToPaise(v.purchasePricePaise),
+          priceIncludesTax: v.priceIncludesTax,
           reorderLevel: v.reorderLevel ?? p.reorderLevel,
           quantityOnHand: posMap.get(v.id)?.quantityOnHand ?? '0.000000',
           valuePaise: posMap.get(v.id)?.valuePaise ?? 0,
@@ -340,7 +344,7 @@ export class ParityService {
     });
   }
 
-  async updateProduct(businessId: string, productId: string, rawBody: unknown) {
+  async updateProduct(businessId: string, productId: string, actorId: string, correlationId: string, rawBody: unknown) {
     const dto = parseWithZod(UpdateProductSchema, rawBody);
     return this.db.withTenant(businessId, async (tx) => {
       const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -355,6 +359,13 @@ export class ParityService {
       if (dto.reorderLevel !== undefined) updates.reorderLevel = dto.reorderLevel;
       if (dto.isPublished !== undefined) updates.isPublished = dto.isPublished;
       if (dto.status !== undefined) updates.status = dto.status;
+      if (dto.reviewNote !== undefined) updates.reviewNote = dto.reviewNote;
+      if (dto.unitCode !== undefined) {
+        updates.baseUomId = await this.changeUnitInTx(tx, businessId, productId, dto.unitCode);
+      }
+      if (dto.sellingPricePaise !== undefined || dto.purchasePricePaise !== undefined || dto.priceIncludesTax !== undefined) {
+        await this.changePricesInTx(tx, { businessId, productId, actorId, correlationId, ...dto });
+      }
 
       const [updated] = await tx
         .update(products)
@@ -372,6 +383,75 @@ export class ParityService {
         isPublished: updated.isPublished,
         status: updated.status,
       };
+    });
+  }
+
+  /** Stock already counted in the old unit would silently mean something else, so this is refused then. */
+  private async changeUnitInTx(tx: DbTransaction, businessId: string, productId: string, code: StandardUnitCode) {
+    const [product] = await tx
+      .select({ baseUomId: products.baseUomId })
+      .from(products)
+      .where(and(eq(products.businessId, businessId), eq(products.id, productId)))
+      .for('update');
+    if (!product) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Product not found');
+    const unitId = await this.catalog.ensureUnitInTx(tx, businessId, code);
+    if (unitId === product.baseUomId) return unitId;
+    const used = await tx.execute(sql`
+      SELECT 1 FROM product_variants v
+      WHERE v.business_id = ${businessId} AND v.product_id = ${productId} AND (
+        EXISTS (SELECT 1 FROM inventory_movements m WHERE m.business_id = v.business_id AND m.variant_id = v.id)
+        OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.business_id = v.business_id AND l.variant_id = v.id)
+        OR EXISTS (SELECT 1 FROM purchase_order_lines p WHERE p.business_id = v.business_id AND p.variant_id = v.id))
+      LIMIT 1
+    `);
+    if (used.rows.length > 0) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        'This item already has stock or bills in its present unit, so the unit cannot be changed',
+      );
+    }
+    return unitId;
+  }
+
+  private async changePricesInTx(
+    tx: DbTransaction,
+    input: {
+      businessId: string; productId: string; actorId: string; correlationId: string;
+      sellingPricePaise?: number; purchasePricePaise?: number; priceIncludesTax?: boolean;
+    },
+  ) {
+    const { businessId, productId, actorId, correlationId } = input;
+    const variants = await tx
+      .select()
+      .from(productVariants)
+      .where(and(eq(productVariants.businessId, businessId), eq(productVariants.productId, productId)))
+      .for('update');
+    if (variants.length === 0) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Product not found');
+    if (variants.length > 1) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'This item is sold in several variants, each with its own price',
+      );
+    }
+    const variant = variants[0]!;
+    await tx
+      .update(productVariants)
+      .set({
+        ...(input.sellingPricePaise !== undefined && { sellingPricePaise: paiseToBigint(input.sellingPricePaise) }),
+        ...(input.purchasePricePaise !== undefined && { purchasePricePaise: paiseToBigint(input.purchasePricePaise) }),
+        ...(input.priceIncludesTax !== undefined && { priceIncludesTax: input.priceIncludesTax }),
+      })
+      .where(and(eq(productVariants.businessId, businessId), eq(productVariants.id, variant.id)));
+    await this.audit.record(tx, {
+      businessId, actorType: 'USER', actorId, action: 'PRODUCT_PRICE_CHANGED', entityType: 'product_variant',
+      entityId: variant.id, correlationId,
+      metadata: {
+        fromSellingPricePaise: bigintToPaise(variant.sellingPricePaise),
+        fromPurchasePricePaise: bigintToPaise(variant.purchasePricePaise),
+        sellingPricePaise: input.sellingPricePaise ?? null,
+        purchasePricePaise: input.purchasePricePaise ?? null,
+        priceIncludesTax: input.priceIncludesTax ?? null,
+      },
     });
   }
 
@@ -423,8 +503,12 @@ export class ParityService {
         throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
       }
       const lines = await tx
-        .select()
+        .select({ line: saleLines, unitCode: unitsOfMeasure.code })
         .from(saleLines)
+        .innerJoin(
+          unitsOfMeasure,
+          and(eq(unitsOfMeasure.businessId, saleLines.businessId), eq(unitsOfMeasure.id, saleLines.uomId)),
+        )
         .where(and(eq(saleLines.businessId, businessId), eq(saleLines.saleId, saleId)))
         .orderBy(asc(saleLines.lineNo), asc(saleLines.id));
       const tenders = await tx
@@ -450,7 +534,11 @@ export class ParityService {
         id: s.id,
         invoiceNumber: s.invoiceNumber,
         customerId: s.customerId,
+        buyerName: s.buyerName,
+        buyerGstin: s.buyerGstin,
+        buyerAddress: s.buyerAddress,
         saleDate: s.saleDate,
+        dueDate: s.dueDate,
         taxMode: s.taxMode,
         subtotalPaise: bigintToPaise(s.subtotalPaise),
         discountPaise: bigintToPaise(s.discountPaise),
@@ -464,10 +552,15 @@ export class ParityService {
         status: s.status,
         description: s.description,
         notes: s.notes,
-        lines: lines.map((l) => ({
+        lines: lines.map(({ line: l, unitCode }) => ({
           id: l.id,
           variantId: l.variantId,
+          description: l.description,
+          hsnSac: l.hsnSac,
+          unitCode,
           quantity: l.quantity,
+          taxRatePercent: l.taxRatePercent,
+          priceIncludesTax: l.priceIncludesTax,
           returnedBaseQty: l.returnedBaseQty,
           unitPricePaise: bigintToPaise(l.unitPricePaise),
           discountPaise: bigintToPaise(l.discountPaise),

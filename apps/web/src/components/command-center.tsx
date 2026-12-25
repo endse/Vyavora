@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -36,6 +36,7 @@ import type { ModuleId } from "@/types";
 
 export function CommandCenter() {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     businesses,
     products,
@@ -48,7 +49,9 @@ export function CommandCenter() {
     setActiveInvoiceId,
   } = useVyavora();
 
-  const [activeModule, setActiveModule] = useState<ModuleId>("overview");
+  const [activeModule, setActiveModule] = useState<ModuleId>(
+    () => moduleItems.find((item) => item.id === pathname.split("/")[2])?.id ?? "overview",
+  );
   const [purchaseInvoiceId, setPurchaseInvoiceId] = useState<string | undefined>();
   const [purchaseRequest, setPurchaseRequest] = useState(0);
   const [range, setRange] = useState<"weekly" | "monthly">("weekly");

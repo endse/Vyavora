@@ -11,6 +11,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': srcRoot,
+      // Its built files are CommonJS, which the browser build cannot take apart.
+      '@vyavora/contracts': path.resolve(__dirname, '../../packages/contracts/src/index.ts'),
       'next/link': path.resolve(srcRoot, 'lib/next-link-shim.tsx'),
       'next/navigation': path.resolve(srcRoot, 'lib/next-navigation-shim.tsx'),
     },

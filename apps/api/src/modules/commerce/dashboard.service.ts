@@ -10,6 +10,7 @@ import {
   supplierBills,
 } from '../../database/schema';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
+import { outstandingByPartyInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
 
 @Injectable()
@@ -195,10 +196,6 @@ export class DashboardService {
           (SELECT COALESCE(SUM(d.total_paise - COALESCE((
               SELECT SUM(a.amount_paise) FROM subledger_allocations a
               WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
-            FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'INVOICE') AS receivables_paise,
-          (SELECT COALESCE(SUM(d.total_paise - COALESCE((
-              SELECT SUM(a.amount_paise) FROM subledger_allocations a
-              WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0)), 0)
             FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'BILL')
             - (SELECT COALESCE(SUM(d.total_paise - COALESCE((
                 SELECT SUM(a.amount_paise) FROM subledger_allocations a
@@ -212,7 +209,23 @@ export class DashboardService {
       `);
       const k = (kpiRes.rows[0] ?? {}) as Record<string, string | number>;
 
+      // The same figure as the customer list: one customer's extra money never hides another's debt.
+      const receivablesPaise = [...(await outstandingByPartyInTx(tx, businessId, 'AR')).values()].reduce((sum, due) => sum + Math.max(0, due), 0);
+
       const today = getCurrentIstDateString();
+      const todayRes = await tx.execute(sql`
+        SELECT COUNT(DISTINCT s.id)::int AS bill_count, COALESCE(SUM(t.amount_paise), 0) AS total,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'CASH'), 0) AS cash,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'UPI'), 0) AS upi,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'CARD'), 0) AS card,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'BANK'), 0) AS bank,
+          COALESCE(SUM(t.amount_paise) FILTER (WHERE t.tender_type = 'CREDIT'), 0) AS credit
+        FROM sales s
+        JOIN sale_tenders t ON t.business_id = s.business_id AND t.sale_id = s.id
+        WHERE s.business_id = ${businessId} AND s.sale_date = ${today}
+      `);
+      const day = (todayRes.rows[0] ?? {}) as Record<string, string | number>;
+      const dayPaise = (key: string) => bigintToPaise(BigInt(day[key] ?? 0));
       const trendRes = await tx.execute(sql`
         WITH days AS (
           SELECT generate_series(${today}::date - 6, ${today}::date, INTERVAL '1 day')::date AS day
@@ -252,7 +265,7 @@ export class DashboardService {
           cogsPaise: only(seeFinancials, totalCogsPaise),
           expensesPaise: only(seeExpenses, totalExpensesPaise),
           profitPaise: only(seeProfit, estimatedProfitPaise),
-          receivablesPaise: only(seeFinancials, bigintToPaise(BigInt(k.receivables_paise ?? 0))),
+          receivablesPaise: only(seeFinancials, receivablesPaise),
           payablesPaise: only(seeFinancials, bigintToPaise(BigInt(k.payables_paise ?? 0))),
           inventoryValuePaise: only(seeStock, valuation.totalValuePaise),
           salesCount: only(seeSales, Number(k.sales_count ?? 0)),
@@ -263,6 +276,17 @@ export class DashboardService {
           openShortageCount: Number(k.open_shortage_count ?? 0),
           pendingStocktakeCount: Number(k.pending_stocktake_count ?? 0),
         },
+        /** Bills dated today as customers paid them: GST included, before any returns. */
+        today: only(seeSales, {
+          date: today,
+          billCount: Number(day.bill_count ?? 0),
+          totalPaise: dayPaise('total'),
+          cashPaise: dayPaise('cash'),
+          upiPaise: dayPaise('upi'),
+          cardPaise: dayPaise('card'),
+          bankPaise: dayPaise('bank'),
+          creditPaise: dayPaise('credit'),
+        }),
         dailyTrend: (trendRes.rows as Array<Record<string, string>>).map((r) => {
           const s = bigintToPaise(BigInt(r.sales_paise ?? 0));
           const e = bigintToPaise(BigInt(r.expenses_paise ?? 0));

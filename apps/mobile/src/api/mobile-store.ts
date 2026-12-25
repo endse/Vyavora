@@ -1,5 +1,4 @@
 import { todayIst } from '../lib/dates';
-import { newIdempotencyKey } from '../lib/input';
 import { unwrapApiData } from './live-e2e-flow';
 
 export interface MobileSession {
@@ -8,45 +7,6 @@ export interface MobileSession {
   businessId: string;
   businessName: string;
   email: string;
-  pcsUomId?: string | undefined;
-  defaultVariantId?: string | undefined;
-  defaultSupplierId?: string | undefined;
-  defaultExpenseCategoryId?: string | undefined;
-}
-
-export interface MobileDashboardKpis {
-  salesPaise: number | null;
-  cogsPaise: number | null;
-  expensesPaise: number | null;
-  profitPaise: number | null;
-  receivablesPaise: number | null;
-  payablesPaise: number | null;
-  inventoryValuePaise: number | null;
-  salesCount: number | null;
-  expenseCount: number | null;
-  customerCount: number;
-  supplierCount: number;
-  productCount: number;
-  openShortageCount: number;
-  pendingStocktakeCount: number;
-}
-
-export interface MobileSnapshot {
-  kpis: MobileDashboardKpis;
-  dailyTrend: Array<{ date: string; salesPaise: number | null; expensesPaise: number | null; profitPaise: number | null }>;
-  customers: Array<{ id: string; displayName: string; phone?: string | null; creditLimitPaise: number }>;
-  suppliers: Array<{ id: string; displayName: string; gstin?: string | null }>;
-  products: Array<{
-    id: string;
-    name: string;
-    variants?: Array<{ id: string; sku: string; name: string; sellingPricePaise: number; purchasePricePaise: number }>;
-  }>;
-  sales: Array<{ id: string; invoiceNumber: string; totalPaise: number; paidPaise: number; creditPaise: number; saleDate: string; status: string }>;
-  expenses: Array<{ id: string; expenseNumber: string; description: string; totalPaise: number; expenseDate: string; paymentStatus: string }>;
-  approvals: Array<{ id: string; kind: string; entityId: string; title: string; detail: string; status: string; date: string }>;
-  trialBalanceBalanced: boolean;
-  totalDebitsPaise: number;
-  balanceSheetBalanced: boolean;
 }
 
 export class MobileApiError extends Error {
@@ -54,6 +14,7 @@ export class MobileApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'MobileApiError';
@@ -169,7 +130,7 @@ async function sendReq<T>(
 }
 
 async function readError(res: Response): Promise<MobileApiError> {
-  let error: { code?: string; message?: string } | undefined;
+  let error: { code?: string; message?: string; details?: Record<string, unknown> } | undefined;
   try {
     error = ((await res.json()) as { error?: typeof error }).error;
   } catch {
@@ -183,7 +144,36 @@ async function readError(res: Response): Promise<MobileApiError> {
       'This may already be saved with the earlier details. Close this form and check the list before saving it again.',
     );
   }
-  return new MobileApiError(res.status, code, error?.message ?? `The server could not do this (error ${res.status}). Try again.`);
+  return new MobileApiError(res.status, code, error?.message ?? `The server could not do this (error ${res.status}). Try again.`, error?.details);
+}
+
+const signedOut = () => new MobileApiError(401, 'UNAUTHENTICATED', 'Sign in again.');
+
+/** One request for the shop that is open, always with the newest sign-in. */
+export async function shopRequest<T>(
+  baseUrl: string,
+  path: string,
+  options: { method?: string; body?: unknown; idempotencyKey?: string } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<T> {
+  if (!current) throw signedOut();
+  return apiReq<T>(baseUrl, options.method ?? 'GET', `/api/v1${path}`, current, options.body, options.idempotencyKey, fetchImpl);
+}
+
+/** Runs a download that does not go through fetch, renewing the sign-in when it has expired. */
+export async function withSignIn<T extends { status: number }>(
+  baseUrl: string,
+  download: (headers: Record<string, string>) => Promise<T>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<T> {
+  const session = current;
+  if (!session) throw signedOut();
+  const send = (accessToken: string) =>
+    download({ authorization: `Bearer ${accessToken}`, 'x-business-id': session.businessId });
+  const reply = await send(session.accessToken);
+  if (reply.status !== 401) return reply;
+  const accessToken = await renewToken(baseUrl, session, fetchImpl);
+  return accessToken ? send(accessToken) : reply;
 }
 
 /** Ends the sign-in on the server too. The phone signs out even when this cannot reach it. */
@@ -201,10 +191,7 @@ export async function logoutMobile(baseUrl: string, session: MobileSession, fetc
   }
 }
 
-/**
- * Registers a fresh live owner business in PostgreSQL and seeds starter commerce
- * catalog items (UOM, product, supplier, expense category) for interactive mobile testing.
- */
+/** Opens a new demo shop with sample data. Development only. */
 export async function bootstrapLiveMobileStore(
   baseUrl: string,
   fetchImpl: typeof fetch = fetch,
@@ -219,134 +206,15 @@ export async function bootstrapLiveMobileStore(
       user: { email: string };
       business: { id: string; displayName: string };
     }>(await seedRes.json());
-    const session: MobileSession = {
+    return {
       accessToken: seeded.accessToken,
       refreshToken: seeded.refreshToken,
       businessId: seeded.business.id,
       businessName: seeded.business.displayName,
       email: seeded.user.email,
     };
-    const [prods, sups, cats, uoms] = await Promise.all([
-      apiReq<{ products: Array<{ variants?: Array<{ id: string }> }> }>(baseUrl, 'GET', '/api/v1/commerce/products', session, undefined, undefined, fetchImpl),
-      apiReq<{ suppliers: Array<{ id: string }> }>(baseUrl, 'GET', '/api/v1/commerce/suppliers', session, undefined, undefined, fetchImpl),
-      apiReq<{ categories: Array<{ id: string }> }>(baseUrl, 'GET', '/api/v1/commerce/expense-categories', session, undefined, undefined, fetchImpl),
-      apiReq<{ uoms: Array<{ id: string; isBase?: boolean }> }>(baseUrl, 'GET', '/api/v1/commerce/uoms', session, undefined, undefined, fetchImpl),
-    ]);
-    return {
-      ...session,
-      pcsUomId: uoms.uoms.find((u) => u.isBase)?.id ?? uoms.uoms[0]?.id,
-      defaultVariantId: prods.products[0]?.variants?.[0]?.id,
-      defaultSupplierId: sups.suppliers[0]?.id,
-      defaultExpenseCategoryId: cats.categories[0]?.id,
-    };
   }
   throw new Error(`Demo store bootstrap failed (${seedRes.status})`);
-}
-
-export async function fetchMobileSnapshot(
-  baseUrl: string,
-  session: MobileSession,
-  fetchImpl: typeof fetch = fetch,
-): Promise<MobileSnapshot> {
-  const date = todayIst();
-  const [dash, cust, sup, prod, sales, exp, app, tb, bs] = await Promise.all([
-    apiReq<{ kpis: MobileDashboardKpis; dailyTrend: MobileSnapshot['dailyTrend'] }>(baseUrl, 'GET', '/api/v1/commerce/dashboard', session, undefined, undefined, fetchImpl),
-    apiReq<{ customers: MobileSnapshot['customers'] }>(baseUrl, 'GET', '/api/v1/commerce/customers', session, undefined, undefined, fetchImpl),
-    apiReq<{ suppliers: MobileSnapshot['suppliers'] }>(baseUrl, 'GET', '/api/v1/commerce/suppliers', session, undefined, undefined, fetchImpl),
-    apiReq<{ products: MobileSnapshot['products'] }>(baseUrl, 'GET', '/api/v1/commerce/products', session, undefined, undefined, fetchImpl),
-    apiReq<{ sales: MobileSnapshot['sales'] }>(baseUrl, 'GET', '/api/v1/commerce/sales', session, undefined, undefined, fetchImpl),
-    apiReq<{ expenses: MobileSnapshot['expenses'] }>(baseUrl, 'GET', '/api/v1/commerce/expenses', session, undefined, undefined, fetchImpl),
-    apiReq<{ approvals: MobileSnapshot['approvals'] }>(baseUrl, 'GET', '/api/v1/commerce/approvals', session, undefined, undefined, fetchImpl),
-    apiReq<{ isBalanced: boolean; totalDebitsPaise: number }>(baseUrl, 'GET', `/api/v1/reports/trial-balance?asOf=${encodeURIComponent(date)}`, session, undefined, undefined, fetchImpl),
-    apiReq<{ isBalanced: boolean }>(baseUrl, 'GET', `/api/v1/reports/balance-sheet?asOf=${encodeURIComponent(date)}`, session, undefined, undefined, fetchImpl),
-  ]);
-
-  return {
-    kpis: dash.kpis,
-    dailyTrend: dash.dailyTrend,
-    customers: cust.customers,
-    suppliers: sup.suppliers,
-    products: prod.products,
-    sales: sales.sales,
-    expenses: exp.expenses,
-    approvals: app.approvals,
-    trialBalanceBalanced: tb.isBalanced,
-    totalDebitsPaise: tb.totalDebitsPaise,
-    balanceSheetBalanced: bs.isBalanced,
-  };
-}
-
-export async function createQuickSale(baseUrl: string, session: MobileSession, quantity: string, unitPricePaise: number, key: string) {
-  if (!session.defaultVariantId) throw new Error('Choosing an item on the phone is not ready yet. Record this sale on the web.');
-  const sale = {
-    saleDate: todayIst(),
-    lines: [{ variantId: session.defaultVariantId, quantity, unitPricePaise, discountPaise: 0 }],
-  };
-  // The server knows the item's tax rate, so it works out what the customer pays.
-  const quote = await apiReq<{ totalPaise: number }>(baseUrl, 'POST', '/api/v1/commerce/sales/quote', session, sale);
-  return apiReq<{ invoiceNumber: string; totalPaise: number }>(
-    baseUrl,
-    'POST',
-    '/api/v1/commerce/sales',
-    session,
-    { ...sale, tenders: [{ tenderType: 'CASH', amountPaise: quote.totalPaise }] },
-    key,
-  );
-}
-
-export async function createQuickGrn(baseUrl: string, session: MobileSession, quantity: string, unitCostPaise: number, key: string) {
-  if (!session.defaultVariantId || !session.defaultSupplierId) throw new Error('Choosing an item and supplier on the phone is not ready yet. Record this on the web.');
-  return apiReq<{ grnNumber: string; totalCostPaise: number }>(
-    baseUrl,
-    'POST',
-    '/api/v1/commerce/goods-receipts',
-    session,
-    {
-      supplierId: session.defaultSupplierId,
-      receiptDate: todayIst(),
-      lines: [{ variantId: session.defaultVariantId, quantity, unitCostPaise }],
-    },
-    key,
-  );
-}
-
-export async function createQuickExpense(baseUrl: string, session: MobileSession, description: string, amountPaise: number, key: string) {
-  if (!session.defaultExpenseCategoryId) throw new Error('Choosing an expense category on the phone is not ready yet. Record this on the web.');
-  return apiReq<{ expenseNumber: string }>(
-    baseUrl,
-    'POST',
-    '/api/v1/commerce/expenses',
-    session,
-    {
-      expenseDate: todayIst(),
-      categoryId: session.defaultExpenseCategoryId,
-      description,
-      taxMode: 'EXEMPT',
-      subtotalPaise: amountPaise,
-      taxPaise: 0,
-      paymentStatus: 'PAID',
-      paymentMode: 'CASH',
-    },
-    key,
-  );
-}
-
-export async function createQuickCustomer(baseUrl: string, session: MobileSession, displayName: string, phone: string) {
-  return apiReq<{ id: string }>(baseUrl, 'POST', '/api/v1/commerce/customers', session, {
-    displayName,
-    phone: phone.trim() || undefined,
-  });
-}
-
-export async function approveQuickStocktake(baseUrl: string, session: MobileSession, stocktakeId: string) {
-  return apiReq<{ status: string }>(
-    baseUrl,
-    'POST',
-    `/api/v1/commerce/stocktakes/${stocktakeId}/approve`,
-    session,
-    { notes: 'Approved from Vyavora Android' },
-    newIdempotencyKey(),
-  );
 }
 
 export async function loginLiveMobileStore(
@@ -446,29 +314,10 @@ export async function recordQuickPayment(
     'POST',
     '/api/v1/accounting/subledger/receipts',
     session,
-    { customerId, cashBankAccountId: till.id, receiptDate: todayIst(), amountPaise, allocations: [], reference: 'Cash' },
+    { customerId, cashBankAccountId: till.id, receiptDate: todayIst(), amountPaise, allocationStrategy: 'OLDEST_FIRST', reference: 'Cash' },
     key,
     fetchImpl,
   );
-}
-
-export async function listUserBusinessesMobile(baseUrl: string, session: MobileSession) {
-  return apiReq<{ businesses: Array<{ id: string; displayName: string; legalName: string }> }>(
-    baseUrl,
-    'GET',
-    '/api/v1/businesses',
-    session,
-  );
-}
-
-export async function createNewBusinessMobile(baseUrl: string, session: MobileSession, displayName: string) {
-  return apiReq<{ business: { id: string; displayName: string } }>(baseUrl, 'POST', '/api/v1/businesses', session, {
-    displayName,
-    legalName: displayName,
-    baseCurrency: 'INR',
-    timezone: 'Asia/Kolkata',
-    fiscalYearStartMonth: 4,
-  });
 }
 
 /** The shop's own details. All of them are printed on its bills. */
@@ -499,150 +348,6 @@ export async function saveShopDetailsMobile(
   );
   return business;
 }
-
-export async function getCustomerDetailMobile(baseUrl: string, session: MobileSession, customerId: string) {
-  return apiReq<{
-    customer: { id: string; displayName: string; phone?: string | null; email?: string | null; creditLimitPaise: number; outstandingPaise: number };
-    purchases: Array<{ id: string; invoiceNumber: string; saleDate: string; totalPaise: number; status: string }>;
-    ledger: Array<{ id: string; docType: string; docNumber: string; docDate: string; totalPaise: number }>;
-  }>(baseUrl, 'GET', `/api/v1/commerce/customers/${customerId}`, session);
-}
-
-export async function getSaleDetailMobile(baseUrl: string, session: MobileSession, saleId: string) {
-  return apiReq<{
-    id: string;
-    invoiceNumber: string;
-    saleDate: string;
-    totalPaise: number;
-    paidPaise: number;
-    creditPaise: number;
-    status: string;
-    lines: Array<{ id: string; variantId: string; quantity: string; returnedBaseQty: string; lineTotalPaise: number }>;
-    tenders: Array<{ id: string; tenderType: string; amountPaise: number }>;
-    returns: Array<{ id: string; creditNoteNumber: string; totalPaise: number }>;
-    attachments: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>;
-  }>(baseUrl, 'GET', `/api/v1/commerce/sales/${saleId}`, session);
-}
-
-export async function createSalesReturnMobile(baseUrl: string, session: MobileSession, saleId: string, saleLineId: string, qty = '1.000000') {
-  return apiReq<{ creditNoteNumber: string; totalPaise: number }>(
-    baseUrl,
-    'POST',
-    `/api/v1/commerce/sales/${saleId}/returns`,
-    session,
-    { returnDate: todayIst(), reason: 'Mobile customer return', lines: [{ saleLineId, quantity: qty }] },
-    newIdempotencyKey(),
-  );
-}
-
-export async function getSupplierDetailMobile(baseUrl: string, session: MobileSession, supplierId: string) {
-  return apiReq<{
-    supplier: { id: string; displayName: string; gstin?: string | null; creditTermsDays: number; totalBilledPaise: number };
-    bills: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; reviewStatus: string }>;
-    purchaseOrders: Array<{ id: string; poNumber: string; status: string; expectedTotalPaise: number }>;
-  }>(baseUrl, 'GET', `/api/v1/commerce/suppliers/${supplierId}`, session);
-}
-
-export async function listSupplierBillsMobile(baseUrl: string, session: MobileSession) {
-  return apiReq<{
-    bills: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; supplierId: string; billDate: string; totalPaise: number; reviewStatus?: string }>;
-  }>(baseUrl, 'GET', '/api/v1/commerce/supplier-bills', session);
-}
-
-export async function getSupplierBillDetailMobile(baseUrl: string, session: MobileSession, billId: string) {
-  return apiReq<{
-    id: string;
-    billNumber: string;
-    supplierInvoiceNumber: string;
-    totalPaise: number;
-    subtotalPaise: number;
-    reviewStatus: string;
-    attachments: Array<{ id: string; fileName: string; sizeBytes: number }>;
-  }>(baseUrl, 'GET', `/api/v1/commerce/supplier-bills/${billId}`, session);
-}
-
-export async function updateBillReviewMobile(baseUrl: string, session: MobileSession, billId: string, reviewStatus: 'REVIEW' | 'APPROVED' | 'CORRECTION') {
-  return apiReq<{ id: string; reviewStatus: string }>(
-    baseUrl,
-    'PATCH',
-    `/api/v1/commerce/supplier-bills/${billId}/review-status`,
-    session,
-    { reviewStatus },
-  );
-}
-
-export async function createPurchaseOrderMobile(baseUrl: string, session: MobileSession, supplierId: string, variantId: string, qty: number, unitCostPaise: number) {
-  return apiReq<{ id: string; poNumber: string }>(
-    baseUrl,
-    'POST',
-    '/api/v1/commerce/purchase-orders',
-    session,
-    { supplierId, orderDate: todayIst(), lines: [{ variantId, quantity: `${qty}.000000`, unitCostPaise }] },
-  );
-}
-
-export async function createBlindStocktakeMobile(baseUrl: string, session: MobileSession, variantId: string) {
-  return apiReq<{ id: string; stocktakeNumber: string }>(
-    baseUrl,
-    'POST',
-    '/api/v1/commerce/stocktakes',
-    session,
-    { stocktakeDate: todayIst(), blindCount: true, variantIds: [variantId] },
-  );
-}
-
-export async function submitStocktakeCountMobile(baseUrl: string, session: MobileSession, stocktakeId: string, variantId: string, countedQty: string) {
-  return apiReq<{ id: string; status: string }>(
-    baseUrl,
-    'POST',
-    `/api/v1/commerce/stocktakes/${stocktakeId}/count`,
-    session,
-    { lines: [{ variantId, countedQty }] },
-  );
-}
-
-export async function listCoaAccountsMobile(baseUrl: string, session: MobileSession) {
-  const res = await apiReq<
-    | Array<{ id: string; code: string; name: string; accountType: string }>
-    | { accounts?: Array<{ id: string; code: string; name: string; accountType: string }> }
-  >(baseUrl, 'GET', '/api/v1/accounting/accounts', session);
-  const accounts = Array.isArray(res) ? res : Array.isArray(res?.accounts) ? res.accounts : [];
-  return { accounts };
-}
-
-export async function listAssistantThreadsMobile(baseUrl: string, session: MobileSession) {
-  return apiReq<{ threads: Array<{ id: string; title: string; channel: string; updatedAt: string }> }>(
-    baseUrl,
-    'GET',
-    '/api/v1/assistant/threads',
-    session,
-  );
-}
-
-export async function uploadSampleBillAttachmentMobile(baseUrl: string, session: MobileSession, entityType: 'SALE' | 'SUPPLIER_BILL', entityId: string, fileName: string, textBody: string) {
-  // Pure JS base64 encode (works in Hermes without Node Buffer)
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  let base64 = '';
-  let i = 0;
-  while (i < textBody.length) {
-    const a = textBody.charCodeAt(i++);
-    const b = i < textBody.length ? textBody.charCodeAt(i++) : NaN;
-    const c = i < textBody.length ? textBody.charCodeAt(i++) : NaN;
-    base64 += chars[a >> 2];
-    base64 += chars[((a & 3) << 4) | (Number.isNaN(b) ? 0 : b >> 4)];
-    base64 += Number.isNaN(b) ? '=' : chars[((b & 15) << 2) | (Number.isNaN(c) ? 0 : c >> 6)];
-    base64 += Number.isNaN(c) ? '=' : chars[c & 63];
-  }
-  return apiReq<{ id: string; fileName: string; sha256Hex: string }>(
-    baseUrl,
-    'POST',
-    '/api/v1/attachments',
-    session,
-    { entityType, entityId, fileName, mimeType: 'text/plain', contentBase64: base64 },
-  );
-}
-
-
 
 export interface MobileAgentAction {
   id: string;

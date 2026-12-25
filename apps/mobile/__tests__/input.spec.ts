@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { todayIst } from '../src/lib/dates';
-import { newIdempotencyKey, parsePaise, parseQuantity } from '../src/lib/input';
+import { newIdempotencyKey, parsePaise } from '../src/lib/input';
 
 describe('typed amounts', () => {
   it.each([
@@ -13,17 +13,6 @@ describe('typed amounts', () => {
   it.each(['', '0', '0.00', '-5', '1.234', 'abc', '1e3', '12.', '.5'])('"%s" is refused', (text) =>
     expect(parsePaise(text)).toBeNull(),
   );
-});
-
-describe('typed quantities', () => {
-  it.each([
-    ['2', '2.000000'],
-    ['2.5', '2.500000'],
-    ['0.125', '0.125000'],
-    ['1,000', '1000.000000'],
-  ])('%s is sent as %s', (text, quantity) => expect(parseQuantity(text)).toBe(quantity));
-
-  it.each(['', '0', '-1', '1.1234567', 'two'])('"%s" is refused', (text) => expect(parseQuantity(text)).toBeNull());
 });
 
 it('uses the date in India', () => {

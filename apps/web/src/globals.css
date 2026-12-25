@@ -31,12 +31,12 @@ html[data-theme="light"] {
   --surface-3: #e3e6de;
   --text: #161c18;
   --muted: #5d6760;
-  --faint: #848e87;
+  --faint: #67716a;
   --line: #d4d9d0;
   --line-soft: #e4e8e0;
   --specular: rgba(255, 255, 255, 0.85);
   --well-shadow: inset 0 1px 2px rgba(20, 28, 22, 0.06);
-  --lime: #65a30d;
+  --lime: #4d7c0f;
   --lime-ink: #ffffff;
   --green: #15803d;
   --amber: #b45309;

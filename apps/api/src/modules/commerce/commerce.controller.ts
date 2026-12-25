@@ -29,6 +29,7 @@ import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
 import { ParityService } from './parity.service';
 import { ProcurementService } from './procurement.service';
+import { ProductImportService } from './product-import.service';
 import { SalesService } from './sales.service';
 
 @Controller('commerce')
@@ -44,6 +45,7 @@ export class CommerceController {
     @Inject(DashboardService) private readonly dashboard: DashboardService,
     @Inject(ParityService) private readonly parity: ParityService,
     @Inject(BillService) private readonly bills: BillService,
+    @Inject(ProductImportService) private readonly productImport: ProductImportService,
   ) {}
 
   private ctx(req: IdentityRequest) {
@@ -124,6 +126,14 @@ export class CommerceController {
   @HttpCode(HttpStatus.CREATED)
   createProduct(@Req() req: IdentityRequest, @Body() body: unknown) {
     return this.catalog.createProduct(this.ctx(req).businessId, body);
+  }
+
+  @Post('products/import')
+  @RequirePermissions('commerce.catalog.write', 'commerce.inventory.adjust', 'accounting.journals.write')
+  @HttpCode(HttpStatus.CREATED)
+  importProducts(@Req() req: IdentityRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.productImport.importProducts(businessId, userId, correlationId, body, idempotencyKey);
   }
 
   @Get('products')
@@ -502,7 +512,8 @@ export class CommerceController {
     @Param('productId') productId: string,
     @Body() body: unknown,
   ) {
-    return this.parity.updateProduct(this.ctx(req).businessId, productId, body);
+    const { businessId, userId, correlationId } = this.ctx(req);
+    return this.parity.updateProduct(businessId, productId, userId, correlationId, body);
   }
 
   @Get('sales/:saleId')
