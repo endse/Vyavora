@@ -76,6 +76,8 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ReturnType<typeof saleFailure> | null>(null);
+  /** The split box just filled in for them: its amount is selected, so typing replaces it. */
+  const [filled, setFilled] = useState<string | null>(null);
   const [newItem, setNewItem] = useState<string | null>(null);
   const [justAdded, setJustAdded] = useState<{ variantId: string } | null>(null);
   const search = useRef<TextInput>(null);
@@ -167,7 +169,6 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
           <Card title="Payment">
             <Choices
               label="How the customer pays"
-              even
               value={bill.payMode}
               options={PAY_MODES.map((mode) => ({ value: mode, label: PAY_LABELS[mode] }))}
               onChange={(payMode) => change({ ...bill, payMode })}
@@ -181,11 +182,19 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
                       keyboardType="decimal-pad"
                       selectTextOnFocus
                       value={bill.split[mode]}
-                      onChangeText={(text) => change({ ...bill, split: { ...bill.split, [mode]: text } })}
+                      {...(filled === mode ? { selection: { start: 0, end: bill.split[mode].length } } : {})}
+                      onChangeText={(text) => {
+                        setFilled(null);
+                        change({ ...bill, split: { ...bill.split, [mode]: text } });
+                      }}
+                      onBlur={() => setFilled(null)}
                       onFocus={() => {
                         // Fills in what is left, which is nearly always what comes next.
                         const left = quote && !bill.split[mode] ? splitLeft(bill, quote.totalPaise) : null;
-                        if (left && left > 0 && left < quote!.totalPaise) change({ ...bill, split: { ...bill.split, [mode]: rupeesText(left) } });
+                        if (left && left > 0 && left < quote!.totalPaise) {
+                          change({ ...bill, split: { ...bill.split, [mode]: rupeesText(left) } });
+                          setFilled(mode);
+                        }
                       }}
                     />
                   </View>

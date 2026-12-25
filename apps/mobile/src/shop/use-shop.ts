@@ -21,6 +21,14 @@ export type Route =
   | { name: 'stock' }
   | { name: 'counts' }
   | { name: 'count'; id: string }
+  | { name: 'expenses' }
+  | { name: 'new-expense' }
+  | { name: 'money' }
+  | { name: 'move-money' }
+  | { name: 'opening' }
+  | { name: 'day-end' }
+  | { name: 'reports' }
+  | { name: 'report'; show: 'profit' | 'dues' | 'stock' | 'balance' | 'gst' }
   | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'accounting' | 'tests' };
 export type Tab = 'home' | 'bills' | 'products' | 'customers' | 'more';
 

@@ -1,4 +1,4 @@
-import { IndianRupee, Package, Plus, ShoppingCart, UserPlus } from 'lucide-react-native';
+import { CalendarCheck, IndianRupee, Package, Plus, ShoppingCart, UserPlus, WalletCards } from 'lucide-react-native';
 import type { ReactElement } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
@@ -33,8 +33,10 @@ export function HomeScreen(): ReactElement {
           {[
             { label: 'Receive payment', icon: IndianRupee, open: () => go({ name: 'payment', kind: 'customer' }) },
             { label: 'Add purchase', icon: ShoppingCart, open: () => go({ name: 'new-purchase', kind: 'BILL' }) },
+            { label: 'Add expense', icon: WalletCards, open: () => go({ name: 'new-expense' }) },
             { label: 'Add customer', icon: UserPlus, open: () => go({ name: 'party', kind: 'customer', id: 'new' }) },
             { label: 'Add item', icon: Package, open: () => go({ name: 'product', id: 'new' }) },
+            { label: 'Close the day', icon: CalendarCheck, open: () => go({ name: 'day-end' }) },
           ].map(({ label, icon: Icon, open }) => (
             <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} style={styles.action} onPress={open}>
               <Icon size={24} color={palette.lime} />
@@ -54,7 +56,11 @@ export function HomeScreen(): ReactElement {
                   <Text style={ui.muted}>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</Text>
                 </View>
                 <View style={styles.tiles}>
-                  {([['Cash', today.cashPaise], ['UPI', today.upiPaise], ['Card', today.cardPaise + today.bankPaise], ['On credit', today.creditPaise]] as const).map(([label, paise]) => (
+                  {([
+                    ['Cash', today.cashPaise], ['UPI', today.upiPaise], ['On credit', today.creditPaise],
+                    // Only old bills were paid by card.
+                    ['Card or bank', today.cardPaise + today.bankPaise],
+                  ] as const).filter(([label, paise]) => label !== 'Card or bank' || paise !== 0).map(([label, paise]) => (
                     <View key={label} accessible style={styles.tile}>
                       <Text style={ui.rowSub}>{label}</Text>
                       <Text style={styles.tileText}>{money(paise)}</Text>

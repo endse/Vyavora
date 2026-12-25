@@ -1,28 +1,37 @@
-import type { BillPaper } from '@vyavora/contracts';
+import type { BillPaper, DateRange } from '@vyavora/contracts';
 import * as FileSystem from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { withSignIn } from '../api/mobile-store';
 
-/** Gets the bill the server drew and gives back where it is on the phone. */
-export async function fetchBillPdf(baseUrl: string, id: string, number: string, paper: BillPaper): Promise<string> {
-  const folder = `${FileSystem.cacheDirectory}bills/${paper}/`;
+/** Saves a file the server made and gives back where it is on the phone. People see its name when it is shared. */
+async function fetchFile(baseUrl: string, path: string, folderName: string, name: string, what: string): Promise<string> {
+  const folder = `${FileSystem.cacheDirectory}${folderName}/`;
   await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
-  // The customer sees this name when the bill is shared.
-  const target = `${folder}Bill-${number.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
-  const url = `${baseUrl.replace(/\/+$/, '')}/api/v1/commerce/sales/${id}/bill.pdf?paper=${paper}`;
+  const target = folder + name;
+  const url = `${baseUrl.replace(/\/+$/, '')}/api/v1${path}`;
   const { status, uri } = await withSignIn(baseUrl, (headers) =>
     FileSystem.downloadAsync(url, target, { headers }).catch(() => {
       throw new Error('Could not reach Vyavora. Check the internet connection and try again.');
     }),
   );
   if (status !== 200) {
-    // What arrived is an error message, not a bill.
+    // What arrived is an error message, not the file.
     await FileSystem.deleteAsync(target, { idempotent: true });
-    throw new Error(`The server could not make the bill (error ${status}).`);
+    throw new Error(`The server could not make the ${what} (error ${status}).`);
   }
   return uri;
 }
+
+export const fetchBillPdf = (baseUrl: string, id: string, number: string, paper: BillPaper): Promise<string> =>
+  fetchFile(baseUrl, `/commerce/sales/${id}/bill.pdf?paper=${paper}`, `bills/${paper}`, `Bill-${number.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, 'bill');
+
+/** The shop's books as an Excel file for the CA. */
+export const fetchBooks = (baseUrl: string, { from, to }: DateRange): Promise<string> =>
+  fetchFile(baseUrl, `/commerce/books/books.xlsx?from=${from}&to=${to}`, 'books', `Books-${from}-to-${to}.xlsx`, 'Excel file');
+
+export const shareBooks = (uri: string): Promise<void> =>
+  Sharing.shareAsync(uri, { mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', dialogTitle: 'Share the Excel file' });
 
 /** Opens Android's print window, which can also save the bill as a PDF. */
 export async function printBill(uri: string): Promise<void> {

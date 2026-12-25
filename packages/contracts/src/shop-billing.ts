@@ -258,6 +258,9 @@ export function quoteBody(bill: BillDraft, saleDate: string) {
   return { saleDate, ...(bill.customer ? { customerId: bill.customer.id } : {}), lines };
 }
 
+/** A bill kept from before card was taken away goes back to cash. */
+export const keptBill = (saved: BillDraft): BillDraft => (PAY_MODES.includes(saved.payMode) ? saved : { ...saved, payMode: 'CASH' });
+
 /** Paise still to be entered in a split payment; below zero when too much was entered, null when unreadable. */
 export function splitLeft(bill: BillDraft, totalPaise: number): number | null {
   let left = totalPaise;

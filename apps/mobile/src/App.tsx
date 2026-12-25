@@ -5,16 +5,20 @@ import { AppState, BackHandler, Keyboard, Pressable, SafeAreaView, StyleSheet, T
 import { getCurrentSession, onSessionChange, setCurrentSession, type MobileSession } from './api/mobile-store';
 import { loadSession, storeSession } from './api/session';
 import { BillScreen, BillsScreen } from './shop/bills';
+import { DayEndScreen } from './shop/day-end';
 import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
 import { MoreScreen, SettingsScreen } from './shop/more';
+import { ExpensesScreen, MoneyScreen, MoveMoneyScreen, NewExpenseScreen } from './shop/money';
 import { NewBillScreen } from './shop/new-bill';
 import { NewPurchaseScreen } from './shop/new-purchase';
+import { OpeningScreen } from './shop/opening';
 import { PartiesScreen, PartyScreen } from './shop/parties';
 import { PaymentScreen } from './shop/payments';
 import { keepLook, savedLook } from './shop/prefs';
 import { ProductScreen, ProductsScreen } from './shop/products';
 import { OrderScreen, PurchaseScreen, PurchasesScreen } from './shop/purchases';
+import { ReportScreen, ReportsScreen } from './shop/reports';
 import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
 import { SignInScreen } from './shop/sign-in';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
@@ -185,6 +189,14 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'stock': return <StockScreen />;
       case 'counts': return <CountsScreen />;
       case 'count': return <CountScreen id={route.id} />;
+      case 'expenses': return <ExpensesScreen />;
+      case 'new-expense': return <NewExpenseScreen />;
+      case 'money': return <MoneyScreen />;
+      case 'move-money': return <MoveMoneyScreen />;
+      case 'opening': return <OpeningScreen />;
+      case 'day-end': return <DayEndScreen />;
+      case 'reports': return <ReportsScreen />;
+      case 'report': return <ReportScreen show={route.show} />;
       case 'earlier': return <EarlierScreen show={route.show} />;
     }
   };

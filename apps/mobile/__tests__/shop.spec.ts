@@ -75,6 +75,9 @@ describe('the bill being made', () => {
   });
 
   it('starts afresh when the kept file is damaged', async () => {
+    // From before card was taken away.
+    files.set('file:///app/bill-draft-shop-a.json', JSON.stringify({ ...newBill('old'), payMode: 'CARD' }));
+    expect(await loadDraft('shop-a')).toMatchObject({ key: 'old', payMode: 'CASH' });
     files.set('file:///app/bill-draft-shop-a.json', '{"key":"k"');
     expect(await loadDraft('shop-a')).toBeNull();
   });

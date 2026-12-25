@@ -2,7 +2,7 @@
 
 The pilot shop's owner must be able to do every job below on the web and on Android, with the same result. This list decides when a step is finished.
 
-Status on 25 December 2026, during stage B (purchases, payments, returns and stock count). Stage A covered steps 3 and 4 except returns and customer payments, which moved to stage B with step 5. Stage C is step 6.
+Status on 25 December 2026, during stage C. Stage A covered steps 3 and 4 except returns and customer payments, which moved to stage B with step 5. Stage C (step 6: expenses, cash and bank, starting balances, day end and reports) is on both apps; the sample day in `Stage C sample day.md` gives the same figures on each.
 
 The stage B screens were tried in a browser and on a real phone, against a copy of the test shop. The same purchase entered on both gave the same tax, total and accounts.
 
@@ -67,12 +67,16 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Job | Web | Mobile | Step | Notes |
 |---|---|---|---|---|
 | Enter opening stock | No | No | 6 | The server accepts it. The Excel import in step 3 uses it. |
-| Enter opening cash, bank, customer and supplier balances | No | No | 6 | |
-| Record an expense | Yes | No | 6 | Mobile cannot choose a category yet. |
-| Day-end totals: sales, cash, UPI, credit | No | No | 6 | |
-| Trial balance and balance sheet | Part | Part | 6 | Both say whether the books balance, without the full report. |
-| Profit and loss, cash flow, ledger, ageing | No | No | 6 | |
-| GST register | No | No | 6 | |
+| Enter opening cash, bank, customer and supplier balances | Yes | Yes | 6 | More, Starting balances. |
+| Record an expense, with or without a GST bill, paid now or later | Yes | Yes | 6 | The owner can add kinds of expense. |
+| Cancel an expense or a money entry | Yes | Yes | 6 | Needs a reason. Both entries stay in the books. |
+| Move money: cash to bank, owner took, owner added | Yes | Yes | 6 | Taking cash out of the bank is not included. |
+| Day-end totals and drawer count | Yes | Yes | 6 | A closed day is marked changed when something is entered for it later. |
+| Balance sheet | Yes | Yes | 6 | |
+| Trial balance | Part | Part | 6 | On screen it says whether the books balance. The accounts are in the Excel file. |
+| Profit, dues by age, stock value, GST by rate | Yes | Yes | 6 | Stock value is as of today only. |
+| Excel file for the CA | Yes | Yes | 6 | Downloaded on web, shared from mobile. |
+| GST register, bill by bill and by HSN code | Yes | Yes | 6 | In the Excel file. |
 
 ## Assistant and approvals
 
@@ -86,7 +90,6 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 
 - Web screens that still say "prototype" or "fictional": invoice review, voice and analytics. Each goes when its screen is rebuilt.
 - Mobile's sample sale, purchase, return and count forms are deleted. The demo shop button shows only in development.
-- Mobile's More tab says expenses, day-end totals and reports are coming next. That line goes with stage C.
 
 ## For the shop's CA
 

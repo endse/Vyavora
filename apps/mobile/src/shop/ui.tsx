@@ -192,5 +192,13 @@ export const styles = themed(() =>
     muted: { color: palette.muted, fontSize: 15, lineHeight: 21 },
     figure: { color: palette.text, fontSize: 30, fontWeight: '700' },
     heading: { color: palette.text, fontSize: 18, fontWeight: '600' },
+    group: { gap: 8 },
+    label: { color: palette.text, fontSize: 15, fontWeight: '500' },
+    pair: { flexDirection: 'row', gap: 10 },
+    start: { alignSelf: 'flex-start' },
+    sumRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+    sumText: { color: palette.text, fontSize: 15, flexShrink: 1, textAlign: 'right' },
+    warnText: { color: palette.amber, fontSize: 15, lineHeight: 21, fontWeight: '500' },
+    gstRow: { paddingHorizontal: 16, paddingVertical: 11, gap: 2 },
   }),
 );

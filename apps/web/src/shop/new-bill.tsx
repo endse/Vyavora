@@ -1,7 +1,7 @@
 import { useRouter } from 'next/navigation';
 import { Minus, Plus, Trash2, UserRound } from 'lucide-react';
 import {
-  PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
+  PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, keptBill, newBill, priceMemory, qtyText, quoteBody, removeLine,
   saleBody, saleFailure, searchByWords, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
   type BillCustomer, type BillDraft, type BillLine, type BillQuote, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
@@ -22,7 +22,7 @@ function useDraft(businessId: string) {
   const [bill, setBill] = useState<BillDraft>(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem(draftKey(businessId)) ?? 'null') as BillDraft | null;
-      if (saved?.key && Array.isArray(saved.lines)) return saved;
+      if (saved?.key && Array.isArray(saved.lines)) return keptBill(saved);
     } catch {
       // Start afresh.
     }

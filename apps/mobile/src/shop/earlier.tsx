@@ -10,7 +10,7 @@ import { getRuntimeBridges } from '../native/runtime-bridges';
 import type { VoiceState } from '../native/voice-engine';
 import { formatInrFromPaise, palette, themed } from '../theme';
 import { TestTools } from './test-tools';
-import { Btn, Card, Choices, Loading, Nothing, Notice, Page, Row, showDate, styles as ui } from './ui';
+import { Btn, Card, Choices, Loading, Nothing, Notice, Page, Row, styles as ui } from './ui';
 import { errorText, useLoad, useShop, type Route } from './use-shop';
 
 /** Screens from the first version that wait for their turn to be rebuilt. */
@@ -42,7 +42,6 @@ function Charts(): ReactElement {
     kpis: { salesPaise: number | null; profitPaise: number | null; receivablesPaise: number | null; inventoryValuePaise: number | null };
     dailyTrend: PulseInput[];
   }>('/commerce/dashboard');
-  const spent = useLoad<{ expenses: Array<{ id: string; description: string; expenseDate: string; totalPaise: number }> }>('/commerce/expenses');
   if (!data) return <Loading error={error} onRetry={reload} />;
   const { kpis } = data;
   return (
@@ -56,16 +55,6 @@ function Charts(): ReactElement {
       <Card title="Sales and expenses, last 7 days">
         <PulseChart data={data.dailyTrend} height={176} />
       </Card>
-      <Text style={ui.heading}>Expenses</Text>
-      {!spent.data ? (
-        <Loading error={spent.error} onRetry={spent.reload} />
-      ) : spent.data.expenses.length === 0 ? (
-        <Nothing>No expenses yet.</Nothing>
-      ) : (
-        <View style={ui.list}>
-          {spent.data.expenses.slice(0, 10).map((e) => <Row key={e.id} title={e.description} sub={showDate(e.expenseDate)} right={formatInrFromPaise(e.totalPaise)} />)}
-        </View>
-      )}
     </>
   );
 }

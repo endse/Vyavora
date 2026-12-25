@@ -152,7 +152,7 @@ export function DatePicker({ label, value, onChange }: { label: string; value: s
 
 export const Sum = ({ label, paise, strong }: { label: string; paise: number; strong?: boolean }): ReactElement => (
   <View accessible style={styles.sum}>
-    <Text style={strong ? styles.total : [ui.muted, ui.fill]}>{label}</Text>
+    <Text style={[strong ? styles.total : ui.muted, ui.fill]}>{label}</Text>
     <Text style={strong ? styles.total : styles.sumText}>{money(paise)}</Text>
   </View>
 );

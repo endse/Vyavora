@@ -1,4 +1,4 @@
-import { BarChart3, BookOpenText, CheckCheck, ChevronRight, FlaskConical, Settings, ShoppingCart, Sparkles, Truck, Warehouse, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, BookOpenText, CalendarCheck, ChartPie, CheckCheck, ChevronRight, Flag, FlaskConical, Landmark, Settings, ShoppingCart, Sparkles, Truck, WalletCards, Warehouse, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, logoutMobile } from '../api/mobile-store';
@@ -12,10 +12,15 @@ const MAIN: Array<{ label: string; icon: LucideIcon; route: Route }> = [
   { label: 'Purchases', icon: ShoppingCart, route: { name: 'purchases' } },
   { label: 'Suppliers', icon: Truck, route: { name: 'suppliers' } },
   { label: 'Stock', icon: Warehouse, route: { name: 'stock' } },
+  { label: 'Expenses', icon: WalletCards, route: { name: 'expenses' } },
+  { label: 'Cash and bank', icon: Landmark, route: { name: 'money' } },
+  { label: 'Day end', icon: CalendarCheck, route: { name: 'day-end' } },
+  { label: 'Reports', icon: BarChart3, route: { name: 'reports' } },
+  { label: 'Starting balances', icon: Flag, route: { name: 'opening' } },
   { label: 'Settings', icon: Settings, route: { name: 'settings' } },
 ];
 const EARLIER: Array<{ label: string; icon: LucideIcon; route: Route }> = [
-  { label: 'Charts', icon: BarChart3, route: { name: 'earlier', show: 'insights' } },
+  { label: 'Charts', icon: ChartPie, route: { name: 'earlier', show: 'insights' } },
   { label: 'Accounts', icon: BookOpenText, route: { name: 'earlier', show: 'accounting' } },
   { label: 'Approvals', icon: CheckCheck, route: { name: 'earlier', show: 'approvals' } },
   { label: 'Ask Vyavora', icon: Sparkles, route: { name: 'earlier', show: 'assistant' } },
@@ -26,7 +31,7 @@ export function MoreScreen(): ReactElement {
   return (
     <Page title="More">
       <Links links={MAIN} />
-      <Text style={ui.muted}>Expenses, day-end totals and reports are coming next.</Text>
+      <Text style={ui.muted}>Earlier screens</Text>
       <Links links={EARLIER} />
     </Page>
   );

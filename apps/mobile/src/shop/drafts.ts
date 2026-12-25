@@ -1,4 +1,4 @@
-import type { BillDraft, PurchaseDraft } from '@vyavora/contracts';
+import { keptBill, type BillDraft, type PurchaseDraft } from '@vyavora/contracts';
 import * as FileSystem from 'expo-file-system';
 
 /**
@@ -33,7 +33,10 @@ function keep(name: string, draft: object | null): Promise<unknown> {
   return lastWrite;
 }
 
-export const loadDraft = (businessId: string) => load<BillDraft>(billName(businessId));
+export async function loadDraft(businessId: string): Promise<BillDraft | null> {
+  const saved = await load<BillDraft>(billName(businessId));
+  return saved && keptBill(saved);
+}
 export const keepDraft = (businessId: string, bill: BillDraft | null) => keep(billName(businessId), bill);
 
 /** Where a purchase starts from: typed from nothing, an order, or goods that already arrived. Each keeps its own draft. */
