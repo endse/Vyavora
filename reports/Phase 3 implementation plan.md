@@ -231,3 +231,20 @@ Voice, invoice photo reading, business memory, proactive alerts, unattended back
 - AG-UI: [interrupts](https://docs.ag-ui.com/concepts/interrupts), [Python package](https://pypi.org/project/ag-ui-protocol/), [JavaScript package](https://www.npmjs.com/package/@ag-ui/core)
 - llama.cpp: [function calling](https://github.com/ggml-org/llama.cpp/blob/master/docs/function-calling.md)
 - Models: [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it), [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B)
+
+## Implementation notes (2026-12-25)
+
+### Built differently from the plan above
+
+- **Tool list:** the API sends the permitted tools, with their JSON schemas, to the Python service on each step. There is no generated copy of the registry and so no drift check.
+- **Tool loop:** the NestJS API runs the loop. Python (`POST /internal/v1/step`) only picks the next step and holds the prompt. There is no run token or tool gateway, and Python still holds no database credentials.
+- **Missing policy:** no `agent.autonomy` policy means "a person approves". The plan said it would block writes. An invalid or autonomous policy does block them.
+- **Posting switch:** approvals post only when `AGENT_POSTING_ENABLED=true`. It is off by default until the concurrency tests pass on real PostgreSQL.
+
+### Not done yet
+
+- Model comparison and the question set of about 150 (step 4). No model has been run; without one the assistant gives keyword answers.
+- Web: streamed replies (the API streams, the web waits for the whole answer), source links, activity history and policy settings screens.
+- Real-PostgreSQL run of the approval concurrency test.
+- A security review of the new code.
+- Decisions E1–E8 are still the defaults, not confirmed.

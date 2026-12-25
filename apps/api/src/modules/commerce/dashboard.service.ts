@@ -136,7 +136,52 @@ export class DashboardService {
     });
   }
 
-  async getDashboard(businessId: string) {
+  /** Net sales, cost and expenses between two business dates, inclusive. */
+  async getPeriodTotals(businessId: string, from: string, to: string) {
+    return this.db.withTenant(businessId, async (tx) => {
+      const res = await tx.execute(sql`
+        SELECT
+          (SELECT COALESCE(SUM(total_paise - cgst_paise - sgst_paise - igst_paise), 0) FROM sales
+              WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to})
+            - (SELECT COALESCE(SUM(total_paise - tax_paise), 0) FROM sales_returns
+              WHERE business_id = ${businessId} AND return_date BETWEEN ${from} AND ${to}) AS sales_paise,
+          (SELECT COALESCE(SUM(cogs_paise), 0) FROM sales
+              WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to})
+            - (SELECT COALESCE(SUM(cogs_reversed_paise), 0) FROM sales_returns
+              WHERE business_id = ${businessId} AND return_date BETWEEN ${from} AND ${to}) AS cogs_paise,
+          (SELECT COALESCE(SUM(subtotal_paise), 0) FROM expenses
+              WHERE business_id = ${businessId} AND expense_date BETWEEN ${from} AND ${to}) AS expenses_paise,
+          (SELECT COUNT(*)::int FROM sales
+              WHERE business_id = ${businessId} AND sale_date BETWEEN ${from} AND ${to}) AS sales_count,
+          (SELECT COUNT(*)::int FROM expenses
+              WHERE business_id = ${businessId} AND expense_date BETWEEN ${from} AND ${to}) AS expense_count
+      `);
+      const r = (res.rows[0] ?? {}) as Record<string, string | number>;
+      const salesPaise = bigintToPaise(BigInt(r.sales_paise ?? 0));
+      const cogsPaise = bigintToPaise(BigInt(r.cogs_paise ?? 0));
+      const expensesPaise = bigintToPaise(BigInt(r.expenses_paise ?? 0));
+      return {
+        salesPaise,
+        expensesPaise,
+        profitPaise: salesPaise - cogsPaise - expensesPaise,
+        salesCount: Number(r.sales_count ?? 0),
+        expenseCount: Number(r.expense_count ?? 0),
+      };
+    });
+  }
+
+  /**
+   * Headline figures for the home screen. A figure the caller may not see is `null`,
+   * never zero, so "no access" cannot be read as "nothing owed".
+   */
+  async getDashboard(businessId: string, permissions: readonly string[]) {
+    const can = (code: string) => permissions.includes(code);
+    const seeSales = can('commerce.sales.read');
+    const seeFinancials = can('accounting.reports.read');
+    const seeExpenses = can('commerce.expenses.read');
+    const seeStock = can('commerce.inventory.read');
+    const seeProfit = seeSales && seeFinancials && seeExpenses;
+    const only = <T>(allowed: boolean, value: T): T | null => (allowed ? value : null);
     const valuation = await this.inventory.getValuation(businessId);
     return this.db.withTenant(businessId, async (tx) => {
       const kpiRes = await tx.execute(sql`
@@ -203,15 +248,15 @@ export class DashboardService {
         businessId,
         currency: 'INR' as const,
         kpis: {
-          salesPaise: totalSalesPaise,
-          cogsPaise: totalCogsPaise,
-          expensesPaise: totalExpensesPaise,
-          profitPaise: estimatedProfitPaise,
-          receivablesPaise: bigintToPaise(BigInt(k.receivables_paise ?? 0)),
-          payablesPaise: bigintToPaise(BigInt(k.payables_paise ?? 0)),
-          inventoryValuePaise: valuation.totalValuePaise,
-          salesCount: Number(k.sales_count ?? 0),
-          expenseCount: Number(expCountRes[0]?.count ?? 0),
+          salesPaise: only(seeSales, totalSalesPaise),
+          cogsPaise: only(seeFinancials, totalCogsPaise),
+          expensesPaise: only(seeExpenses, totalExpensesPaise),
+          profitPaise: only(seeProfit, estimatedProfitPaise),
+          receivablesPaise: only(seeFinancials, bigintToPaise(BigInt(k.receivables_paise ?? 0))),
+          payablesPaise: only(seeFinancials, bigintToPaise(BigInt(k.payables_paise ?? 0))),
+          inventoryValuePaise: only(seeStock, valuation.totalValuePaise),
+          salesCount: only(seeSales, Number(k.sales_count ?? 0)),
+          expenseCount: only(seeExpenses, Number(expCountRes[0]?.count ?? 0)),
           customerCount: Number(k.customer_count ?? 0),
           supplierCount: Number(k.supplier_count ?? 0),
           productCount: Number(k.product_count ?? 0),
@@ -224,9 +269,9 @@ export class DashboardService {
           const c = bigintToPaise(BigInt(r.cogs_paise ?? 0));
           return {
             date: r.date ?? '',
-            salesPaise: s,
-            expensesPaise: e,
-            profitPaise: s - c - e,
+            salesPaise: only(seeSales, s),
+            expensesPaise: only(seeExpenses, e),
+            profitPaise: only(seeProfit, s - c - e),
           };
         }),
       };

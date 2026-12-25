@@ -29,14 +29,17 @@ export const palette = {
   avatarInk: '#282319',
 } as const;
 
-export function formatInrFromPaise(paise: number): string {
+/** `null` means the signed-in user may not see the figure. */
+export function formatInrFromPaise(paise: number | null): string {
+  if (paise === null) return '—';
   const rupees = paise / 100;
   return `₹${rupees.toLocaleString('en-IN', {
     maximumFractionDigits: paise % 100 === 0 ? 0 : 2,
   })}`;
 }
 
-export function compactInrFromPaise(paise: number): string {
+export function compactInrFromPaise(paise: number | null): string {
+  if (paise === null) return '—';
   const r = paise / 100;
   const abs = Math.abs(r);
   const sign = r < 0 ? '-' : '';

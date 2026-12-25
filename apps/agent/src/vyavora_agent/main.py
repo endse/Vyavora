@@ -6,10 +6,11 @@ import os
 import re
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from vyavora_agent import __version__
+from vyavora_agent import planner
 from vyavora_agent.tool_registry import get_tool_registry, has_db_write_credentials
 
 app = FastAPI(
@@ -46,6 +47,22 @@ def route_intent(body: RouteIntentRequest) -> dict[str, Any]:
         "adr": "ADR-002",
         "hasDbWriteCredentials": has_db_write_credentials(os.environ),
     }
+
+
+@app.post("/internal/v1/step")
+def next_step(body: planner.StepRequest) -> dict[str, Any]:
+    """503 means no model: the API then answers from keywords instead."""
+    base_url = os.getenv("LLM_BASE_URL", "").strip()
+    if not base_url:
+        raise HTTPException(status_code=503, detail="No model is configured")
+    try:
+        model = os.getenv("LLM_MODEL", "local")
+        step = planner.parse_step(planner.call_model(base_url, planner.chat_payload(body, model)))
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=503, detail="The model is not available") from error
+    if step is None:
+        raise HTTPException(status_code=502, detail="The model returned nothing usable")
+    return step
 
 
 @app.get("/health")

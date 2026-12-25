@@ -140,55 +140,60 @@ export class ProcurementService {
 
   // --- Purchase orders ---
 
-  async createPurchaseOrder(businessId: string, actorId: string, correlationId: string, rawBody: unknown) {
+  async createPurchaseOrder(businessId: string, actorId: string, correlationId: string, rawBody: unknown, idempotencyKey?: string) {
     const dto = parseWithZod(CreatePurchaseOrderSchema, rawBody);
 
-    return this.db.withTenant(businessId, async (tx) => {
-      await this.requireSupplierInTx(tx, businessId, dto.supplierId);
-      const prepared = [];
-      for (const line of dto.lines) {
-        const { product } = await this.inventory.getVariantWithProductInTx(tx, businessId, line.variantId);
-        const uomId = line.uomId ?? product.baseUomId;
-        prepared.push({
-          variantId: line.variantId,
-          uomId,
-          orderedQty: line.quantity,
-          orderedBaseQty: await this.catalog.convertToBaseQtyInTx(
-            tx, businessId, line.quantity, uomId, product.baseUomId,
-          ),
-          unitCostPaise: paiseToBigint(line.unitCostPaise),
-          lineTotalPaise: paiseToBigint(multiplyQtyByPaise(line.quantity, line.unitCostPaise)),
+    const res = await this.idempotency.execute({
+      businessId, actorId, idempotencyKey: idempotencyKey ?? crypto.randomUUID(), payload: dto,
+      responseStatus: HttpStatus.CREATED,
+      handler: async (tx) => {
+        await this.requireSupplierInTx(tx, businessId, dto.supplierId);
+        const prepared = [];
+        for (const line of dto.lines) {
+          const { product } = await this.inventory.getVariantWithProductInTx(tx, businessId, line.variantId);
+          const uomId = line.uomId ?? product.baseUomId;
+          prepared.push({
+            variantId: line.variantId,
+            uomId,
+            orderedQty: line.quantity,
+            orderedBaseQty: await this.catalog.convertToBaseQtyInTx(
+              tx, businessId, line.quantity, uomId, product.baseUomId,
+            ),
+            unitCostPaise: paiseToBigint(line.unitCostPaise),
+            lineTotalPaise: paiseToBigint(multiplyQtyByPaise(line.quantity, line.unitCostPaise)),
+          });
+        }
+        const expectedTotalPaise = bigintToPaise(prepared.reduce((sum, l) => sum + l.lineTotalPaise, 0n));
+
+        const seq = await this.sequences.nextNumber(tx, businessId, 'PO', dto.orderDate);
+        const [po] = await tx
+          .insert(purchaseOrders)
+          .values({
+            businessId,
+            poNumber: seq.formatted,
+            supplierId: dto.supplierId,
+            orderDate: dto.orderDate,
+            expectedDate: dto.expectedDate ?? null,
+            status: 'OPEN',
+            expectedTotalPaise: paiseToBigint(expectedTotalPaise),
+            notes: dto.notes ?? null,
+            createdByActorId: actorId,
+          })
+          .returning();
+        const lines = await tx
+          .insert(purchaseOrderLines)
+          .values(prepared.map((l) => ({ ...l, businessId, poId: po!.id })))
+          .returning();
+
+        await this.record(tx, {
+          businessId, actorId, correlationId, action: 'PURCHASE_ORDER_CREATED', entityType: 'purchase_order',
+          entityId: po!.id, eventType: 'procurement.po.created.v1',
+          data: { poId: po!.id, poNumber: seq.formatted, expectedTotalPaise },
         });
-      }
-      const expectedTotalPaise = bigintToPaise(prepared.reduce((sum, l) => sum + l.lineTotalPaise, 0n));
-
-      const seq = await this.sequences.nextNumber(tx, businessId, 'PO', dto.orderDate);
-      const [po] = await tx
-        .insert(purchaseOrders)
-        .values({
-          businessId,
-          poNumber: seq.formatted,
-          supplierId: dto.supplierId,
-          orderDate: dto.orderDate,
-          expectedDate: dto.expectedDate ?? null,
-          status: 'OPEN',
-          expectedTotalPaise: paiseToBigint(expectedTotalPaise),
-          notes: dto.notes ?? null,
-          createdByActorId: actorId,
-        })
-        .returning();
-      const lines = await tx
-        .insert(purchaseOrderLines)
-        .values(prepared.map((l) => ({ ...l, businessId, poId: po!.id })))
-        .returning();
-
-      await this.record(tx, {
-        businessId, actorId, correlationId, action: 'PURCHASE_ORDER_CREATED', entityType: 'purchase_order',
-        entityId: po!.id, eventType: 'procurement.po.created.v1',
-        data: { poId: po!.id, poNumber: seq.formatted, expectedTotalPaise },
-      });
-      return { ...serializePo(po!), lines: lines.map(serializePoLine) };
+        return { ...serializePo(po!), lines: lines.map(serializePoLine) };
+      },
     });
+    return res.response;
   }
 
   async listPurchaseOrders(businessId: string) {

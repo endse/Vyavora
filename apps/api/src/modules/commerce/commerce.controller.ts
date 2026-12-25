@@ -297,8 +297,8 @@ export class CommerceController {
   @RequirePermissions('commerce.procurement.write')
   @HttpCode(HttpStatus.CREATED)
   createPo(@Req() req: IdentityRequest, @Body() body: unknown) {
-    const { businessId, userId, correlationId } = this.ctx(req);
-    return this.procurement.createPurchaseOrder(businessId, userId, correlationId, body);
+    const { businessId, userId, correlationId, idempotencyKey } = this.ctx(req);
+    return this.procurement.createPurchaseOrder(businessId, userId, correlationId, body, idempotencyKey);
   }
 
   @Get('purchase-orders')
@@ -393,7 +393,8 @@ export class CommerceController {
   @Get('dashboard')
   @RequirePermissions('commerce.catalog.read')
   getDashboard(@Req() req: IdentityRequest) {
-    return this.dashboard.getDashboard(this.ctx(req).businessId);
+    const { businessId, permissions } = this.ctx(req);
+    return this.dashboard.getDashboard(businessId, permissions);
   }
 
   @Get('supplier-bills')

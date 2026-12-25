@@ -68,6 +68,7 @@ import {
   type Phase2ActionResult,
   type Phase2E2eResult,
 } from './api/phase2-e2e-flow';
+import { AgentActionCards } from './components/AgentActionCards';
 import { ActionSheetModal, type QuickSheetKind } from './components/ActionSheetModal';
 import { ModuleSheets, type ModuleSheetKind } from './components/ModuleSheets';
 import { PulseChart } from './components/PulseChart';
@@ -329,10 +330,13 @@ export function App({
   const filteredApprovals = (snapshot?.approvals ?? []).filter((a) =>
     approvalFilter === 'pending' ? a.status === 'pending' : a.status !== 'pending',
   );
+  const { salesPaise: netSales = 0, profitPaise: netProfit = 0 } = snapshot?.kpis ?? {};
   const netMarginPct =
-    snapshot && snapshot.kpis.salesPaise > 0
-      ? ((snapshot.kpis.profitPaise / snapshot.kpis.salesPaise) * 100).toFixed(1)
-      : '0.0';
+    netSales === null || netProfit === null
+      ? '—'
+      : netSales > 0
+        ? ((netProfit / netSales) * 100).toFixed(1)
+        : '0.0';
   const lowStockProducts = (snapshot?.products ?? []).slice(0, 2);
   const topCustomers = [...(snapshot?.customers ?? [])].slice(0, 3);
   const ownerFirstName = session ? session.email.split('@')[0]?.replace(/[._-].*$/, '') || 'Owner' : 'Arjun';
@@ -1009,6 +1013,10 @@ export function App({
                 </Pressable>
               ))}
             </View>
+
+            {approvalFilter === 'pending' && session && (
+              <AgentActionCards apiBaseUrl={apiBaseUrl} session={session} onChanged={() => void refreshSnapshot(session)} />
+            )}
 
             {filteredApprovals.length > 0 ? (
               filteredApprovals.map((a) => (

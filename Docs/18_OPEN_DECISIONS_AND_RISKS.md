@@ -38,7 +38,7 @@ Phase 2 working defaults, not yet confirmed by the owner or CA:
 | O-020 | WebRTC vs secure WebSocket audio transport | Full-duplex/mobile network reliability | Prototype both; compare barge-in, reconnect, latency and ops burden |
 | O-021 | ASR model/engine for seven languages | Indic and Haryanvi quality | Build native-speaker test corpus and benchmark Whisper/alternatives |
 | O-022 | TTS voice/model/licences | Piper list did not confirm all languages | Voice-provider shortlist; verify commercial licence and language coverage |
-| O-023 | Local LLM model/size and quantization | KVM4 CPU latency/memory | Benchmark 3B/4B/7B tool-use accuracy, tokens/s, RAM, concurrent loads |
+| O-023 | Local LLM model/size and quantization | KVM4 CPU latency/memory | Benchmark 3B/4B/7B tool-use accuracy, tokens/s, RAM, concurrent loads. Not yet run: the model server interface and agent tools exist (Phase 3), no model is chosen |
 | O-024 | Full-duplex numeric latency/quality targets | Cannot claim “ChatGPT Live-like” without evidence | Define pilot P50/P95 after prototype on real networks/devices |
 | O-025 | Custom wake phrase training strategy | Arbitrary wake words may not be feasible | Default phrase only until on-device custom phrase benchmark |
 | O-026 | Android default assistant application/Play review | Permission, foreground service and OEM constraints | Legal/policy spike with target Android APIs/devices |

@@ -10,8 +10,16 @@ export interface PulsePoint {
   profitPaise: number;
 }
 
+/** A series the user may not see arrives as `null` and is drawn flat. */
+export interface PulseInput {
+  date: string;
+  salesPaise: number | null;
+  expensesPaise: number | null;
+  profitPaise: number | null;
+}
+
 export interface PulseChartProps {
-  data: PulsePoint[];
+  data: PulseInput[];
   height?: number;
 }
 
@@ -24,7 +32,12 @@ const PAD_B = 26;
 export function PulseChart({ data, height = 168 }: PulseChartProps): ReactElement {
   const safeData: PulsePoint[] =
     data.length >= 2
-      ? data
+      ? data.map((d) => ({
+          date: d.date,
+          salesPaise: d.salesPaise ?? 0,
+          expensesPaise: d.expensesPaise ?? 0,
+          profitPaise: d.profitPaise ?? 0,
+        }))
       : [
           { date: 'D1', salesPaise: 0, expensesPaise: 0, profitPaise: 0 },
           { date: 'D2', salesPaise: 0, expensesPaise: 0, profitPaise: 0 },

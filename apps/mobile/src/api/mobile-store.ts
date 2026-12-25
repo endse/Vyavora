@@ -12,15 +12,15 @@ export interface MobileSession {
 }
 
 export interface MobileDashboardKpis {
-  salesPaise: number;
-  cogsPaise: number;
-  expensesPaise: number;
-  profitPaise: number;
-  receivablesPaise: number;
-  payablesPaise: number;
-  inventoryValuePaise: number;
-  salesCount: number;
-  expenseCount: number;
+  salesPaise: number | null;
+  cogsPaise: number | null;
+  expensesPaise: number | null;
+  profitPaise: number | null;
+  receivablesPaise: number | null;
+  payablesPaise: number | null;
+  inventoryValuePaise: number | null;
+  salesCount: number | null;
+  expenseCount: number | null;
   customerCount: number;
   supplierCount: number;
   productCount: number;
@@ -30,7 +30,7 @@ export interface MobileDashboardKpis {
 
 export interface MobileSnapshot {
   kpis: MobileDashboardKpis;
-  dailyTrend: Array<{ date: string; salesPaise: number; expensesPaise: number; profitPaise: number }>;
+  dailyTrend: Array<{ date: string; salesPaise: number | null; expensesPaise: number | null; profitPaise: number | null }>;
   customers: Array<{ id: string; displayName: string; phone?: string | null; creditLimitPaise: number }>;
   suppliers: Array<{ id: string; displayName: string; gstin?: string | null }>;
   products: Array<{
@@ -511,3 +511,36 @@ export async function uploadSampleBillAttachmentMobile(baseUrl: string, session:
 }
 
 
+
+export interface MobileAgentAction {
+  id: string;
+  status: string;
+  preview: { title: string; rows: Array<{ label: string; value: string }>; warnings: string[] };
+  payloadHash: string;
+  needsSecondApprover: boolean;
+}
+
+export async function listAgentActionsMobile(baseUrl: string, session: MobileSession, fetchImpl: typeof fetch = fetch) {
+  return apiReq<{ actions: MobileAgentAction[] }>(
+    baseUrl, 'GET', '/api/v1/assistant/actions', session, undefined, undefined, fetchImpl,
+  );
+}
+
+/** Approval sends back the fingerprint of the card the person saw. */
+export async function decideAgentActionMobile(
+  baseUrl: string,
+  session: MobileSession,
+  action: MobileAgentAction,
+  decision: 'approve' | 'reject',
+  fetchImpl: typeof fetch = fetch,
+) {
+  return apiReq<MobileAgentAction>(
+    baseUrl,
+    'POST',
+    `/api/v1/assistant/actions/${action.id}/${decision}`,
+    session,
+    decision === 'approve' ? { payloadHash: action.payloadHash } : {},
+    undefined,
+    fetchImpl,
+  );
+}

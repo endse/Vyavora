@@ -36,6 +36,7 @@ import {
 } from "@/components/inventory-purchases";
 import { InvoiceRegister } from "@/components/invoice-register";
 import { Badge, Button, EmptyState, Modal, ThemeToggle } from "@/components/ui";
+import { AgentActionList } from "@/components/agent-actions";
 import { useVyavora } from "@/components/vyavora-provider";
 import { registryList } from "@/components/registry";
 import { apiRequest } from "@/lib/api-client";
@@ -725,6 +726,8 @@ function ApprovalsView() {
             Vyavora prepares context, extracts line items, and stages drafts—you remain the final authorization boundary for every posting.
           </span>
         </div>
+
+        <AgentActionList />
 
         <section className="os-panel overflow-hidden rounded-xl">
           {filtered.map((approval) => (

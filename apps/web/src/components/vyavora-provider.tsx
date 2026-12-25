@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -150,7 +151,10 @@ interface VyavoraContextValue {
     reply: string;
     componentId: string;
     activitySteps: Activity[];
+    actionId?: string;
   }>;
+  /** Starts the next question in a new conversation. */
+  resetAssistantThread: () => void;
   toasts: Toast[];
   pushToast: (title: string, detail?: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
@@ -857,6 +861,11 @@ export function VyavoraProvider({
     [session, activeBusinessId, liveAccounts, pushToast, refreshLiveData],
   );
 
+  const assistantThread = useRef<{ businessId: string; threadId: string } | null>(null);
+  const resetAssistantThread = useCallback(() => {
+    assistantThread.current = null;
+  }, []);
+
   const askAssistant = useCallback(
     async (text: string, channel: "WEB" | "VOICE" = "WEB") => {
       if (!session) {
@@ -866,19 +875,25 @@ export function VyavoraProvider({
           activitySteps: [],
         };
       }
+      const businessId = activeBusinessId || session.businessId;
+      const previous = assistantThread.current;
       const res = await apiRequest<{
+        threadId: string;
         message: {
           text: string;
           componentId: string;
+          componentPayload?: { action?: { id: string } };
           activitySteps: Array<{ id: string; title: string; detail: string; status: "done" | "active" | "waiting" }>;
         };
       }>("/api/v1/assistant/messages", {
         method: "POST",
         token: session.accessToken,
-        businessId: activeBusinessId || session.businessId,
-        body: { text, channel },
+        businessId,
+        body: { text, channel, ...(previous?.businessId === businessId ? { threadId: previous.threadId } : {}) },
       });
+      assistantThread.current = { businessId, threadId: res.data.threadId };
       return {
+        actionId: res.data.message.componentPayload?.action?.id,
         reply: res.data.message.text,
         componentId: res.data.message.componentId,
         activitySteps: (res.data.message.activitySteps ?? []).map((s) => ({
@@ -938,6 +953,7 @@ export function VyavoraProvider({
       resolveApproval,
       recordPayment,
       askAssistant,
+      resetAssistantThread,
       toasts,
       pushToast,
       dismissToast,

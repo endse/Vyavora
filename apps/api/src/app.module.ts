@@ -3,6 +3,7 @@ import { CommonModule } from './common/common.module';
 import { DatabaseModule } from './database/database.module';
 import { HealthController } from './health/health.controller';
 import { AccountingModule } from './modules/accounting/accounting.module';
+import { AgentModule } from './modules/agent/agent.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
 import { BusinessModule } from './modules/business/business.module';
 import { CommerceModule } from './modules/commerce/commerce.module';
@@ -19,6 +20,7 @@ import { StorageModule } from './modules/storage/storage.module';
     CommerceModule,
     StorageModule,
     AssistantModule,
+    AgentModule,
   ],
   controllers: [HealthController],
 })

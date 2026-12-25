@@ -3,3 +3,4 @@ export * from './accounting';
 export * from './platform';
 export * from './commerce';
 export * from './parity';
+export * from './agent';

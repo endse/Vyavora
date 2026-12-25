@@ -178,4 +178,6 @@ export interface ChatMessage {
   text: string;
   time: string;
   component?: string;
+  /** A prepared action to show under this reply. */
+  actionId?: string;
 }
