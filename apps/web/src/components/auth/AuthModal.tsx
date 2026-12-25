@@ -10,6 +10,7 @@ export interface AuthModalProps {
 export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): ReactElement | null {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -31,7 +32,11 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
           user: { email: string; fullName: string };
         }>('/api/v1/auth/login', {
           method: 'POST',
-          body: { email, password, ...(mfaRequired ? { totpCode } : {}) },
+          body: {
+            ...(email.includes('@') ? { email: email.trim() } : { phone: email }),
+            password,
+            ...(mfaRequired ? { totpCode } : {}),
+          },
         });
         const bizRes = await apiRequest<{ businesses: Array<{ id: string; displayName: string }> }>(
           '/api/v1/businesses',
@@ -71,7 +76,12 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
           user: { email: string; fullName: string };
         }>('/api/v1/auth/register', {
           method: 'POST',
-          body: { email, fullName: fullName || 'Store Owner', password },
+          body: {
+            email,
+            fullName: fullName || 'Store Owner',
+            password,
+            ...(phone.trim() ? { phone } : {}),
+          },
         });
         const created = await apiRequest<{ business: { id: string; displayName: string } }>(
           '/api/v1/businesses',
@@ -195,9 +205,13 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
             </>
           )}
           <div>
-            <label className="mb-1 block text-xs text-muted">Email</label>
+            <label htmlFor="auth-identity" className="mb-1 block text-xs text-muted">
+              {mode === 'login' ? 'Email or mobile number' : 'Email'}
+            </label>
             <input
-              type="email"
+              id="auth-identity"
+              type={mode === 'login' ? 'text' : 'email'}
+              autoComplete="username"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -208,6 +222,22 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps): R
               className="w-full rounded-lg border border-line bg-surface2 px-3 py-2 text-sm text-ink outline-none focus:border-lime"
             />
           </div>
+          {mode === 'register' && (
+            <div>
+              <label htmlFor="auth-phone" className="mb-1 block text-xs text-muted">
+                Mobile number (optional, for signing in)
+              </label>
+              <input
+                id="auth-phone"
+                type="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="98765 43210"
+                className="w-full rounded-lg border border-line bg-surface2 px-3 py-2 text-sm text-ink outline-none focus:border-lime"
+              />
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-xs text-muted">Password</label>
             <input

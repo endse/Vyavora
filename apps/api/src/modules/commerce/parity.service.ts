@@ -117,7 +117,7 @@ export class ParityService {
         SELECT COALESCE(SUM(sd.total_paise), 0)::bigint -
           COALESCE((SELECT SUM(sa.amount_paise) FROM subledger_allocations sa
             INNER JOIN subledger_documents sd2 ON sd2.id = sa.target_doc_id AND sd2.business_id = sa.business_id
-            WHERE sa.business_id = ${businessId} AND sd2.party_id = ${customerId} AND sd2.ledger_type = 'AR'), 0)::bigint AS outstanding
+            WHERE sa.business_id = ${businessId} AND sd2.party_id = ${customerId} AND sd2.ledger_type = 'AR' AND sd2.doc_type = 'INVOICE'), 0)::bigint AS outstanding
         FROM subledger_documents sd
         WHERE sd.business_id = ${businessId} AND sd.ledger_type = 'AR' AND sd.party_id = ${customerId} AND sd.doc_type = 'INVOICE'
       `);

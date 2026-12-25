@@ -1,8 +1,10 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   ApplyAdvanceSchema,
+  IsoDateSchema,
   RecordReceiptSchema,
   RecordSupplierPaymentSchema,
+  RefundAdvanceSchema,
   ReverseSubledgerDocumentSchema,
 } from '@vyavora/contracts';
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
@@ -12,7 +14,12 @@ import { ErrorCodes } from '../../common/error-codes';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
-import { subledgerAllocations, subledgerDocuments } from '../../database/schema';
+import {
+  businessCustomers,
+  businessSuppliers,
+  subledgerAllocations,
+  subledgerDocuments,
+} from '../../database/schema';
 import { AccountsService } from './accounts.service';
 import { allocateOldestFirst, type OpenDocument, type ResolvedAllocation } from './allocation';
 import { isPgUniqueViolation, isUuid, parseWithZod } from './accounting.types';
@@ -26,10 +33,10 @@ const ExtendedCreateSubledgerInvoiceSchema = z
     subledgerType: z.enum(['AR', 'AP']),
     counterpartyId: z.string().uuid(),
     invoiceNumber: z.string().trim().min(1).max(64),
-    invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
-    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional(),
+    invoiceDate: IsoDateSchema,
+    dueDate: IsoDateSchema.optional(),
     totalPaise: z.number().refine((v) => Number.isSafeInteger(v) && v > 0, 'totalPaise must be a positive safe integer'),
-    taxPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0, 'taxPaise must be a non-negative safe integer').default(0),
+    taxPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0, 'taxPaise must be a non-negative safe integer').optional(),
     cgstPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional(),
     sgstPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional(),
     igstPaise: z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional(),
@@ -38,8 +45,22 @@ const ExtendedCreateSubledgerInvoiceSchema = z
     currency: z.literal('INR').default('INR'),
     memo: z.string().trim().max(500).optional(),
   })
-  .refine((inv) => inv.taxPaise <= inv.totalPaise, {
+  .refine((inv) => (inv.taxPaise ?? 0) <= inv.totalPaise, {
     message: 'taxPaise cannot exceed totalPaise',
+  })
+  .superRefine((inv, ctx) => {
+    const { cgstPaise = 0, sgstPaise = 0, igstPaise = 0, taxPaise } = inv;
+    const fail = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    const split = [inv.cgstPaise, inv.sgstPaise, inv.igstPaise].some((v) => v !== undefined);
+    if (!split) return;
+    if (taxPaise !== undefined && cgstPaise + sgstPaise + igstPaise !== taxPaise) {
+      fail('CGST, SGST and IGST must add up to taxPaise');
+    }
+    if (igstPaise > 0 && cgstPaise + sgstPaise > 0) {
+      fail('A document carries either IGST or CGST with SGST, not both');
+    }
+    // The halves are equal in law; a rupee covers line-by-line rounding on supplier bills.
+    if (Math.abs(cgstPaise - sgstPaise) > 100) fail('CGST and SGST must be equal');
   });
 
 /** Documents that settle others; the rest (invoices, bills) are settled by them. */
@@ -125,6 +146,79 @@ export class SubledgerService {
     return BigInt((res.rows[0] as { total?: string | bigint } | undefined)?.total ?? 0);
   }
 
+  /** Party ids are not foreign keys, because one column holds both kinds, so they are checked here. */
+  private async requirePartyInTx(
+    tx: DbTransaction,
+    businessId: string,
+    partyType: 'CUSTOMER' | 'SUPPLIER',
+    partyId: string,
+  ): Promise<void> {
+    const table = partyType === 'CUSTOMER' ? businessCustomers : businessSuppliers;
+    const [found] = await tx
+      .select({ id: table.id })
+      .from(table)
+      .where(and(eq(table.businessId, businessId), eq(table.id, partyId)))
+      .limit(1);
+    if (!found) {
+      throw new ApiException(
+        HttpStatus.NOT_FOUND,
+        ErrorCodes.NOT_FOUND,
+        partyType === 'CUSTOMER' ? 'Customer not found' : 'Supplier not found',
+      );
+    }
+  }
+
+  /**
+   * Locks a customer's advances and picks the oldest unused money, ignoring any received
+   * after `onOrBefore`: money cannot be used before it arrived.
+   */
+  private async takeAdvancesInTx(
+    tx: DbTransaction,
+    businessId: string,
+    customerId: string,
+    amountPaise: bigint,
+    onOrBefore?: string,
+  ): Promise<{ slices: ResolvedAllocation[]; latestDate: string; remainingPaise: bigint }> {
+    const docs = await tx
+      .select()
+      .from(subledgerDocuments)
+      .where(
+        and(
+          eq(subledgerDocuments.businessId, businessId),
+          eq(subledgerDocuments.ledgerType, 'AR'),
+          eq(subledgerDocuments.docType, 'ADVANCE'),
+          eq(subledgerDocuments.partyId, customerId),
+          onOrBefore ? lte(subledgerDocuments.docDate, onOrBefore) : undefined,
+        ),
+      )
+      .orderBy(asc(subledgerDocuments.docDate), asc(subledgerDocuments.createdAt))
+      .for('update');
+
+    const slices: ResolvedAllocation[] = [];
+    let latestDate = '';
+    let available = 0n;
+    let needed = amountPaise;
+    for (const doc of docs) {
+      const unused =
+        doc.totalPaise - (await this.getAllocatedTotalAsSourceInTx(tx, businessId, doc.id));
+      if (unused <= 0n) continue;
+      available += unused;
+      if (needed <= 0n) continue;
+      const slice = needed < unused ? needed : unused;
+      slices.push({ docId: doc.id, amountPaise: slice });
+      latestDate = doc.docDate;
+      needed -= slice;
+    }
+    if (needed > 0n) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        `Insufficient customer advance balance${onOrBefore ? ` on ${onOrBefore}` : ''} (available=${bigintToPaise(available)}, requested=${bigintToPaise(amountPaise)})`,
+      );
+    }
+    return { slices, latestDate, remainingPaise: available - amountPaise };
+  }
+
   /**
    * Locks the documents being settled, then checks or computes how much each one receives.
    * Without the lock two concurrent receipts could each see, and consume, the same balance.
@@ -199,6 +293,13 @@ export class SubledgerService {
           `Allocation (${request.amountPaise}) exceeds remaining balance (${bigintToPaise(doc.remainingPaise)}) on ${docType.toLowerCase()} ${doc.docNumber}`,
         );
       }
+      if (docType === 'INVOICE' && doc.docDate > input.asOf) {
+        throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          `Invoice ${doc.docNumber} is dated after this receipt; record the money as an advance and apply it later`,
+        );
+      }
       return { docId: doc.docId, amountPaise };
     });
   }
@@ -260,6 +361,12 @@ export class SubledgerService {
     }
 
     const execute = async (tx: DbTransaction) => {
+      await this.requirePartyInTx(
+        tx,
+        businessId,
+        dto.subledgerType === 'AR' ? 'CUSTOMER' : 'SUPPLIER',
+        dto.counterpartyId,
+      );
       try {
         const lines: JournalLineInput[] = [];
         let docType: 'INVOICE' | 'BILL';
@@ -487,6 +594,7 @@ export class SubledgerService {
     const dto = parseWithZod(RecordReceiptSchema, rawBody);
 
     const execute = async (tx: DbTransaction) => {
+      await this.requirePartyInTx(tx, businessId, 'CUSTOMER', dto.customerId);
       const cashLedgerAccountId = await this.cashBank.resolveLedgerAccountIdInTx(
         tx,
         businessId,
@@ -686,39 +794,21 @@ export class SubledgerService {
         );
       }
 
-      // FIFO open ADVANCE documents for this customer
-      const advDocs = await tx
-        .select()
-        .from(subledgerDocuments)
-        .where(
-          and(
-            eq(subledgerDocuments.businessId, businessId),
-            eq(subledgerDocuments.ledgerType, 'AR'),
-            eq(subledgerDocuments.docType, 'ADVANCE'),
-            eq(subledgerDocuments.partyId, dto.customerId),
-          ),
-        )
-        .orderBy(asc(subledgerDocuments.docDate), asc(subledgerDocuments.createdAt))
-        .for('update');
-
-      let availableTotal = 0n;
-      const availableAdvances: Array<{ docId: string; remaining: bigint }> = [];
-      for (const adv of advDocs) {
-        const used = await this.getAllocatedTotalAsSourceInTx(tx, businessId, adv.id);
-        const rem = adv.totalPaise - used;
-        if (rem > 0n) {
-          availableAdvances.push({ docId: adv.id, remaining: rem });
-          availableTotal += rem;
-        }
-      }
-
-      if (availableTotal < toApply) {
+      if (dto.appliedDate && dto.appliedDate < inv.docDate) {
         throw new ApiException(
-          HttpStatus.CONFLICT,
-          ErrorCodes.CONFLICT,
-          `Insufficient customer advance balance (available=${bigintToPaise(availableTotal)}, requested=${dto.amountPaise})`,
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          'appliedDate cannot be before the invoice date',
         );
       }
+      const { slices, latestDate } = await this.takeAdvancesInTx(
+        tx,
+        businessId,
+        dto.customerId,
+        toApply,
+        dto.appliedDate,
+      );
+      const appliedDate = dto.appliedDate ?? (latestDate > inv.docDate ? latestDate : inv.docDate);
 
       const advAccount = await this.accounts.getByCodeInTx(
         tx,
@@ -730,8 +820,6 @@ export class SubledgerService {
         businessId,
         STARTER_COA_CODES.ACCOUNTS_RECEIVABLE,
       );
-
-      const appliedDate = dto.appliedDate ?? inv.docDate;
 
       const journal = await this.journals.postJournalInTx(tx, {
         businessId,
@@ -762,23 +850,19 @@ export class SubledgerService {
         ],
       });
 
-      let remainingToAllocate = toApply;
       const insertedAllocations: SerializedSubledgerAllocation[] = [];
-      for (const adv of availableAdvances) {
-        if (remainingToAllocate <= 0n) break;
-        const slice = remainingToAllocate < adv.remaining ? remainingToAllocate : adv.remaining;
-        const [allocRow] = await tx
+      for (const slice of slices) {
+        const [row] = await tx
           .insert(subledgerAllocations)
           .values({
             businessId,
-            sourceDocId: adv.docId,
+            sourceDocId: slice.docId,
             targetDocId: inv.id,
-            amountPaise: slice,
+            amountPaise: slice.amountPaise,
             journalEntryId: journal.id,
           })
           .returning();
-        insertedAllocations.push(serializeAllocation(allocRow!));
-        remainingToAllocate -= slice;
+        insertedAllocations.push(serializeAllocation(row!));
       }
 
       return {
@@ -804,6 +888,115 @@ export class SubledgerService {
     return this.db.withTenant(businessId, execute);
   }
 
+  /** Pays unused advance money back out. The advance stays on record, consumed by the refund. */
+  async refundAdvance(
+    businessId: string,
+    actorId: string,
+    correlationId: string,
+    rawBody: unknown,
+    idempotencyKey?: string,
+  ): Promise<{
+    journal: SerializedJournalEntry;
+    refund: DerivedSubledgerDocument;
+    advanceRemainingPaise: number;
+  }> {
+    const dto = parseWithZod(RefundAdvanceSchema, rawBody);
+
+    const execute = async (tx: DbTransaction) => {
+      await this.requirePartyInTx(tx, businessId, 'CUSTOMER', dto.customerId);
+      const cashLedgerAccountId = await this.cashBank.resolveLedgerAccountIdInTx(
+        tx,
+        businessId,
+        dto.cashBankAccountId,
+      );
+      const amount = paiseToBigint(dto.amountPaise);
+      const { slices, remainingPaise } = await this.takeAdvancesInTx(
+        tx,
+        businessId,
+        dto.customerId,
+        amount,
+        dto.refundDate,
+      );
+      const advAccount = await this.accounts.getByCodeInTx(
+        tx,
+        businessId,
+        STARTER_COA_CODES.CUSTOMER_ADVANCES,
+      );
+      const seq = await this.sequences.nextNumber(tx, businessId, 'RFND', dto.refundDate);
+
+      const journal = await this.journals.postJournalInTx(tx, {
+        businessId,
+        actorId,
+        correlationId,
+        entryDate: dto.refundDate,
+        description: `Advance refund ${seq.formatted}: ${dto.reason}`,
+        sourceType: 'ADVANCE_REFUND',
+        eventTypeOverride: 'accounting.subledger.advance_refunded.v1',
+        lines: [
+          {
+            accountId: advAccount.id,
+            debitPaise: dto.amountPaise,
+            creditPaise: 0,
+            memo: dto.reason,
+            partyType: 'CUSTOMER',
+            partyId: dto.customerId,
+          },
+          {
+            accountId: cashLedgerAccountId,
+            debitPaise: 0,
+            creditPaise: dto.amountPaise,
+            memo: dto.reference ?? 'Customer advance refund',
+          },
+        ],
+      });
+
+      const [refund] = await tx
+        .insert(subledgerDocuments)
+        .values({
+          businessId,
+          ledgerType: 'AR',
+          docType: 'REFUND',
+          docNumber: seq.formatted,
+          partyType: 'CUSTOMER',
+          partyId: dto.customerId,
+          journalEntryId: journal.id,
+          docDate: dto.refundDate,
+          dueDate: null,
+          totalPaise: amount,
+        })
+        .returning();
+      await tx.insert(subledgerAllocations).values(
+        slices.map((slice) => ({
+          businessId,
+          sourceDocId: slice.docId,
+          targetDocId: refund!.id,
+          amountPaise: slice.amountPaise,
+          journalEntryId: journal.id,
+        })),
+      );
+
+      return {
+        journal,
+        refund: this.serializeDoc(refund!, amount),
+        advanceRemainingPaise: bigintToPaise(remainingPaise),
+      };
+    };
+
+    if (idempotencyKey && idempotencyKey.trim().length > 0) {
+      const result = await this.idempotency.execute({
+        businessId,
+        actorId,
+        idempotencyKey: idempotencyKey.trim(),
+        payload: { op: 'subledger.advance.refund', body: dto },
+        responseStatus: HttpStatus.CREATED,
+        handler: execute,
+      });
+      return result.response;
+    }
+
+    return this.db.withTenant(businessId, execute);
+  }
+
   async recordSupplierPayment(
     businessId: string,
     actorId: string,
@@ -818,6 +1011,7 @@ export class SubledgerService {
     const dto = parseWithZod(RecordSupplierPaymentSchema, rawBody);
 
     const execute = async (tx: DbTransaction) => {
+      await this.requirePartyInTx(tx, businessId, 'SUPPLIER', dto.supplierId);
       const cashLedgerAccountId = await this.cashBank.resolveLedgerAccountIdInTx(
         tx,
         businessId,

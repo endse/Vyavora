@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
 
 // --- M3 Agent MVP: the single list of things the agent may do ---
 
@@ -52,7 +53,7 @@ export type AgentPolicy = z.infer<typeof AgentPolicySchema>;
 
 // Tool inputs. Strict: a model cannot smuggle in a business, user, role, price override or approval flag.
 const id = z.string().uuid();
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = IsoDateSchema;
 /** Rupees as written by a person ("1250" or "1250.50"); the server converts to paise. */
 const rupees = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
 const quantity = z.string().regex(/^\d{1,9}(\.\d{1,6})?$/);
@@ -177,6 +178,9 @@ export function toJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
     }
     case 'ZodOptional':
       return toJsonSchema(def['innerType'] as z.ZodTypeAny);
+    // A refinement narrows values, not the shape; the server still applies it.
+    case 'ZodEffects':
+      return toJsonSchema(def['schema'] as z.ZodTypeAny);
     case 'ZodArray':
       return { type: 'array', items: toJsonSchema(def['type'] as z.ZodTypeAny) };
     case 'ZodEnum':

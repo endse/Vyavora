@@ -28,6 +28,12 @@ function daysBetween(earlierIso: string, laterIso: string): number {
   return Math.floor((d2 - d1) / 86_400_000);
 }
 
+function toPaise<K extends string>(amounts: Record<K, bigint>): Record<K, number> {
+  return Object.fromEntries(
+    Object.entries<bigint>(amounts).map(([key, value]) => [key, bigintToPaise(value)]),
+  ) as Record<K, number>;
+}
+
 @Injectable()
 export class ReportsService {
   constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
@@ -713,6 +719,145 @@ export class ReportsService {
         },
         totalOutstandingPaise: bigintToPaise(totalOutstanding),
         items,
+      };
+    });
+  }
+
+  /**
+   * One line per document that carries GST, read from the ledger so it cannot disagree with it.
+   * Corrections are separate negative lines. Tax posted by hand has no document: it is reported
+   * as `unlistedTaxPaise` rather than hidden. This is a working register, not a filed return.
+   */
+  async getGstRegister(businessId: string, type: 'SALES' | 'PURCHASE', from: string, to: string) {
+    const C = STARTER_COA_CODES;
+    const sales = type === 'SALES';
+    const [cgst, sgst, igst] = sales
+      ? [C.OUTPUT_CGST, C.OUTPUT_SGST, C.OUTPUT_IGST]
+      : [C.INPUT_CGST, C.INPUT_SGST, C.INPUT_IGST];
+    // Tax collected is a credit, tax claimed a debit.
+    const signed = sales
+      ? sql`(jl.credit_paise - jl.debit_paise)`
+      : sql`(jl.debit_paise - jl.credit_paise)`;
+    const sources = sales
+      ? sql`('AR_INVOICE', 'SALE', 'SALES_RETURN')`
+      : sql`('AP_BILL', 'SUPPLIER_BILL', 'EXPENSE', 'PURCHASE_RETURN')`;
+
+    return this.db.withTenant(businessId, async (tx) => {
+      const meta = await this.getMetadataInTx(tx, businessId, to);
+      const res = await tx.execute(sql`
+        WITH docs AS (
+          SELECT je.id, je.entry_number, je.entry_date::text AS entry_date,
+            COALESCE(orig.source_type, je.source_type) AS source_type,
+            COALESCE(orig.source_id, je.source_id) AS source_id,
+            orig.id IS NOT NULL AS is_reversal
+          FROM journal_entries je
+          LEFT JOIN journal_entries orig
+            ON orig.business_id = je.business_id AND orig.id = je.reversal_of_entry_id
+          WHERE je.business_id = ${businessId} AND je.status IN ('POSTED', 'REVERSED')
+            AND je.entry_date BETWEEN ${from} AND ${to}
+            AND COALESCE(orig.source_type, je.source_type) IN ${sources}
+        ), amounts AS (
+          SELECT jl.journal_entry_id,
+            COALESCE(SUM(${signed}) FILTER (WHERE coa.code = ${cgst}), 0) AS cgst,
+            COALESCE(SUM(${signed}) FILTER (WHERE coa.code = ${sgst}), 0) AS sgst,
+            COALESCE(SUM(${signed}) FILTER (WHERE coa.code = ${igst}), 0) AS igst,
+            COALESCE(SUM(jl.credit_paise - jl.debit_paise)
+              FILTER (WHERE coa.code = ${C.ACCOUNTS_PAYABLE}), 0) AS payable,
+            SUM(jl.debit_paise) AS debits
+          FROM journal_lines jl
+          JOIN docs ON docs.id = jl.journal_entry_id
+          JOIN chart_of_accounts coa ON coa.business_id = jl.business_id AND coa.id = jl.account_id
+          WHERE jl.business_id = ${businessId}
+          GROUP BY jl.journal_entry_id
+        )
+        SELECT d.id, d.entry_number, d.entry_date, d.source_type, d.is_reversal,
+          a.cgst, a.sgst, a.igst,
+          -- Bills and purchase returns also move stock value, so only what the supplier is owed counts.
+          CASE WHEN d.source_type IN ('AP_BILL', 'SUPPLIER_BILL', 'PURCHASE_RETURN') THEN a.payable
+            WHEN (d.source_type = 'SALES_RETURN') <> d.is_reversal THEN -a.debits
+            ELSE a.debits END AS total,
+          COALESCE(s.invoice_number, sr.credit_note_number, sb.bill_number, ex.expense_number,
+            pr.debit_note_number, sd.doc_number, d.entry_number) AS doc_number,
+          sb.supplier_invoice_number,
+          COALESCE(bc.display_name, bs.display_name) AS party_name,
+          COALESCE(bc.gstin, bs.gstin) AS party_gstin
+        FROM docs d
+        JOIN amounts a ON a.journal_entry_id = d.id
+        LEFT JOIN LATERAL (
+          SELECT doc_number, party_id FROM subledger_documents
+          WHERE business_id = ${businessId} AND journal_entry_id = d.id
+            AND doc_type IN ('INVOICE', 'BILL', 'CREDIT_NOTE', 'DEBIT_NOTE')
+          LIMIT 1
+        ) sd ON TRUE
+        LEFT JOIN sales_returns sr ON d.source_type = 'SALES_RETURN'
+          AND sr.business_id = ${businessId} AND sr.id::text = d.source_id
+        LEFT JOIN sales s ON s.business_id = ${businessId}
+          AND d.source_type = 'SALE' AND s.id::text = d.source_id
+        LEFT JOIN sales returned ON returned.business_id = ${businessId} AND returned.id = sr.sale_id
+        LEFT JOIN supplier_bills sb ON d.source_type = 'SUPPLIER_BILL'
+          AND sb.business_id = ${businessId} AND sb.id::text = d.source_id
+        LEFT JOIN purchase_returns pr ON d.source_type = 'PURCHASE_RETURN'
+          AND pr.business_id = ${businessId} AND pr.id::text = d.source_id
+        LEFT JOIN expenses ex ON d.source_type = 'EXPENSE'
+          AND ex.business_id = ${businessId} AND ex.id::text = d.source_id
+        LEFT JOIN business_customers bc ON bc.business_id = ${businessId}
+          AND bc.id = COALESCE(s.customer_id, returned.customer_id, sd.party_id)
+        LEFT JOIN business_suppliers bs ON bs.business_id = ${businessId}
+          AND bs.id = COALESCE(sb.supplier_id, pr.supplier_id, ex.supplier_id, sd.party_id)
+        -- A return after the GST deadline repays the customer but does not reduce the tax.
+        WHERE sr.gst_adjusted IS DISTINCT FROM FALSE
+        ORDER BY d.entry_date, d.entry_number
+      `);
+
+      const totals = { taxablePaise: 0n, cgstPaise: 0n, sgstPaise: 0n, igstPaise: 0n, totalPaise: 0n };
+      const entries = [];
+      for (const r of res.rows as Array<Record<string, string | boolean | null>>) {
+        const amounts = {
+          cgstPaise: BigInt(String(r.cgst)),
+          sgstPaise: BigInt(String(r.sgst)),
+          igstPaise: BigInt(String(r.igst)),
+          totalPaise: BigInt(String(r.total)),
+          taxablePaise: 0n,
+        };
+        amounts.taxablePaise =
+          amounts.totalPaise - amounts.cgstPaise - amounts.sgstPaise - amounts.igstPaise;
+        // Goods sent back before they were billed never entered the register.
+        if (amounts.totalPaise === 0n) continue;
+        for (const key of Object.keys(totals) as Array<keyof typeof totals>) totals[key] += amounts[key];
+        entries.push({
+          journalEntryId: String(r.id),
+          entryDate: String(r.entry_date),
+          docNumber: String(r.doc_number),
+          supplierInvoiceNumber: r.supplier_invoice_number ? String(r.supplier_invoice_number) : null,
+          sourceType: String(r.source_type),
+          isReversal: r.is_reversal === true,
+          partyName: r.party_name ? String(r.party_name) : null,
+          partyGstin: r.party_gstin ? String(r.party_gstin) : null,
+          ...toPaise(amounts),
+        });
+      }
+
+      const ledger = await tx.execute(sql`
+        SELECT COALESCE(SUM(${signed}), 0) AS tax
+        FROM journal_lines jl
+        JOIN journal_entries je ON je.business_id = jl.business_id AND je.id = jl.journal_entry_id
+        JOIN chart_of_accounts coa ON coa.business_id = jl.business_id AND coa.id = jl.account_id
+        WHERE jl.business_id = ${businessId} AND je.status IN ('POSTED', 'REVERSED')
+          AND je.entry_date BETWEEN ${from} AND ${to}
+          AND coa.code IN (${cgst}, ${sgst}, ${igst})
+      `);
+      const ledgerTax = BigInt((ledger.rows[0] as { tax: string }).tax);
+      return {
+        ...meta,
+        type,
+        from,
+        to,
+        entries,
+        totals: toPaise(totals),
+        ledgerTaxPaise: bigintToPaise(ledgerTax),
+        unlistedTaxPaise: bigintToPaise(
+          ledgerTax - totals.cgstPaise - totals.sgstPaise - totals.igstPaise,
+        ),
       };
     });
   }

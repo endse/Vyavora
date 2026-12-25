@@ -277,8 +277,8 @@ export const subledgerDocuments = pgTable(
     }),
     check('chk_subledger_documents_ledger_type', sql`${t.ledgerType} IN ('AR', 'AP')`),
     check(
-      'chk_subledger_documents_doc_type',
-      sql`${t.docType} IN ('INVOICE', 'BILL', 'RECEIPT', 'PAYMENT', 'ADVANCE', 'CREDIT_NOTE', 'DEBIT_NOTE')`,
+      'subledger_documents_doc_type_check',
+      sql`${t.docType} IN ('INVOICE', 'BILL', 'RECEIPT', 'PAYMENT', 'ADVANCE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'REFUND')`,
     ),
     check('chk_subledger_documents_party_type', sql`${t.partyType} IN ('CUSTOMER', 'SUPPLIER')`),
     check('chk_subledger_documents_total_pos', sql`${t.totalPaise} > 0`),

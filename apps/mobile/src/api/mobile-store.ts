@@ -232,17 +232,18 @@ export async function approveQuickStocktake(baseUrl: string, session: MobileSess
 
 export async function loginLiveMobileStore(
   baseUrl: string,
-  email: string,
+  emailOrPhone: string,
   password: string,
   fetchImpl: typeof fetch = fetch,
   totpCode?: string,
 ): Promise<MobileSession> {
+  const identity = emailOrPhone.includes('@') ? { email: emailOrPhone.trim() } : { phone: emailOrPhone };
   const login = await apiReq<{ accessToken: string; user: { email: string } }>(
     baseUrl,
     'POST',
     '/api/v1/auth/login',
     undefined,
-    { email, password, ...(totpCode ? { totpCode } : {}) },
+    { ...identity, password, ...(totpCode ? { totpCode } : {}) },
     undefined,
     fetchImpl,
   );

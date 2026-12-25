@@ -465,7 +465,8 @@ export class AgentActionsService {
             eq(agentActions.businessId, actor.businessId),
             eq(agentActions.id, row.id),
             eq(agentActions.status, row.status),
-            eq(agentActions.updatedAt, row.updatedAt),
+            // PostgreSQL keeps microseconds and a JS Date only milliseconds, so compare at that precision.
+            sql`date_trunc('milliseconds', ${agentActions.updatedAt}) = ${row.updatedAt.toISOString()}::timestamptz`,
           ),
         )
         .returning();

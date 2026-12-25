@@ -9,6 +9,8 @@ import {
   CreateRoleSchema,
   CreateSubledgerInvoiceSchema,
   InviteMemberSchema,
+  IsoDateSchema,
+  LoginPhoneSchema,
   LoginSchema,
   RecordReceiptSchema,
   RecordSupplierPaymentSchema,
@@ -342,5 +344,33 @@ describe('accounting DTO contracts', () => {
         ifscCode: 'HDFC0001234',
       }).type,
     ).toBe('BANK');
+  });
+});
+
+describe('sign-in and dates', () => {
+  it('stores one form of a mobile number and refuses anything else', () => {
+    for (const written of ['9876543210', '09876543210', '+91 98765 43210', '91-9876543210']) {
+      expect(LoginPhoneSchema.parse(written)).toBe('+919876543210');
+    }
+    expect(LoginPhoneSchema.parse('9123456789')).toBe('+919123456789');
+    expect(LoginPhoneSchema.parse('+44 7700 900123')).toBe('+447700900123');
+    for (const bad of ['12345', '5876543210', 'owner', '']) {
+      expect(LoginPhoneSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it('takes an email or a mobile number, never both or neither', () => {
+    const password = 'x';
+    expect(LoginSchema.safeParse({ email: 'a@b.in', password }).success).toBe(true);
+    expect(LoginSchema.safeParse({ phone: '9876543210', password }).success).toBe(true);
+    expect(LoginSchema.safeParse({ password }).success).toBe(false);
+    expect(LoginSchema.safeParse({ email: 'a@b.in', phone: '9876543210', password }).success).toBe(false);
+  });
+
+  it('refuses dates that do not exist', () => {
+    expect(IsoDateSchema.safeParse('2028-02-29').success).toBe(true);
+    for (const bad of ['2026-02-29', '2026-13-01', '26-01-01']) {
+      expect(IsoDateSchema.safeParse(bad).success).toBe(false);
+    }
   });
 });

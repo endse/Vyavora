@@ -174,6 +174,17 @@ export const sessions = pgTable('sessions', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const securityAlerts = pgTable('security_alerts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  deviceInfo: jsonb('device_info').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+});
+
 export const mfaFactors = pgTable('mfa_factors', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id')

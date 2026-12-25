@@ -5,14 +5,22 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiException } from './api.exception';
 import type { CorrelatedRequest } from './correlation.middleware';
 import { ErrorCodes, type ErrorCode } from './error-codes';
 
+/** Values PostgreSQL could not read as the column's type: bad dates, ids or out-of-range numbers. */
+const PG_BAD_VALUE = new Set(['22007', '22008', '22P02', '22003']);
+/** Deadlock or serialization failure: nothing was written, so the same request can be sent again. */
+const PG_RETRY = new Set(['40P01', '40001']);
+
 @Catch()
 export class GlobalHttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(GlobalHttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
@@ -44,6 +52,24 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
             : exception.message;
       code = statusToErrorCode(status);
       retryable = status >= 500 || status === HttpStatus.TOO_MANY_REQUESTS;
+    } else {
+      const e = exception as { code?: unknown; cause?: { code?: unknown } } | null;
+      const pgCode = String(e?.cause?.code ?? e?.code ?? '');
+      if (PG_BAD_VALUE.has(pgCode)) {
+        status = HttpStatus.BAD_REQUEST;
+        code = ErrorCodes.VALIDATION_ERROR;
+        message = 'A date, id or number in the request is not valid';
+      } else if (PG_RETRY.has(pgCode)) {
+        status = HttpStatus.CONFLICT;
+        code = ErrorCodes.CONFLICT;
+        message = 'Another change was being saved at the same time; try again';
+        retryable = true;
+      }
+      // The query text and its values stay out of the log: they can hold personal data.
+      const root = e?.cause instanceof Error ? e.cause : exception;
+      const text = `${correlationId} ${pgCode} ${root instanceof Error ? root.stack : typeof root}`;
+      if (status === HttpStatus.INTERNAL_SERVER_ERROR) this.logger.error(text);
+      else this.logger.warn(text);
     }
 
     res.status(status).json({

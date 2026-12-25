@@ -5,7 +5,7 @@
   "description": "Vyavora NestJS modular monolith API",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "ts-node src/main.ts",
+    "dev": "ts-node --files src/main.ts",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

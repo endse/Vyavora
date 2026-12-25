@@ -231,6 +231,16 @@ export class AccountingController {
     return this.subledger.applyAdvance(businessId, userId, correlationId, body, idempotencyKey);
   }
 
+  // Money leaves the business, so taking receipts is not enough authority.
+  @Post('subledger/advances/refund')
+  @RequirePermissions('accounting.subledger.write', 'accounting.journals.reverse')
+  @HttpCode(HttpStatus.CREATED)
+  async refundAdvance(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const { businessId, userId, correlationId } = requireAuth(req);
+    const idempotencyKey = req.header('idempotency-key');
+    return this.subledger.refundAdvance(businessId, userId, correlationId, body, idempotencyKey);
+  }
+
   @Post('subledger/payments')
   @RequirePermissions('accounting.subledger.write')
   @HttpCode(HttpStatus.CREATED)

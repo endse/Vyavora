@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
 import { NonNegativePaiseSchema } from './money.js';
 import { NonNegativeQuantityDecimalSchema } from './commerce.js';
 
@@ -47,7 +48,7 @@ export const UpdateProductSchema = z
     hsnSac: z.string().trim().max(20).optional(),
     taxRatePercent: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/).optional(),
     /** First day a changed tax rate applies; defaults to today. */
-    taxEffectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    taxEffectiveFrom: IsoDateSchema.optional(),
     reorderLevel: NonNegativeQuantityDecimalSchema.optional(),
     isPublished: z.boolean().optional(),
     status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),

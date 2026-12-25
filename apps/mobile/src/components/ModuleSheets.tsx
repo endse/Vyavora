@@ -190,7 +190,7 @@ export function ModuleSheets({
             {kind === 'auth' && (
               <>
                 <Text style={styles.muted}>Sign in to PostgreSQL 17 or seed a live demo store.</Text>
-                <TextInput style={styles.input} placeholder="Email" placeholderTextColor={palette.faint} value={email} onChangeText={setEmail} autoCapitalize="none" />
+                <TextInput style={styles.input} placeholder="Email or mobile number" placeholderTextColor={palette.faint} value={email} onChangeText={setEmail} autoCapitalize="none" />
                 <TextInput style={styles.input} placeholder="Password" placeholderTextColor={palette.faint} value={password} onChangeText={setPassword} secureTextEntry />
                 <TextInput style={styles.input} placeholder="Authenticator code (if enabled)" placeholderTextColor={palette.faint} value={totpCode} onChangeText={setTotpCode} keyboardType="number-pad" maxLength={6} />
                 <Pressable style={styles.primaryBtn} disabled={busy} onPress={() => void runAction(async () => { await onLogin(email, password, totpCode.trim() || undefined); setTotpCode(''); onClose(); })}>

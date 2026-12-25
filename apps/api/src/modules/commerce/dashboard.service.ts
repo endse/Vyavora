@@ -203,7 +203,7 @@ export class DashboardService {
             - (SELECT COALESCE(SUM(d.total_paise - COALESCE((
                 SELECT SUM(a.amount_paise) FROM subledger_allocations a
                 WHERE a.business_id = d.business_id AND a.source_doc_id = d.id), 0)), 0)
-              FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type = 'DEBIT_NOTE') AS payables_paise,
+              FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.doc_type IN ('DEBIT_NOTE', 'PAYMENT')) AS payables_paise,
           (SELECT COUNT(*)::int FROM business_customers WHERE business_id = ${businessId}) AS customer_count,
           (SELECT COUNT(*)::int FROM business_suppliers WHERE business_id = ${businessId}) AS supplier_count,
           (SELECT COUNT(*)::int FROM products WHERE business_id = ${businessId}) AS product_count,

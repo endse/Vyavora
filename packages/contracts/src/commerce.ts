@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IsoDateSchema } from './dates.js';
 import {
   NonNegativePaiseSchema,
   PositivePaiseSchema,
@@ -6,17 +7,9 @@ import {
   RateDecimalSchema,
 } from './money.js';
 
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
-const IsoDateSchema = z
-  .string()
-  .regex(ISO_DATE_REGEX, 'Date must be in YYYY-MM-DD format')
-  .refine((v) => {
-    const d = new Date(`${v}T00:00:00Z`);
-    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
-  }, 'Date must be a real calendar date');
 /** Two-digit GST state code, e.g. 27 for Maharashtra. */
 export const GstStateCodeSchema = z.string().regex(/^\d{2}$/, 'State code must be 2 digits');
 
