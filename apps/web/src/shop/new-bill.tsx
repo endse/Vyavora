@@ -263,7 +263,7 @@ export function NewBillPage({ onSaved }: { onSaved: (id: string) => void }) {
   );
 }
 
-function ItemSearch({ items, loading, error, onRetry, onAdd, onNew, inputRef }: {
+export function ItemSearch({ items, loading, error, onRetry, onAdd, onNew, inputRef, priceOf = (i) => i.sellingPricePaise, autoFocus = true }: {
   items: ShopItem[];
   loading: boolean;
   error: string;
@@ -271,6 +271,8 @@ function ItemSearch({ items, loading, error, onRetry, onAdd, onNew, inputRef }: 
   onAdd: (item: ShopItem) => void;
   onNew: (name: string) => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  priceOf?: (item: ShopItem) => number;
+  autoFocus?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
@@ -286,7 +288,7 @@ function ItemSearch({ items, loading, error, onRetry, onAdd, onNew, inputRef }: 
       <SearchBox
         label="Search item to add"
         inputRef={inputRef}
-        autoFocus
+        autoFocus={autoFocus}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -319,7 +321,7 @@ function ItemSearch({ items, loading, error, onRetry, onAdd, onNew, inputRef }: 
                     >
                       <span className="text-[16px] font-medium">{item.name}</span>
                       <span className="shrink-0 text-right text-[15px]">
-                        {item.sellingPricePaise > 0 ? money(item.sellingPricePaise) : 'No price yet'}
+                        {priceOf(item) > 0 ? money(priceOf(item)) : 'No price yet'}
                         <span className={cn('block text-[14px]', Number(item.onHandQty) > 0 ? 'text-muted' : 'text-warning')}>
                           {qtyText(item.onHandQty)} {unitLabel(item.unitCode)} in stock
                         </span>

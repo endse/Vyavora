@@ -1,12 +1,11 @@
 import { emptyParty, readParty, rupeesText, searchByWords, withoutNulls, type PartyForm } from '@vyavora/contracts';
 import { Plus } from 'lucide-react-native';
-import { useState, type ReactElement } from 'react';
+import { useState, type ComponentProps, type ReactElement } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
-import { recordQuickPayment } from '../api/mobile-store';
-import { Field, Screen, SubmitButton } from '../components/form';
-import { newIdempotencyKey, parsePaise } from '../lib/input';
+import { Field, SubmitButton } from '../components/form';
 import { themed } from '../theme';
 import { BillRow, type BillSummary } from './bills';
+import { SupplierPayments } from './purchases';
 import { Btn, Card, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -65,12 +64,11 @@ export function PartiesScreen({ kind, onBack }: { kind: PartyKind; onBack?: () =
 
 export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): ReactElement {
   const w = words[kind];
-  const { back, replace, toast, changed } = useShop();
+  const { back, go, replace, toast, changed } = useShop();
   const isNew = id === 'new';
-  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; purchases?: BillSummary[]; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number }> }>(
+  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; purchases?: BillSummary[]; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; duePaise: number }>; payments?: ComponentProps<typeof SupplierPayments>['payments'] }>(
     isNew ? null : `${w.api}/${id}`,
   );
-  const [paying, setPaying] = useState(false);
   const party = data?.[kind];
 
   if (isNew) {
@@ -96,7 +94,7 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
           {party.outstandingPaise !== undefined && (
             <Card title={party.outstandingPaise < 0 ? w.ahead : w.owes}>
               <Text style={ui.figure}>{money(Math.abs(party.outstandingPaise))}</Text>
-              {kind === 'customer' && party.outstandingPaise > 0 && <Btn label="Record cash received" onPress={() => setPaying(true)} />}
+              <Btn label={kind === 'customer' ? 'Receive payment' : 'Pay supplier'} look={party.outstandingPaise > 0 ? 'primary' : 'secondary'} onPress={() => go({ name: 'payment', kind, partyId: party.id })} />
             </Card>
           )}
           <Card title="Details">
@@ -117,45 +115,15 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
             </View>
           ) : kind === 'supplier' && data.bills?.length ? (
             <View style={ui.list}>
-              {data.bills.map((b) => <Row key={b.id} title={b.supplierInvoiceNumber || b.billNumber} sub={showDate(b.billDate)} right={money(b.totalPaise)} />)}
+              {data.bills.map((b) => <Row key={b.id} title={b.supplierInvoiceNumber || b.billNumber} sub={showDate(b.billDate)} right={money(b.totalPaise)} rightSub={b.duePaise > 0 ? `${money(b.duePaise)} to pay` : 'Paid'} rightWarn={b.duePaise > 0} onPress={() => go({ name: 'purchase', id: b.id })} />)}
             </View>
           ) : (
             <Nothing>{kind === 'customer' ? 'No bills for this customer yet.' : 'No bills from this supplier yet.'}</Nothing>
           )}
-          {paying && <CashReceived party={party} onClose={() => setPaying(false)} />}
+          {kind === 'supplier' && <SupplierPayments payments={data.payments ?? []} />}
         </>
       )}
     </Page>
-  );
-}
-
-function CashReceived({ party, onClose }: { party: Party; onClose: () => void }): ReactElement {
-  const { apiBaseUrl, session, toast, changed } = useShop();
-  const [amount, setAmount] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  // Trying again sends the same key, so the payment is saved once.
-  const [key] = useState(newIdempotencyKey);
-  const save = async () => {
-    const paise = parsePaise(amount);
-    if (!paise) return setError('Enter the amount in rupees, like 500.');
-    setSaving(true);
-    try {
-      await recordQuickPayment(apiBaseUrl, session, party.id, paise, key);
-      toast(`${money(paise)} received from ${party.displayName}`);
-      changed();
-      onClose();
-    } catch (e) {
-      setError(`Not saved. ${errorText(e)}`);
-      setSaving(false);
-    }
-  };
-  return (
-    <Screen title="Cash received" onBack={() => !saving && onClose()}>
-      <Text style={ui.muted}>{party.displayName} owes you {money(party.outstandingPaise ?? 0)}.</Text>
-      <Field label="Amount (₹)" keyboardType="decimal-pad" autoFocus value={amount} onChangeText={(t) => { setAmount(t); setError(''); }} error={error} />
-      <SubmitButton label="Save" busy={saving} onPress={() => void save()} />
-    </Screen>
   );
 }
 

@@ -8,7 +8,7 @@ import {
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const item = (n: number, name: string, sellingPricePaise = 0): ShopItem => ({
   productId: id(n), variantId: id(n), name, hsnSac: null, taxRatePercent: '18.0000', unitCode: 'PCS', sellingPricePaise,
-  priceIncludesTax: true, onHandQty: '5.000000', sku: `P-${n}`, barcode: null, reviewNote: null,
+  priceIncludesTax: true, lastCostPaise: 0, onHandQty: '5.000000', sku: `P-${n}`, barcode: null, reviewNote: null,
 });
 const quote = (totalPaise: number): BillQuote => ({
   subtotalPaise: totalPaise, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, totalPaise, lines: [], warnings: [],

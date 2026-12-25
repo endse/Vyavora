@@ -17,8 +17,13 @@ import { ImportProductsPage } from './shop/import-products';
 import { ShopLayout } from './shop/layout';
 import { NewBillPage } from './shop/new-bill';
 import { PartiesPage, PartyPage } from './shop/parties';
+import { NewPurchasePage, type PurchaseSource } from './shop/new-purchase';
+import { PaymentPage } from './shop/payments';
 import { NewProductPage, ProductsPage } from './shop/products';
+import { OrderPage, PurchasePage, PurchasesPage } from './shop/purchases';
+import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
 import { MorePage, SettingsPage } from './shop/settings';
+import { CountPage, CountsPage, StockPage } from './shop/stock';
 
 export interface AppProps {
   apiStatus?: ApiHealthStatus;
@@ -51,19 +56,40 @@ function EarlierScreen({ name }: { name: string }): ReactElement {
   );
 }
 
+/** /purchases/new, or /purchases/new/ goods, order, grn/<id>, po/<id> and po-goods/<id>. */
+function purchaseSource(from?: string, id?: string): PurchaseSource {
+  if (from === 'goods') return { kind: 'GOODS' };
+  if (from === 'order') return { kind: 'ORDER' };
+  if (from === 'grn') return { kind: 'BILL', grnId: id };
+  if (from === 'po') return { kind: 'BILL', poId: id };
+  if (from === 'po-goods') return { kind: 'GOODS', poId: id };
+  return { kind: 'BILL' };
+}
+
 function ShopScreen({ pathname }: { pathname: string }): ReactElement {
-  const [, place = '', id] = pathname.split('/');
+  const [, place = '', id, sub, subId] = pathname.split('/');
   const [savedId, setSavedId] = useState('');
   switch (place) {
     case 'bill':
       return <NewBillPage onSaved={setSavedId} />;
     case 'bills':
+      if (id && sub === 'return') return <SaleReturnPage key={id} id={id} />;
       return id ? <BillPage key={id} id={id} justSaved={id === savedId} /> : <BillsPage />;
     case 'customers':
     case 'suppliers': {
       const kind = place === 'customers' ? 'customer' : 'supplier';
       return id ? <PartyPage key={id} kind={kind} id={id} /> : <PartiesPage key={kind} kind={kind} />;
     }
+    case 'purchases': {
+      if (!id) return <PurchasesPage />;
+      if (id === 'new') return <NewPurchasePage key={pathname} source={purchaseSource(sub, subId)} />;
+      if (id === 'order' && sub) return <OrderPage key={sub} id={sub} />;
+      return sub === 'return' ? <PurchaseReturnPage key={id} id={id} /> : <PurchasePage key={id} id={id} />;
+    }
+    case 'payments':
+      return <PaymentPage key={pathname} kind={id === 'pay' ? 'supplier' : 'customer'} partyId={sub} />;
+    case 'stock':
+      return id !== 'count' ? <StockPage /> : sub ? <CountPage key={sub} id={sub} /> : <CountsPage />;
     case 'products':
       return id === 'import' ? <ImportProductsPage /> : id === 'new' ? <NewProductPage /> : <ProductsPage />;
     case 'more':

@@ -1,19 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { todayIst } from '../src/lib/dates';
-import { newIdempotencyKey, parsePaise } from '../src/lib/input';
-
-describe('typed amounts', () => {
-  it.each([
-    ['96.50', 9650],
-    ['96.5', 9650],
-    ['1,250', 125000],
-    [' ₹ 19.99 ', 1999],
-  ])('%s is %i paise', (text, paise) => expect(parsePaise(text)).toBe(paise));
-
-  it.each(['', '0', '0.00', '-5', '1.234', 'abc', '1e3', '12.', '.5'])('"%s" is refused', (text) =>
-    expect(parsePaise(text)).toBeNull(),
-  );
-});
+import { newIdempotencyKey } from '../src/lib/input';
 
 it('uses the date in India', () => {
   expect(todayIst(new Date('2026-12-24T18:29:00Z'))).toBe('2026-12-24');

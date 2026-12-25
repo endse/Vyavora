@@ -5,7 +5,6 @@ import {
   logoutMobile,
   MobileApiError,
   onSessionChange,
-  recordQuickPayment,
   setCurrentSession,
   shopRequest,
   withSignIn,
@@ -115,33 +114,6 @@ describe('signing in on the phone', () => {
   });
 });
 
-describe('recording a customer payment on the phone', () => {
-  const fresh = { ...signedIn, accessToken: 'new' };
-
-  it('puts it in the cash till, never a bank account, and sends the same key each time', async () => {
-    reply = (path) =>
-      path.endsWith('cash-bank-accounts')
-        ? ok([
-            { id: 'bank', accountKind: 'BANK', isActive: true },
-            { id: 'till', accountKind: 'CASH', isActive: true },
-          ])
-        : ok({});
-    await recordQuickPayment('http://api', fresh, 'c1', 9650, 'key-1', fetchImpl);
-    await recordQuickPayment('http://api', fresh, 'c1', 9650, 'key-1', fetchImpl);
-    const receipts = calls.filter((c) => c.path.endsWith('/receipts'));
-    expect(receipts.map((r) => r.key)).toEqual(['key-1', 'key-1']);
-    expect(receipts[0]!.body).toMatchObject({ customerId: 'c1', cashBankAccountId: 'till', amountPaise: 9650 });
-  });
-
-  it('explains when the same form was already saved with other details', async () => {
-    reply = (path) =>
-      path.endsWith('cash-bank-accounts')
-        ? ok([{ id: 'till', accountKind: 'CASH', isActive: true }])
-        : failed(409, 'IDEMPOTENCY_CONFLICT', 'Key reused');
-    await expect(recordQuickPayment('http://api', fresh, 'c1', 1, 'k', fetchImpl)).rejects.toThrow('may already be saved');
-  });
-});
-
 
 it("reads the shop's details from the server's reply", async () => {
   reply = () => ok({ business: { displayName: 'Shop', billTrialCopy: true } });
@@ -156,6 +128,14 @@ describe('requests from the shop screens', () => {
       status: 409, details: { limitPaise: 500 },
     });
     expect(calls).toEqual([{ path: '/api/v1/commerce/sales', token: 'new', key: 'k1', body: {} }]);
+  });
+
+  it('says a payment may already be saved when its key was used with other details', async () => {
+    setCurrentSession({ ...signedIn, accessToken: 'new' });
+    reply = () => failed(409, 'IDEMPOTENCY_CONFLICT', 'Key reused');
+    await expect(
+      shopRequest('http://api', '/commerce/payments/received', { method: 'POST', body: { amountPaise: 1 }, idempotencyKey: 'k' }, fetchImpl),
+    ).rejects.toThrow('may already be saved');
   });
 
   it('renews an expired sign-in before downloading a bill again', async () => {

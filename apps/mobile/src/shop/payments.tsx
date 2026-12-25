@@ -1,0 +1,82 @@
+import { PAYMENT_LABELS, PAYMENT_MODES, balanceAfter, emptyPayment, parseRupees, readPayment, rupeesText, type PaymentForm } from '@vyavora/contracts';
+import { useRef, useState, type ReactElement } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Field, SubmitButton } from '../components/form';
+import { todayIst } from '../lib/dates';
+import { newIdempotencyKey } from '../lib/input';
+import { palette, themed } from '../theme';
+import type { Party, PartyKind } from './parties';
+import { DatePicker, PartyPicker, failureText } from './pickers';
+import { Btn, Card, Choices, Notice, Page, money, styles as ui } from './ui';
+import { useLoad, useShop } from './use-shop';
+
+const words = {
+  customer: { title: 'Receive payment', api: '/commerce/payments/received', idField: 'customerId', how: 'Received by', done: 'received' },
+  supplier: { title: 'Pay supplier', api: '/commerce/payments/made', idField: 'supplierId', how: 'Paid by', done: 'paid' },
+};
+
+export function PaymentScreen({ kind, partyId }: { kind: PartyKind; partyId: string | null }): ReactElement {
+  const w = words[kind];
+  const { api, back, replace, toast, changed } = useShop();
+  const parties = useLoad<Record<string, Party[]>>(`/commerce/${kind}s`);
+  const [chosen, setChosen] = useState(partyId);
+  const owed = parties.data?.[`${kind}s`]?.find((p) => p.id === chosen)?.outstandingPaise ?? 0;
+  const [form, setForm] = useState<PaymentForm>(emptyPayment);
+  const [dateOk, setDateOk] = useState(true);
+  const [key] = useState(newIdempotencyKey);
+  const [problem, setProblem] = useState('');
+  const [saving, setSaving] = useState(false);
+  const sending = useRef(false);
+  const amount = parseRupees(form.amount);
+  const put = (patch: Partial<PaymentForm>) => {
+    setForm((f) => ({ ...f, ...patch }));
+    setProblem('');
+  };
+
+  const save = async () => {
+    const read = readPayment(form, todayIst());
+    if (!chosen) return setProblem(`Choose the ${kind}.`);
+    if (!read.ok) return setProblem(read.text);
+    if (!dateOk) return setProblem('Check the date.');
+    if (sending.current) return;
+    sending.current = true;
+    setSaving(true);
+    try {
+      await api(w.api, { method: 'POST', idempotencyKey: key, body: { [w.idField]: chosen, ...read.body } });
+      toast(`${money(read.body.amountPaise)} ${w.done}`);
+      changed();
+      if (partyId === chosen) back();
+      else replace({ name: 'party', kind, id: chosen });
+    } catch (e) {
+      setProblem(failureText(e));
+      sending.current = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Page title={w.title} onBack={back}>
+      <PartyPicker kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); setProblem(''); }} />
+      <Card>
+        <Field label="Amount (₹)" keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => put({ amount: t })} />
+        {owed > 0 && <Btn label={`All ${money(owed)}`} onPress={() => put({ amount: rupeesText(owed) })} />}
+        {chosen !== null && Boolean(amount) && <Text accessibilityLiveRegion="polite" style={ui.muted}>{balanceAfter(kind, owed, amount!)}</Text>}
+        <View style={styles.group}>
+          <Text style={styles.label}>{w.how}</Text>
+          <Choices label={w.how} even value={form.mode} options={PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_LABELS[m] }))} onChange={(mode) => put({ mode })} />
+        </View>
+        {form.mode !== 'CASH' && <Field label="Reference number (if any)" maxLength={120} autoCorrect={false} value={form.reference} onChangeText={(t) => put({ reference: t })} />}
+        <DatePicker label="Date" value={form.date} onChange={(date, ok) => { put({ date }); setDateOk(ok); }} />
+      </Card>
+      {problem !== '' && <Notice look="problem">{problem}</Notice>}
+      <SubmitButton label="Save payment" busy={saving} onPress={() => void save()} />
+    </Page>
+  );
+}
+
+const styles = themed(() =>
+  StyleSheet.create({
+    group: { gap: 8 },
+    label: { color: palette.text, fontSize: 15, fontWeight: '500' },
+  }),
+);

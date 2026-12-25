@@ -10,3 +10,5 @@ export * from './envelope.js';
 export * from './platform-features.js';
 export * from './agent.js';
 export * from './shop-billing.js';
+export * from './purchases.js';
+export * from './shop-purchasing.js';

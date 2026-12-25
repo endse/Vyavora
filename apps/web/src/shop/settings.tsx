@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BarChart3, BookOpenText, CheckCheck, ChevronRight, Package, ShoppingCart, WalletCards } from 'lucide-react';
+import { BarChart3, BookOpenText, CheckCheck, ChevronRight, WalletCards } from 'lucide-react';
 import { BusinessDetailsForm } from '@/components/business-details-form';
 import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
@@ -46,8 +46,6 @@ export function SettingsPage() {
 }
 
 const EARLIER = [
-  { href: '/command/purchases', label: 'Purchases and supplier bills', icon: ShoppingCart },
-  { href: '/command/inventory', label: 'Stock', icon: Package },
   { href: '/command/expenses', label: 'Expenses', icon: WalletCards },
   { href: '/command/accounting', label: 'Accounts', icon: BookOpenText },
   { href: '/command/analytics', label: 'Charts', icon: BarChart3 },

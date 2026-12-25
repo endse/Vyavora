@@ -1,4 +1,4 @@
-import { BarChart3, BookOpenText, CheckCheck, ChevronRight, FileText, FlaskConical, Settings, Sparkles, Truck, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, BookOpenText, CheckCheck, ChevronRight, FlaskConical, Settings, ShoppingCart, Sparkles, Truck, Warehouse, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, logoutMobile } from '../api/mobile-store';
@@ -9,11 +9,12 @@ import { Btn, Card, Choices, Page, Row, styles as ui } from './ui';
 import { useLoad, useShop, type Route } from './use-shop';
 
 const MAIN: Array<{ label: string; icon: LucideIcon; route: Route }> = [
+  { label: 'Purchases', icon: ShoppingCart, route: { name: 'purchases' } },
   { label: 'Suppliers', icon: Truck, route: { name: 'suppliers' } },
+  { label: 'Stock', icon: Warehouse, route: { name: 'stock' } },
   { label: 'Settings', icon: Settings, route: { name: 'settings' } },
 ];
 const EARLIER: Array<{ label: string; icon: LucideIcon; route: Route }> = [
-  { label: 'Supplier bills', icon: FileText, route: { name: 'earlier', show: 'invoice' } },
   { label: 'Charts', icon: BarChart3, route: { name: 'earlier', show: 'insights' } },
   { label: 'Accounts', icon: BookOpenText, route: { name: 'earlier', show: 'accounting' } },
   { label: 'Approvals', icon: CheckCheck, route: { name: 'earlier', show: 'approvals' } },
@@ -25,7 +26,7 @@ export function MoreScreen(): ReactElement {
   return (
     <Page title="More">
       <Links links={MAIN} />
-      <Text style={ui.muted}>Purchases, returns, stock counts and expenses are coming next.</Text>
+      <Text style={ui.muted}>Expenses, day-end totals and reports are coming next.</Text>
       <Links links={EARLIER} />
     </Page>
   );

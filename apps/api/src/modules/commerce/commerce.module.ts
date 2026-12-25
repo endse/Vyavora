@@ -12,12 +12,14 @@ import { InventoryService } from './inventory.service';
 import { ParityService } from './parity.service';
 import { ProductImportService } from './product-import.service';
 import { ProcurementService } from './procurement.service';
+import { PurchasesController } from './purchases.controller';
+import { PurchasesService } from './purchases.service';
 import { SalesService } from './sales.service';
 import { StockService } from './stock.service';
 
 @Module({
   imports: [AccountingModule, BusinessModule],
-  controllers: [CommerceController, DevSeederController],
+  controllers: [CommerceController, PurchasesController, DevSeederController],
   providers: [
     BillService,
     CounterpartiesService,
@@ -26,6 +28,7 @@ import { StockService } from './stock.service';
     InventoryService,
     SalesService,
     ProcurementService,
+    PurchasesService,
     ProductImportService,
     ExpensesService,
     DashboardService,

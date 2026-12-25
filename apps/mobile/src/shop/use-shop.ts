@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { MobileApiError, shopRequest, type MobileSession } from '../api/mobile-store';
+import type { PurchaseSource } from './drafts';
 
 /** The screens that open over the tabs. */
 export type Route =
@@ -10,7 +11,17 @@ export type Route =
   | { name: 'suppliers' }
   | { name: 'product'; id: string | 'new' }
   | { name: 'settings' }
-  | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'invoice' | 'accounting' | 'tests' };
+  | { name: 'sale-return'; id: string }
+  | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
+  | { name: 'purchases' }
+  | ({ name: 'new-purchase' } & PurchaseSource)
+  | { name: 'purchase'; id: string }
+  | { name: 'purchase-return'; id: string }
+  | { name: 'order'; id: string }
+  | { name: 'stock' }
+  | { name: 'counts' }
+  | { name: 'count'; id: string }
+  | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'accounting' | 'tests' };
 export type Tab = 'home' | 'bills' | 'products' | 'customers' | 'more';
 
 export interface CallOptions {

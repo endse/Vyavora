@@ -96,7 +96,7 @@ function conflict(message: string, details?: Record<string, unknown>) {
   return new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, message, { details });
 }
 /** "Standard" is what a single-variant item is called; repeating it on a bill helps nobody. */
-function lineDescription(productName: string, variantName: string) {
+export function lineDescription(productName: string, variantName: string) {
   const plain = ['standard', productName.trim().toLowerCase()].includes(variantName.trim().toLowerCase());
   return plain ? productName : `${productName} - ${variantName}`;
 }
@@ -622,10 +622,11 @@ export class SalesService {
     correlationId: string,
     rawBody: unknown,
     idempotencyKey?: string,
+    preview = false,
   ) {
     const dto = parseWithZod(CreateSalesReturnSchema, rawBody);
 
-    const res = await this.idempotency.execute({
+    const res = await this.idempotency[preview ? 'dryRun' : 'execute']({
       businessId,
       actorId,
       idempotencyKey: idempotencyKey ?? crypto.randomUUID(),

@@ -263,7 +263,7 @@ function BillForm({ start }: { start: BillDraft }): ReactElement {
   );
 }
 
-function Found({ items, query, onAdd, onNew }: { items: ShopItem[]; query: string; onAdd: (item: ShopItem) => void; onNew: () => void }): ReactElement {
+export function Found({ items, query, priceOf = (i) => i.sellingPricePaise, onAdd, onNew }: { items: ShopItem[]; query: string; priceOf?: (item: ShopItem) => number; onAdd: (item: ShopItem) => void; onNew: () => void }): ReactElement {
   const found = searchItems(items, query, 25);
   const fresh = `Add “${query.trim()}” as a new item`;
   return (
@@ -272,7 +272,7 @@ function Found({ items, query, onAdd, onNew }: { items: ShopItem[]; query: strin
         <View key={item.variantId}>
           <Row
             title={item.name}
-            right={item.sellingPricePaise > 0 ? money(item.sellingPricePaise) : 'No price yet'}
+            right={priceOf(item) > 0 ? money(priceOf(item)) : 'No price yet'}
             rightSub={`${qtyText(item.onHandQty)} ${unitLabel(item.unitCode)}`}
             rightWarn={Number(item.onHandQty) <= 0}
             onPress={() => onAdd(item)}

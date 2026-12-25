@@ -58,6 +58,8 @@ export interface ShopItem {
   unitCode: string | null;
   sellingPricePaise: number;
   priceIncludesTax: boolean;
+  /** The last price paid, before GST; 0 when there is none. */
+  lastCostPaise: number;
   onHandQty: string;
   sku: string;
   barcode: string | null;
@@ -101,6 +103,7 @@ export function shopItems(products: readonly ShopProduct[]): ShopItem[] {
           unitCode: p.unitCode,
           sellingPricePaise: v.sellingPricePaise,
           priceIncludesTax: v.priceIncludesTax,
+          lastCostPaise: v.purchasePricePaise,
           onHandQty: v.onHandQty,
           sku: v.sku,
           barcode: v.barcode,

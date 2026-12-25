@@ -1,4 +1,4 @@
-import { newBill } from '@vyavora/contracts';
+import { newBill, newPurchase } from '@vyavora/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeTop, openRoute, START, swapTop } from '../src/shop/navigation';
 import { palette, setLook, themed } from '../src/theme';
@@ -18,7 +18,7 @@ vi.mock('expo-file-system', () => ({
   },
   deleteAsync: async (path: string) => void files.delete(path),
 }));
-const { keepDraft, loadDraft } = await import('../src/shop/drafts');
+const { keepDraft, keepPurchase, loadDraft, loadPurchase } = await import('../src/shop/drafts');
 
 describe('the two looks', () => {
   afterEach(() => setLook('light'));
@@ -54,6 +54,13 @@ describe('moving between screens', () => {
   });
 });
 
+it('goes back from a saved purchase to where it was started', () => {
+  const list = openRoute(START, { name: 'purchases' });
+  const saved = swapTop(openRoute(list, { name: 'new-purchase', kind: 'BILL' }), { name: 'purchase', id: 'p1' });
+  expect(saved.stack.map((s) => s.route.name)).toEqual(['purchases', 'purchase']);
+  expect(closeTop(saved)!.stack.map((s) => s.route.name)).toEqual(['purchases']);
+});
+
 describe('the bill being made', () => {
   beforeEach(() => files.clear());
 
@@ -70,5 +77,24 @@ describe('the bill being made', () => {
   it('starts afresh when the kept file is damaged', async () => {
     files.set('file:///app/bill-draft-shop-a.json', '{"key":"k"');
     expect(await loadDraft('shop-a')).toBeNull();
+  });
+});
+
+describe('the purchase being typed', () => {
+  beforeEach(() => files.clear());
+
+  it('is kept apart from the bill, and apart for each order or delivery it is about', async () => {
+    const typed = (key: string) => newPurchase(key, 'BILL');
+    await keepDraft('shop-a', newBill('bill'));
+    await keepPurchase('shop-a', { kind: 'BILL' }, typed('plain'));
+    await keepPurchase('shop-a', { kind: 'BILL', poId: 'po1' }, typed('order'));
+    await keepPurchase('shop-a', { kind: 'BILL', grnId: 'grn1' }, typed('goods'));
+    await keepPurchase('shop-a', { kind: 'BILL' }, null);
+    expect(await loadPurchase('shop-a', { kind: 'BILL' })).toBeNull();
+    expect((await loadPurchase('shop-a', { kind: 'BILL', poId: 'po1' }))?.key).toBe('order');
+    expect((await loadPurchase('shop-a', { kind: 'BILL', grnId: 'grn1' }))?.key).toBe('goods');
+    expect(await loadPurchase('shop-a', { kind: 'GOODS', poId: 'po1' })).toBeNull();
+    expect(await loadPurchase('shop-b', { kind: 'BILL', poId: 'po1' })).toBeNull();
+    expect((await loadDraft('shop-a'))?.key).toBe('bill');
   });
 });

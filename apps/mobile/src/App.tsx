@@ -9,10 +9,15 @@ import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
 import { MoreScreen, SettingsScreen } from './shop/more';
 import { NewBillScreen } from './shop/new-bill';
+import { NewPurchaseScreen } from './shop/new-purchase';
 import { PartiesScreen, PartyScreen } from './shop/parties';
+import { PaymentScreen } from './shop/payments';
 import { keepLook, savedLook } from './shop/prefs';
 import { ProductScreen, ProductsScreen } from './shop/products';
+import { OrderScreen, PurchaseScreen, PurchasesScreen } from './shop/purchases';
+import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
 import { SignInScreen } from './shop/sign-in';
+import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
 import { closeTop, openRoute, START, swapTop, type Place } from './shop/navigation';
 import { ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
 import { palette, setLook, themed, type Look } from './theme';
@@ -170,6 +175,16 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
             onSignOut={() => setSession(null)}
           />
         );
+      case 'sale-return': return <SaleReturnScreen id={route.id} />;
+      case 'payment': return <PaymentScreen kind={route.kind} partyId={route.partyId ?? null} />;
+      case 'purchases': return <PurchasesScreen />;
+      case 'new-purchase': return <NewPurchaseScreen source={route} />;
+      case 'purchase': return <PurchaseScreen id={route.id} />;
+      case 'purchase-return': return <PurchaseReturnScreen id={route.id} />;
+      case 'order': return <OrderScreen id={route.id} />;
+      case 'stock': return <StockScreen />;
+      case 'counts': return <CountsScreen />;
+      case 'count': return <CountScreen id={route.id} />;
       case 'earlier': return <EarlierScreen show={route.show} />;
     }
   };

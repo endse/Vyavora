@@ -9,7 +9,7 @@ import {
   UpdateUserPreferencesSchema,
   type StandardUnitCode,
 } from '@vyavora/contracts';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
 import { ErrorCodes } from '../../common/error-codes';
@@ -221,6 +221,29 @@ export class ParityService {
         .where(and(eq(goodsReceipts.businessId, businessId), eq(goodsReceipts.supplierId, supplierId)))
         .orderBy(desc(goodsReceipts.createdAt))
         .limit(50);
+      const owed = await outstandingByPartyInTx(tx, businessId, 'AP');
+      const settlements = await tx
+        .select()
+        .from(subledgerDocuments)
+        .where(
+          and(
+            eq(subledgerDocuments.businessId, businessId),
+            eq(subledgerDocuments.partyId, supplierId),
+            inArray(subledgerDocuments.docType, ['PAYMENT', 'DEBIT_NOTE']),
+          ),
+        )
+        .orderBy(desc(subledgerDocuments.docDate), desc(subledgerDocuments.createdAt))
+        .limit(50);
+      const paidByBill = await tx.execute(sql`
+        SELECT a.target_doc_id, SUM(a.amount_paise) AS paid
+        FROM subledger_allocations a
+        JOIN subledger_documents d ON d.business_id = a.business_id AND d.id = a.target_doc_id
+        WHERE a.business_id = ${businessId} AND d.party_id = ${supplierId}
+        GROUP BY a.target_doc_id
+      `);
+      const paid = new Map(
+        (paidByBill.rows as Array<{ target_doc_id: string; paid: string }>).map((p) => [p.target_doc_id, Number(p.paid)]),
+      );
       return {
         supplier: {
           id: sup.id,
@@ -232,6 +255,7 @@ export class ParityService {
           address: sup.address,
           creditTermsDays: sup.creditTermsDays,
           status: sup.status,
+          outstandingPaise: owed.get(sup.id) ?? 0,
           totalBilledPaise: bills.reduce((acc, b) => acc + bigintToPaise(b.totalPaise), 0),
         },
         bills: bills.map((b) => ({
@@ -240,7 +264,15 @@ export class ParityService {
           supplierInvoiceNumber: b.supplierInvoiceNumber,
           billDate: b.billDate,
           totalPaise: bigintToPaise(b.totalPaise),
+          duePaise: bigintToPaise(b.totalPaise) - (paid.get(b.apDocumentId) ?? 0),
           reviewStatus: b.reviewStatus,
+        })),
+        payments: settlements.map((d) => ({
+          id: d.id,
+          type: d.docType,
+          number: d.docNumber,
+          date: d.docDate,
+          amountPaise: bigintToPaise(d.totalPaise),
         })),
         purchaseOrders: pos.map((p) => ({
           id: p.id,

@@ -5,6 +5,7 @@ import { emptyParty, readParty, rupeesText, searchByWords, withoutNulls, type Pa
 import { useState } from 'react';
 import { Btn, Card, Field, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
 import { BillRows, type BillSummary } from './bills';
+import { SupplierPayments } from './purchases';
 import { errorText, useLoad, useShop } from './use-shop';
 
 export type PartyKind = 'customer' | 'supplier';
@@ -66,7 +67,7 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
   const { pushToast } = useShop();
   const router = useRouter();
   const isNew = id === 'new';
-  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; purchases?: Array<Omit<BillSummary, 'buyerName'>>; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number }> }>(
+  const { data, error, reload } = useLoad<{ customer?: Party; supplier?: Party; purchases?: Array<Omit<BillSummary, 'buyerName'>>; bills?: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; duePaise: number }>; payments?: React.ComponentProps<typeof SupplierPayments>['payments'] }>(
     isNew ? null : `${w.api}/${id}`,
   );
   const party = data?.[kind];
@@ -105,7 +106,8 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
         <div className="grid gap-4">
           {party.outstandingPaise !== undefined && (
             <Card title={party.outstandingPaise < 0 ? w.ahead : w.owes}>
-              <p className="m-0 text-[28px] font-bold">{money(Math.abs(party.outstandingPaise))}</p>
+              <p className="m-0 mb-3 text-[28px] font-bold">{money(Math.abs(party.outstandingPaise))}</p>
+              <LinkBtn href={`/payments/${kind === 'customer' ? 'receive' : 'pay'}/${party.id}`} look="primary">{kind === 'customer' ? 'Receive payment' : 'Pay supplier'}</LinkBtn>
             </Card>
           )}
           {kind === 'customer' ? (
@@ -122,9 +124,11 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
               {data.bills?.length ? (
                 <ul className="m-0 list-none divide-y divide-linesoft p-0">
                   {data.bills.map((b) => (
-                    <li key={b.id} className="flex justify-between gap-3 py-2.5 text-[15px]">
-                      <span>{b.supplierInvoiceNumber || b.billNumber} · {showDate(b.billDate)}</span>
-                      <span className="font-semibold">{money(b.totalPaise)}</span>
+                    <li key={b.id}>
+                      <Link href={`/purchases/${b.id}`} className="focus-ring flex justify-between gap-3 py-2.5 text-[15px] hover:text-lime">
+                        <span>{b.supplierInvoiceNumber || b.billNumber} · {showDate(b.billDate)}</span>
+                        <span className="text-right font-semibold">{money(b.totalPaise)}{b.duePaise > 0 && <span className="block font-normal text-warning">{money(b.duePaise)} to pay</span>}</span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -133,6 +137,7 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
               )}
             </Card>
           )}
+          {kind === 'supplier' && <SupplierPayments payments={data.payments ?? []} />}
         </div>
       </div>
     </Page>

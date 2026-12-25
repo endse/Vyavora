@@ -1,16 +1,19 @@
-import type { BillDraft } from '@vyavora/contracts';
+import type { BillDraft, PurchaseDraft } from '@vyavora/contracts';
 import * as FileSystem from 'expo-file-system';
 
 /**
- * The bill being made is kept on the phone, so a call or a closed app does not lose it. Its key is
- * kept with it: a bill whose reply was lost can be saved again without being saved twice.
+ * What is being typed is kept on the phone, so a call or a closed app does not lose it. Its key is
+ * kept with it: one whose reply was lost can be saved again without being saved twice.
  */
-const fileOf = (businessId: string) => `${FileSystem.documentDirectory}bill-draft-${businessId}.json`;
+const fileOf = (name: string) => `${FileSystem.documentDirectory}${name}.json`;
+const billName = (businessId: string) => `bill-draft-${businessId}`;
 
-export async function loadDraft(businessId: string): Promise<BillDraft | null> {
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+async function load<T extends { key: string; lines: unknown[] }>(name: string): Promise<T | null> {
   await lastWrite;
   try {
-    const saved = JSON.parse(await FileSystem.readAsStringAsync(fileOf(businessId))) as BillDraft | null;
+    const saved = JSON.parse(await FileSystem.readAsStringAsync(fileOf(name))) as T | null;
     return saved?.key && Array.isArray(saved.lines) ? saved : null;
   } catch {
     // None kept, or it cannot be read.
@@ -18,16 +21,28 @@ export async function loadDraft(businessId: string): Promise<BillDraft | null> {
   }
 }
 
-let lastWrite: Promise<unknown> = Promise.resolve();
-
-/** Writes one after another, so an older bill can never be kept over a newer one. Null forgets it. */
-export function keepDraft(businessId: string, bill: BillDraft | null): Promise<unknown> {
+/** Writes one after another, so an older draft can never be kept over a newer one. Null forgets it. */
+function keep(name: string, draft: object | null): Promise<unknown> {
   lastWrite = lastWrite
     .then(() =>
-      bill
-        ? FileSystem.writeAsStringAsync(fileOf(businessId), JSON.stringify(bill))
-        : FileSystem.deleteAsync(fileOf(businessId), { idempotent: true }),
+      draft
+        ? FileSystem.writeAsStringAsync(fileOf(name), JSON.stringify(draft))
+        : FileSystem.deleteAsync(fileOf(name), { idempotent: true }),
     )
     .catch(() => {});
   return lastWrite;
 }
+
+export const loadDraft = (businessId: string) => load<BillDraft>(billName(businessId));
+export const keepDraft = (businessId: string, bill: BillDraft | null) => keep(billName(businessId), bill);
+
+/** Where a purchase starts from: typed from nothing, an order, or goods that already arrived. Each keeps its own draft. */
+export interface PurchaseSource {
+  kind: PurchaseDraft['kind'];
+  poId?: string;
+  grnId?: string;
+}
+const purchaseName = (businessId: string, s: PurchaseSource) =>
+  `purchase-draft-${businessId}-${s.kind}${s.poId ?? s.grnId ? `-${s.poId ?? s.grnId}` : ''}`;
+export const loadPurchase = (businessId: string, source: PurchaseSource) => load<PurchaseDraft>(purchaseName(businessId, source));
+export const keepPurchase = (businessId: string, source: PurchaseSource, draft: PurchaseDraft | null) => keep(purchaseName(businessId, source), draft);

@@ -2,7 +2,9 @@
 
 The pilot shop's owner must be able to do every job below on the web and on Android, with the same result. This list decides when a step is finished.
 
-Status on 25 December 2026, after stage A (products, customers and billing). Stage A covers steps 3 and 4 except returns and customer payments, which moved to stage B with step 5. Stage C is step 6.
+Status on 25 December 2026, during stage B (purchases, payments, returns and stock count). Stage A covered steps 3 and 4 except returns and customer payments, which moved to stage B with step 5. Stage C is step 6.
+
+The stage B screens were tried in a browser and on a real phone, against a copy of the test shop. The same purchase entered on both gave the same tax, total and accounts.
 
 - **Yes**: works with a real shop's data and has been tested.
 - **Part**: works, but something listed in the notes is missing.
@@ -41,24 +43,24 @@ Status on 25 December 2026, after stage A (products, customers and billing). Sta
 | Sell by UPI, card, split payment or on credit | Yes | Yes | 4 | Credit needs a named customer. |
 | See the server's tax and total before saving | Yes | Yes | 4 | The same five-item bill gave the same tax, stock and accounts from both. |
 | See a past sale with its items and payments | Yes | Yes | 4 |  |
-| Edit a sale's notes and files | Part | No | B | Web has it only in the earlier sales screen, which is no longer linked. It belongs on the new bill page. |
-| Take back items from a sale | No | No | B |  |
-| Receive a payment from a customer | No | Part | B | The web dialog cannot be submitted. Mobile takes cash only. It pays off the oldest bill first. |
+| Edit a sale's notes and files | Part | Part | B | Notes are on the bill page. Files are being built separately. |
+| Take back items from a sale | Yes | Yes | B | Reduces what the customer owes first, then gives money back. |
+| Receive a payment from a customer | Yes | Yes | B | Pays off the oldest bill first. Anything over is kept as an advance. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 
 ## Purchases and stock
 
 | Job | Web | Mobile | Step | Notes |
 |---|---|---|---|---|
-| Order from a supplier | No | No | 5 | |
-| Receive goods | No | No | 5 | |
-| Enter a supplier's bill | No | No | 5 | |
-| Review a supplier's bill | Yes | Yes | 5 | |
-| Pay a supplier | No | No | 5 | |
-| Return goods to a supplier | No | No | 5 | |
-| See stock and its value | Part | Part | 5 | Mobile shows only the total value. |
-| Count stock | No | No | 5 | |
-| Approve a count difference | Yes | Yes | 5 | |
+| Order from a supplier | Yes | Yes | 5 | |
+| Receive goods | Yes | Yes | 5 | With or without an order. The bill can be added later. |
+| Enter a supplier's bill | Yes | Yes | 5 | Adds the stock too, unless the goods were received earlier. |
+| Review a supplier's bill | Dropped | Dropped | 5 | It was only a mark on the bill. The owner is the only user and enters the bills. |
+| Pay a supplier | Yes | Yes | 5 | |
+| Return goods to a supplier | Yes | Yes | 5 | From the supplier's bill. The credit reduces what is owed; a cash refund cannot be entered. |
+| See stock and its value | Yes | Yes | 5 | |
+| Count stock | Yes | Yes | 5 | Items added after a count starts are not in it. |
+| Approve a count difference | Yes | Yes | 5 | Now part of the count itself. |
 
 ## Books and reports
 
@@ -82,12 +84,14 @@ Status on 25 December 2026, after stage A (products, customers and billing). Sta
 
 ## To clear up before the pilot
 
-- Web screens that still say "prototype" or "fictional": customers, purchases, invoice review, voice, analytics and the supplier profile. Each goes when its screen is rebuilt.
+- Web screens that still say "prototype" or "fictional": invoice review, voice and analytics. Each goes when its screen is rebuilt.
 - Mobile's sample sale, purchase, return and count forms are deleted. The demo shop button shows only in development.
-- Mobile's More tab says purchases, returns, stock counts and expenses are coming next. That line goes with stages B and C.
+- Mobile's More tab says expenses, day-end totals and reports are coming next. That line goes with stage C.
 
 ## For the shop's CA
 
 - On each item, an odd paisa of GST goes to CGST. On a bill with many items, CGST and SGST can therefore differ by a few paise. Is that acceptable, or must they be equal on every bill?
 - Opening stock is credited to Owner's Capital (3100). Is that right for this shop?
+- When a supplier rounds their bill, up to ₹1 of rounding goes into the cost of the goods. Is that acceptable?
+- A purchase from a supplier without a GST number claims no input GST. Is that right?
 - The chart of accounts, bill numbering, GST on lost stock and the cost of oversold items also need the CA's approval.

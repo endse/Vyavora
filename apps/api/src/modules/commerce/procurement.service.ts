@@ -8,6 +8,8 @@ import {
   CreatePurchaseReturnSchema,
   CreateSupplierBillSchema,
   type CreateGoodsReceiptDto,
+  type CreatePurchaseReturnDto,
+  type CreateSupplierBillDto,
 } from '@vyavora/contracts';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
@@ -82,6 +84,21 @@ function scaleQty(quantity: string, numerator: string, denominator: string): str
     6,
   );
 }
+
+export interface PostingActor {
+  businessId: string;
+  actorId: string;
+  correlationId: string;
+}
+type LineOf<T extends { lines: unknown[] }> = T['lines'][number];
+/** lineCostPaise is the exact value of the line, for when a unit cost would not be a whole paisa. */
+export type ReceiveInput = Omit<CreateGoodsReceiptDto, 'lines'> & {
+  lines: Array<LineOf<CreateGoodsReceiptDto> & { lineCostPaise?: number }>;
+};
+/** creditPaise is the exact credit for the line, in place of quantity x unit cost. */
+export type ReturnInput = Omit<CreatePurchaseReturnDto, 'lines'> & {
+  lines: Array<LineOf<CreatePurchaseReturnDto> & { creditPaise?: number }>;
+};
 
 type GrnRow = typeof goodsReceipts.$inferSelect;
 type BillRow = typeof supplierBills.$inferSelect;
@@ -312,131 +329,134 @@ export class ProcurementService {
       idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
       payload: dto,
       responseStatus: HttpStatus.CREATED,
-      handler: async (tx) => {
-        const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
-        await this.requireSupplierInTx(tx, businessId, dto.supplierId);
-        const variantIds = [...new Set(dto.lines.map((l) => l.variantId))].sort();
-        await this.stock.lockVariantsInTx(tx, businessId, variantIds);
-
-        const lines = await this.prepareReceiptLinesInTx(tx, businessId, dto);
-        const totalCostPaise = lines.reduce((sum, l) => sum + l.lineCostPaise, 0);
-        if (totalCostPaise <= 0) throw invalid('A goods receipt must have a value above zero');
-
-        const po = dto.poId ? await this.matchPurchaseOrderInTx(tx, businessId, dto, lines) : null;
-
-        let bill: BillRow | null = null;
-        if (dto.billId) {
-          bill = await this.lockBillInTx(tx, businessId, dto.billId, dto.supplierId);
-          if (bill.grnId) throw conflict('That bill was entered against a goods receipt that already exists');
-          const unmatched = bigintToPaise(bill.subtotalPaise - bill.grniClearedPaise);
-          if (totalCostPaise > unmatched) {
-            throw conflict('These goods are worth more than what is left to receive on the bill', {
-              unmatchedPaise: unmatched,
-              totalCostPaise,
-            });
-          }
-        }
-
-        const grnId = crypto.randomUUID();
-        const seq = await this.sequences.nextNumber(tx, businessId, 'GRN', dto.receiptDate);
-        const stored = [];
-        for (const line of lines) {
-          const { layerId } = await this.stock.receiveInTx(tx, {
-            businessId, locationId: location.id, variantId: line.variantId, movementType: 'GRN_RECEIPT',
-            baseQty: line.baseQty, totalCostPaise: line.lineCostPaise, sourceType: 'GRN', sourceId: grnId,
-            batchCode: line.batchCode, expiryDate: line.expiryDate, actorId, correlationId,
-          });
-          stored.push({ ...line, costLayerId: layerId });
-        }
-
-        const journal = await this.journals.postJournalInTx(tx, {
-          businessId,
-          actorId,
-          correlationId,
-          entryDate: dto.receiptDate,
-          description: `Goods receipt ${seq.formatted}`,
-          sourceType: 'GRN',
-          sourceId: grnId,
-          lines: [
-            { accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.INVENTORY), debitPaise: totalCostPaise, creditPaise: 0 },
-            { accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.GRNI), debitPaise: 0, creditPaise: totalCostPaise },
-          ],
-        });
-
-        const [grn] = await tx
-          .insert(goodsReceipts)
-          .values({
-            id: grnId,
-            businessId,
-            grnNumber: seq.formatted,
-            poId: po?.id ?? null,
-            supplierId: dto.supplierId,
-            receiptDate: dto.receiptDate,
-            totalCostPaise: paiseToBigint(totalCostPaise),
-            // Goods that follow their bill arrive already matched.
-            grniClearedPaise: paiseToBigint(bill ? totalCostPaise : 0),
-            billingStatus: bill ? 'BILLED' : 'UNBILLED',
-            billId: bill?.id ?? null,
-            notes: dto.notes ?? null,
-            journalEntryId: journal.id,
-            createdByActorId: actorId,
-          })
-          .returning();
-        await tx.insert(goodsReceiptLines).values(
-          stored.map((l) => ({
-            businessId,
-            grnId,
-            poLineId: l.poLineId,
-            variantId: l.variantId,
-            uomId: l.uomId,
-            quantity: l.quantity,
-            baseQty: l.baseQty,
-            unitCostPaise: unitCostDecimal(l.lineCostPaise, l.baseQty),
-            lineCostPaise: paiseToBigint(l.lineCostPaise),
-            batchCode: l.batchCode,
-            expiryDate: l.expiryDate,
-            costLayerId: l.costLayerId,
-            rejectedQty: l.rejectedQty,
-            discrepancyReason: l.discrepancyReason,
-            discrepancyNote: l.discrepancyNote,
-          })),
-        );
-        if (bill) {
-          await tx
-            .update(supplierBills)
-            .set({ grniClearedPaise: bill.grniClearedPaise + paiseToBigint(totalCostPaise) })
-            .where(and(eq(supplierBills.businessId, businessId), eq(supplierBills.id, bill.id)));
-        }
-
-        for (const variantId of variantIds) {
-          const settlements = await this.stock.settleShortagesInTx(tx, {
-            businessId, locationId: location.id, variantId, asOfDate: dto.receiptDate, resolution: 'RECEIPT',
-          });
-          await this.stock.postSettlementsInTx(tx, {
-            businessId, actorId, correlationId, date: dto.receiptDate, sourceType: 'GRN', sourceId: grnId,
-            description: `Cost of items sold before goods receipt ${seq.formatted}`, settlements,
-          });
-        }
-
-        await this.record(tx, {
-          businessId, actorId, correlationId, action: 'GRN_POSTED', entityType: 'goods_receipt', entityId: grnId,
-          eventType: 'procurement.goods_receipt.posted.v1',
-          data: { grnId, grnNumber: seq.formatted, totalCostPaise },
-        });
-
-        return {
-          id: grn!.id,
-          grnNumber: grn!.grnNumber,
-          poId: grn!.poId,
-          billId: grn!.billId,
-          supplierId: grn!.supplierId,
-          receiptDate: grn!.receiptDate,
-          totalCostPaise,
-          journalEntryId: journal.id,
-        };
-      },
+      handler: (tx) => this.receiveGoodsInTx(tx, { businessId, actorId, correlationId }, dto),
     });
     return res.response;
+  }
+
+  async receiveGoodsInTx(tx: DbTransaction, actor: PostingActor, dto: ReceiveInput) {
+    const { businessId, actorId, correlationId } = actor;
+    const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
+    await this.requireSupplierInTx(tx, businessId, dto.supplierId);
+    const variantIds = [...new Set(dto.lines.map((l) => l.variantId))].sort();
+    await this.stock.lockVariantsInTx(tx, businessId, variantIds);
+
+    const lines = await this.prepareReceiptLinesInTx(tx, businessId, dto);
+    const totalCostPaise = lines.reduce((sum, l) => sum + l.lineCostPaise, 0);
+    if (totalCostPaise <= 0) throw invalid('A goods receipt must have a value above zero');
+
+    const po = dto.poId ? await this.matchPurchaseOrderInTx(tx, businessId, dto, lines) : null;
+
+    let bill: BillRow | null = null;
+    if (dto.billId) {
+      bill = await this.lockBillInTx(tx, businessId, dto.billId, dto.supplierId);
+      if (bill.grnId) throw conflict('That bill was entered against a goods receipt that already exists');
+      const unmatched = bigintToPaise(bill.subtotalPaise - bill.grniClearedPaise);
+      if (totalCostPaise > unmatched) {
+        throw conflict('These goods are worth more than what is left to receive on the bill', {
+          unmatchedPaise: unmatched,
+          totalCostPaise,
+        });
+      }
+    }
+
+    const grnId = crypto.randomUUID();
+    const seq = await this.sequences.nextNumber(tx, businessId, 'GRN', dto.receiptDate);
+    const stored = [];
+    for (const line of lines) {
+      const { layerId } = await this.stock.receiveInTx(tx, {
+        businessId, locationId: location.id, variantId: line.variantId, movementType: 'GRN_RECEIPT',
+        baseQty: line.baseQty, totalCostPaise: line.lineCostPaise, sourceType: 'GRN', sourceId: grnId,
+        batchCode: line.batchCode, expiryDate: line.expiryDate, actorId, correlationId,
+      });
+      stored.push({ ...line, costLayerId: layerId });
+    }
+
+    const journal = await this.journals.postJournalInTx(tx, {
+      businessId,
+      actorId,
+      correlationId,
+      entryDate: dto.receiptDate,
+      description: `Goods receipt ${seq.formatted}`,
+      sourceType: 'GRN',
+      sourceId: grnId,
+      lines: [
+        { accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.INVENTORY), debitPaise: totalCostPaise, creditPaise: 0 },
+        { accountId: await this.accountId(tx, businessId, STARTER_COA_CODES.GRNI), debitPaise: 0, creditPaise: totalCostPaise },
+      ],
+    });
+
+    const [grn] = await tx
+      .insert(goodsReceipts)
+      .values({
+        id: grnId,
+        businessId,
+        grnNumber: seq.formatted,
+        poId: po?.id ?? null,
+        supplierId: dto.supplierId,
+        receiptDate: dto.receiptDate,
+        totalCostPaise: paiseToBigint(totalCostPaise),
+        // Goods that follow their bill arrive already matched.
+        grniClearedPaise: paiseToBigint(bill ? totalCostPaise : 0),
+        billingStatus: bill ? 'BILLED' : 'UNBILLED',
+        billId: bill?.id ?? null,
+        notes: dto.notes ?? null,
+        journalEntryId: journal.id,
+        createdByActorId: actorId,
+      })
+      .returning();
+    await tx.insert(goodsReceiptLines).values(
+      stored.map((l) => ({
+        businessId,
+        grnId,
+        poLineId: l.poLineId,
+        variantId: l.variantId,
+        uomId: l.uomId,
+        quantity: l.quantity,
+        baseQty: l.baseQty,
+        unitCostPaise: unitCostDecimal(l.lineCostPaise, l.baseQty),
+        lineCostPaise: paiseToBigint(l.lineCostPaise),
+        batchCode: l.batchCode,
+        expiryDate: l.expiryDate,
+        costLayerId: l.costLayerId,
+        rejectedQty: l.rejectedQty,
+        discrepancyReason: l.discrepancyReason,
+        discrepancyNote: l.discrepancyNote,
+      })),
+    );
+    if (bill) {
+      await tx
+        .update(supplierBills)
+        .set({ grniClearedPaise: bill.grniClearedPaise + paiseToBigint(totalCostPaise) })
+        .where(and(eq(supplierBills.businessId, businessId), eq(supplierBills.id, bill.id)));
+    }
+
+    for (const variantId of variantIds) {
+      const settlements = await this.stock.settleShortagesInTx(tx, {
+        businessId, locationId: location.id, variantId, asOfDate: dto.receiptDate, resolution: 'RECEIPT',
+      });
+      await this.stock.postSettlementsInTx(tx, {
+        businessId, actorId, correlationId, date: dto.receiptDate, sourceType: 'GRN', sourceId: grnId,
+        description: `Cost of items sold before goods receipt ${seq.formatted}`, settlements,
+      });
+    }
+
+    await this.record(tx, {
+      businessId, actorId, correlationId, action: 'GRN_POSTED', entityType: 'goods_receipt', entityId: grnId,
+      eventType: 'procurement.goods_receipt.posted.v1',
+      data: { grnId, grnNumber: seq.formatted, totalCostPaise },
+    });
+
+    return {
+      id: grn!.id,
+      grnNumber: grn!.grnNumber,
+      poId: grn!.poId,
+      billId: grn!.billId,
+      supplierId: grn!.supplierId,
+      receiptDate: grn!.receiptDate,
+      totalCostPaise,
+      journalEntryId: journal.id,
+    };
   }
 
   // --- Supplier bills ---
@@ -463,137 +483,7 @@ export class ProcurementService {
         idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
         payload: dto,
         responseStatus: HttpStatus.CREATED,
-        handler: async (tx) => {
-          const supplier = await this.requireSupplierInTx(tx, businessId, dto.supplierId);
-          const [business] = await tx
-            .select({ fyStartMonth: businesses.fiscalYearStartMonth })
-            .from(businesses)
-            .where(eq(businesses.id, businessId));
-
-          let grn: GrnRow | null = null;
-          let clearPaise = 0;
-          let variancePaise = 0;
-          if (dto.grnId) {
-            const receiptVariants = await tx
-              .select({ id: goodsReceiptLines.variantId })
-              .from(goodsReceiptLines)
-              .where(and(eq(goodsReceiptLines.businessId, businessId), eq(goodsReceiptLines.grnId, dto.grnId)));
-            await this.stock.lockVariantsInTx(tx, businessId, receiptVariants.map((v) => v.id));
-            grn = await this.lockGrnInTx(tx, businessId, dto.grnId, dto.supplierId);
-            const openPaise = bigintToPaise(grn.totalCostPaise - grn.grniClearedPaise);
-            if (openPaise <= 0) throw conflict('This goods receipt has nothing left to bill');
-            if (dto.finalForReceipt) {
-              clearPaise = openPaise;
-              variancePaise = dto.subtotalPaise - openPaise;
-              if (variancePaise !== 0 && !dto.varianceReason) {
-                throw invalid('varianceReason is required because the bill differs from the goods received', {
-                  receivedPaise: openPaise,
-                  billedPaise: dto.subtotalPaise,
-                });
-              }
-            } else {
-              if (dto.subtotalPaise > openPaise) {
-                throw conflict('A part bill cannot exceed the unbilled value of the receipt', { openPaise });
-              }
-              clearPaise = dto.subtotalPaise;
-            }
-          }
-
-          const billId = crypto.randomUUID();
-          const split = variancePaise !== 0
-            ? await this.applyPriceVarianceInTx(tx, businessId, grn!.id, variancePaise)
-            : { inventoryPaise: 0, cogsPaise: 0 };
-
-          const seq = await this.sequences.nextNumber(tx, businessId, 'BILL', dto.billDate);
-          const tax = splitGstPaise(dto.taxPaise, dto.taxMode);
-          const totalPaise = dto.subtotalPaise + dto.taxPaise;
-          const dueDate = dto.dueDate ?? addDays(dto.billDate, supplier.creditTermsDays);
-          const journal = await this.journals.postJournalInTx(tx, {
-            businessId,
-            actorId,
-            correlationId,
-            entryDate: dto.billDate,
-            description: `Supplier bill ${seq.formatted} (${dto.supplierInvoiceNumber})`,
-            sourceType: 'SUPPLIER_BILL',
-            sourceId: billId,
-            lines: await this.journalLinesInTx(tx, businessId, dto.supplierId, [
-              [STARTER_COA_CODES.GRNI, grn ? clearPaise : dto.subtotalPaise],
-              [STARTER_COA_CODES.INVENTORY, split.inventoryPaise],
-              [STARTER_COA_CODES.COGS, split.cogsPaise],
-              [STARTER_COA_CODES.INPUT_CGST, tax.cgstPaise],
-              [STARTER_COA_CODES.INPUT_SGST, tax.sgstPaise],
-              [STARTER_COA_CODES.INPUT_IGST, tax.igstPaise],
-              [STARTER_COA_CODES.ACCOUNTS_PAYABLE, -totalPaise],
-            ]),
-          });
-
-          const [apDoc] = await tx
-            .insert(subledgerDocuments)
-            .values({
-              businessId,
-              ledgerType: 'AP',
-              docType: 'BILL',
-              docNumber: seq.formatted,
-              partyType: 'SUPPLIER',
-              partyId: dto.supplierId,
-              journalEntryId: journal.id,
-              docDate: dto.billDate,
-              dueDate,
-              totalPaise: paiseToBigint(totalPaise),
-            })
-            .returning();
-          await tx.insert(supplierBills).values({
-            id: billId,
-            businessId,
-            billNumber: seq.formatted,
-            supplierInvoiceNumber: dto.supplierInvoiceNumber,
-            supplierInvoiceKey: supplierInvoiceKey(dto.supplierInvoiceNumber),
-            fiscalYear: getIndianFiscalYear(dto.billDate, business!.fyStartMonth),
-            supplierId: dto.supplierId,
-            grnId: grn?.id ?? null,
-            billDate: dto.billDate,
-            dueDate,
-            taxMode: dto.taxMode,
-            subtotalPaise: paiseToBigint(dto.subtotalPaise),
-            cgstPaise: paiseToBigint(tax.cgstPaise),
-            sgstPaise: paiseToBigint(tax.sgstPaise),
-            igstPaise: paiseToBigint(tax.igstPaise),
-            totalPaise: paiseToBigint(totalPaise),
-            grniClearedPaise: paiseToBigint(clearPaise),
-            priceVariancePaise: paiseToBigint(variancePaise),
-            varianceReason: dto.varianceReason ?? null,
-            notes: dto.notes ?? null,
-            journalEntryId: journal.id,
-            apDocumentId: apDoc!.id,
-            createdByActorId: actorId,
-          });
-          if (grn) await this.markReceiptClearedInTx(tx, grn, paiseToBigint(clearPaise));
-          await this.applyOpenDebitNotesInTx(tx, businessId, dto.supplierId, apDoc!);
-
-          await this.record(tx, {
-            businessId, actorId, correlationId, action: 'SUPPLIER_BILL_POSTED', entityType: 'supplier_bill',
-            entityId: billId, eventType: 'procurement.bill.posted.v1',
-            data: {
-              billId, billNumber: seq.formatted, totalPaise, variancePaise,
-              varianceReason: dto.varianceReason ?? null,
-            },
-          });
-
-          return {
-            id: billId,
-            billNumber: seq.formatted,
-            supplierInvoiceNumber: dto.supplierInvoiceNumber,
-            dueDate,
-            subtotalPaise: dto.subtotalPaise,
-            cgstPaise: tax.cgstPaise,
-            sgstPaise: tax.sgstPaise,
-            igstPaise: tax.igstPaise,
-            totalPaise,
-            priceVariancePaise: variancePaise,
-            journalEntryId: journal.id,
-            apDocumentId: apDoc!.id,
-          };
-        },
+        handler: (tx) => this.billInTx(tx, { businessId, actorId, correlationId }, dto),
       });
       return res.response;
     } catch (error) {
@@ -602,6 +492,139 @@ export class ProcurementService {
       }
       throw error;
     }
+  }
+
+  async billInTx(tx: DbTransaction, actor: PostingActor, dto: CreateSupplierBillDto) {
+    const { businessId, actorId, correlationId } = actor;
+    const supplier = await this.requireSupplierInTx(tx, businessId, dto.supplierId);
+    const [business] = await tx
+      .select({ fyStartMonth: businesses.fiscalYearStartMonth })
+      .from(businesses)
+      .where(eq(businesses.id, businessId));
+
+    let grn: GrnRow | null = null;
+    let clearPaise = 0;
+    let variancePaise = 0;
+    if (dto.grnId) {
+      const receiptVariants = await tx
+        .select({ id: goodsReceiptLines.variantId })
+        .from(goodsReceiptLines)
+        .where(and(eq(goodsReceiptLines.businessId, businessId), eq(goodsReceiptLines.grnId, dto.grnId)));
+      await this.stock.lockVariantsInTx(tx, businessId, receiptVariants.map((v) => v.id));
+      grn = await this.lockGrnInTx(tx, businessId, dto.grnId, dto.supplierId);
+      const openPaise = bigintToPaise(grn.totalCostPaise - grn.grniClearedPaise);
+      if (openPaise <= 0) throw conflict('This goods receipt has nothing left to bill');
+      if (dto.finalForReceipt) {
+        clearPaise = openPaise;
+        variancePaise = dto.subtotalPaise - openPaise;
+        if (variancePaise !== 0 && !dto.varianceReason) {
+          throw invalid('varianceReason is required because the bill differs from the goods received', {
+            receivedPaise: openPaise,
+            billedPaise: dto.subtotalPaise,
+          });
+        }
+      } else {
+        if (dto.subtotalPaise > openPaise) {
+          throw conflict('A part bill cannot exceed the unbilled value of the receipt', { openPaise });
+        }
+        clearPaise = dto.subtotalPaise;
+      }
+    }
+
+    const billId = crypto.randomUUID();
+    const split = variancePaise !== 0
+      ? await this.applyPriceVarianceInTx(tx, businessId, grn!.id, variancePaise)
+      : { inventoryPaise: 0, cogsPaise: 0 };
+
+    const seq = await this.sequences.nextNumber(tx, businessId, 'BILL', dto.billDate);
+    const tax = splitGstPaise(dto.taxPaise, dto.taxMode);
+    const totalPaise = dto.subtotalPaise + dto.taxPaise;
+    const dueDate = dto.dueDate ?? addDays(dto.billDate, supplier.creditTermsDays);
+    const journal = await this.journals.postJournalInTx(tx, {
+      businessId,
+      actorId,
+      correlationId,
+      entryDate: dto.billDate,
+      description: `Supplier bill ${seq.formatted} (${dto.supplierInvoiceNumber})`,
+      sourceType: 'SUPPLIER_BILL',
+      sourceId: billId,
+      lines: await this.journalLinesInTx(tx, businessId, dto.supplierId, [
+        [STARTER_COA_CODES.GRNI, grn ? clearPaise : dto.subtotalPaise],
+        [STARTER_COA_CODES.INVENTORY, split.inventoryPaise],
+        [STARTER_COA_CODES.COGS, split.cogsPaise],
+        [STARTER_COA_CODES.INPUT_CGST, tax.cgstPaise],
+        [STARTER_COA_CODES.INPUT_SGST, tax.sgstPaise],
+        [STARTER_COA_CODES.INPUT_IGST, tax.igstPaise],
+        [STARTER_COA_CODES.ACCOUNTS_PAYABLE, -totalPaise],
+      ]),
+    });
+
+    const [apDoc] = await tx
+      .insert(subledgerDocuments)
+      .values({
+        businessId,
+        ledgerType: 'AP',
+        docType: 'BILL',
+        docNumber: seq.formatted,
+        partyType: 'SUPPLIER',
+        partyId: dto.supplierId,
+        journalEntryId: journal.id,
+        docDate: dto.billDate,
+        dueDate,
+        totalPaise: paiseToBigint(totalPaise),
+      })
+      .returning();
+    await tx.insert(supplierBills).values({
+      id: billId,
+      businessId,
+      billNumber: seq.formatted,
+      supplierInvoiceNumber: dto.supplierInvoiceNumber,
+      supplierInvoiceKey: supplierInvoiceKey(dto.supplierInvoiceNumber),
+      fiscalYear: getIndianFiscalYear(dto.billDate, business!.fyStartMonth),
+      supplierId: dto.supplierId,
+      grnId: grn?.id ?? null,
+      billDate: dto.billDate,
+      dueDate,
+      taxMode: dto.taxMode,
+      subtotalPaise: paiseToBigint(dto.subtotalPaise),
+      cgstPaise: paiseToBigint(tax.cgstPaise),
+      sgstPaise: paiseToBigint(tax.sgstPaise),
+      igstPaise: paiseToBigint(tax.igstPaise),
+      totalPaise: paiseToBigint(totalPaise),
+      grniClearedPaise: paiseToBigint(clearPaise),
+      priceVariancePaise: paiseToBigint(variancePaise),
+      varianceReason: dto.varianceReason ?? null,
+      notes: dto.notes ?? null,
+      journalEntryId: journal.id,
+      apDocumentId: apDoc!.id,
+      createdByActorId: actorId,
+    });
+    if (grn) await this.markReceiptClearedInTx(tx, grn, paiseToBigint(clearPaise));
+    await this.applySupplierCreditInTx(tx, businessId, dto.supplierId, apDoc!);
+
+    await this.record(tx, {
+      businessId, actorId, correlationId, action: 'SUPPLIER_BILL_POSTED', entityType: 'supplier_bill',
+      entityId: billId, eventType: 'procurement.bill.posted.v1',
+      data: {
+        billId, billNumber: seq.formatted, totalPaise, variancePaise,
+        varianceReason: dto.varianceReason ?? null,
+      },
+    });
+
+    return {
+      id: billId,
+      billNumber: seq.formatted,
+      supplierInvoiceNumber: dto.supplierInvoiceNumber,
+      dueDate,
+      subtotalPaise: dto.subtotalPaise,
+      cgstPaise: tax.cgstPaise,
+      sgstPaise: tax.sgstPaise,
+      igstPaise: tax.igstPaise,
+      totalPaise,
+      priceVariancePaise: variancePaise,
+      journalEntryId: journal.id,
+      apDocumentId: apDoc!.id,
+    };
   }
 
   // --- Purchase returns ---
@@ -626,183 +649,186 @@ export class ProcurementService {
       idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
       payload: dto,
       responseStatus: HttpStatus.CREATED,
-      handler: async (tx) => {
-        const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
-        const variantIds = [...new Set(dto.lines.map((l) => l.variantId))].sort();
-        await this.stock.lockVariantsInTx(tx, businessId, variantIds);
-
-        const bill = dto.billId ? await this.lockBillInTx(tx, businessId, dto.billId, dto.supplierId) : null;
-        const receipts = await this.lockReturnReceiptsInTx(tx, businessId, dto.supplierId, dto.grnId, bill);
-        const receiptDate = receipts.map((r) => r.receiptDate).sort()[0]!;
-        if (dto.returnDate < receiptDate) throw invalid('returnDate cannot be before the goods were received');
-        if (bill && dto.returnDate < bill.billDate) throw invalid('returnDate cannot be before the bill date');
-
-        const receiptLines = await tx
-          .select()
-          .from(goodsReceiptLines)
-          .where(
-            and(
-              eq(goodsReceiptLines.businessId, businessId),
-              inArray(goodsReceiptLines.grnId, receipts.map((r) => r.id)),
-            ),
-          )
-          .orderBy(asc(goodsReceiptLines.id))
-          .for('update');
-
-        const returnId = crypto.randomUUID();
-        let costPaise = 0;
-        let receivedValuePaise = 0;
-        let creditPaise = 0;
-        const clearedByReceipt = new Map<string, bigint>();
-        const prepared: Array<{ variantId: string; quantity: string; unitCostPaise: number; lineCostPaise: number }> = [];
-
-        for (const line of dto.lines) {
-          const matching = receiptLines.filter((l) => l.variantId === line.variantId);
-          const returnable = matching.reduce(
-            (sum, l) => addDecimals(sum, subDecimals(l.baseQty, l.returnedBaseQty)),
-            ZERO_QTY,
-          );
-          if (compareDecimals(line.quantity, returnable) > 0) {
-            throw conflict('Return quantity exceeds what was received and not already returned', {
-              variantId: line.variantId,
-              returnable,
-            });
-          }
-
-          let left = line.quantity;
-          const layerIds: string[] = [];
-          for (const received of matching) {
-            if (compareDecimals(left, '0') <= 0) break;
-            const open = subDecimals(received.baseQty, received.returnedBaseQty);
-            if (compareDecimals(open, '0') <= 0) continue;
-            const take = compareDecimals(open, left) < 0 ? open : left;
-            // Value at the receipt's own cost: what is still left of the line, shared by quantity.
-            const returnedValue = received.lineCostPaise - takeShare(received.lineCostPaise, open, received.baseQty);
-            const value = takeShare(received.lineCostPaise - returnedValue, take, open);
-            receivedValuePaise += bigintToPaise(value);
-            clearedByReceipt.set(received.grnId, (clearedByReceipt.get(received.grnId) ?? 0n) + value);
-            if (received.costLayerId) layerIds.push(received.costLayerId);
-            received.returnedBaseQty = addDecimals(received.returnedBaseQty, take);
-            await tx
-              .update(goodsReceiptLines)
-              .set({ returnedBaseQty: received.returnedBaseQty })
-              .where(and(eq(goodsReceiptLines.businessId, businessId), eq(goodsReceiptLines.id, received.id)));
-            left = subDecimals(left, take);
-          }
-
-          const issued = await this.stock.issueInTx(tx, {
-            businessId, locationId: location.id, variantId: line.variantId, movementType: 'PURCHASE_RETURN',
-            baseQty: line.quantity, sourceType: 'PURCHASE_RETURN', sourceId: returnId, actorId, correlationId,
-            asOfDate: dto.returnDate, onDeficit: 'REJECT', allowExpired: true, preferLayerIds: layerIds,
-          });
-          costPaise += issued.totalCostPaise;
-          creditPaise += multiplyQtyByPaise(line.quantity, line.unitCostPaise);
-          prepared.push({
-            variantId: line.variantId,
-            quantity: line.quantity,
-            unitCostPaise: line.unitCostPaise,
-            lineCostPaise: issued.totalCostPaise,
-          });
-        }
-
-        const taxPaise = dto.taxPaise;
-        let taxMode: TaxMode = dto.taxMode;
-        if (bill) {
-          taxMode = bill.taxMode as TaxMode;
-          await this.checkBillReturnCapsInTx(tx, businessId, bill, creditPaise, taxPaise);
-        } else {
-          if (taxPaise > 0) throw invalid('Goods not yet billed carry no tax to reverse');
-          for (const receipt of receipts) {
-            const value = clearedByReceipt.get(receipt.id) ?? 0n;
-            if (value > receipt.totalCostPaise - receipt.grniClearedPaise) {
-              throw conflict('These goods are already billed; give the billId to return them');
-            }
-            await this.markReceiptClearedInTx(tx, receipt, value);
-          }
-          creditPaise = receivedValuePaise;
-        }
-
-        const totalPaise = creditPaise + taxPaise;
-        const tax = splitGstPaise(taxPaise, taxMode);
-        const seq = await this.sequences.nextNumber(tx, businessId, 'DN', dto.returnDate);
-        const journal = await this.journals.postJournalInTx(tx, {
-          businessId,
-          actorId,
-          correlationId,
-          entryDate: dto.returnDate,
-          description: `Purchase return ${seq.formatted}`,
-          sourceType: 'PURCHASE_RETURN',
-          sourceId: returnId,
-          lines: await this.journalLinesInTx(tx, businessId, dto.supplierId, [
-            [bill ? STARTER_COA_CODES.ACCOUNTS_PAYABLE : STARTER_COA_CODES.GRNI, totalPaise],
-            [STARTER_COA_CODES.INVENTORY, -costPaise],
-            [STARTER_COA_CODES.INPUT_CGST, -tax.cgstPaise],
-            [STARTER_COA_CODES.INPUT_SGST, -tax.sgstPaise],
-            [STARTER_COA_CODES.INPUT_IGST, -tax.igstPaise],
-            // What the supplier credits can differ from what the stock cost.
-            [STARTER_COA_CODES.COGS, costPaise - creditPaise],
-          ]),
-        });
-
-        const debitNoteId = bill
-          ? await this.raiseDebitNoteInTx(tx, {
-              businessId, supplierId: dto.supplierId, bill, docNumber: seq.formatted,
-              docDate: dto.returnDate, journalEntryId: journal.id, totalPaise,
-            })
-          : null;
-
-        await tx.insert(purchaseReturns).values({
-          id: returnId,
-          businessId,
-          debitNoteNumber: seq.formatted,
-          supplierId: dto.supplierId,
-          grnId: dto.grnId ?? bill?.grnId ?? null,
-          billId: bill?.id ?? null,
-          returnDate: dto.returnDate,
-          reason: dto.reason,
-          totalCostPaise: paiseToBigint(costPaise),
-          supplierCreditPaise: paiseToBigint(creditPaise),
-          grniAppliedPaise: paiseToBigint(bill ? 0 : creditPaise),
-          subledgerDocumentId: debitNoteId,
-          taxPaise: paiseToBigint(taxPaise),
-          totalPaise: paiseToBigint(totalPaise),
-          journalEntryId: journal.id,
-          createdByActorId: actorId,
-        });
-        await tx.insert(purchaseReturnLines).values(
-          prepared.map((p) => ({
-            businessId,
-            purchaseReturnId: returnId,
-            variantId: p.variantId,
-            quantity: p.quantity,
-            unitCostPaise: paiseToBigint(p.unitCostPaise),
-            lineCostPaise: paiseToBigint(p.lineCostPaise),
-          })),
-        );
-
-        await this.record(tx, {
-          businessId, actorId, correlationId, action: 'PURCHASE_RETURN_POSTED', entityType: 'purchase_return',
-          entityId: returnId, eventType: 'procurement.return.posted.v1',
-          data: { returnId, debitNoteNumber: seq.formatted, totalPaise, reason: dto.reason },
-        });
-
-        return {
-          id: returnId,
-          debitNoteNumber: seq.formatted,
-          totalCostPaise: costPaise,
-          supplierCreditPaise: creditPaise,
-          taxPaise,
-          totalPaise,
-          journalEntryId: journal.id,
-        };
-      },
+      handler: (tx) => this.returnInTx(tx, { businessId, actorId, correlationId }, dto),
     });
     return res.response;
   }
 
+  async returnInTx(tx: DbTransaction, actor: PostingActor, dto: ReturnInput) {
+    const { businessId, actorId, correlationId } = actor;
+    const location = await this.catalog.ensureDefaultLocationInTx(tx, businessId);
+    const variantIds = [...new Set(dto.lines.map((l) => l.variantId))].sort();
+    await this.stock.lockVariantsInTx(tx, businessId, variantIds);
+
+    const bill = dto.billId ? await this.lockBillInTx(tx, businessId, dto.billId, dto.supplierId) : null;
+    const receipts = await this.lockReturnReceiptsInTx(tx, businessId, dto.supplierId, dto.grnId, bill);
+    const receiptDate = receipts.map((r) => r.receiptDate).sort()[0]!;
+    if (dto.returnDate < receiptDate) throw invalid('returnDate cannot be before the goods were received');
+    if (bill && dto.returnDate < bill.billDate) throw invalid('returnDate cannot be before the bill date');
+
+    const receiptLines = await tx
+      .select()
+      .from(goodsReceiptLines)
+      .where(
+        and(
+          eq(goodsReceiptLines.businessId, businessId),
+          inArray(goodsReceiptLines.grnId, receipts.map((r) => r.id)),
+        ),
+      )
+      .orderBy(asc(goodsReceiptLines.id))
+      .for('update');
+
+    const returnId = crypto.randomUUID();
+    let costPaise = 0;
+    let receivedValuePaise = 0;
+    let creditPaise = 0;
+    const clearedByReceipt = new Map<string, bigint>();
+    const prepared: Array<{ variantId: string; quantity: string; unitCostPaise: number; lineCostPaise: number }> = [];
+
+    for (const line of dto.lines) {
+      const matching = receiptLines.filter((l) => l.variantId === line.variantId);
+      const returnable = matching.reduce(
+        (sum, l) => addDecimals(sum, subDecimals(l.baseQty, l.returnedBaseQty)),
+        ZERO_QTY,
+      );
+      if (compareDecimals(line.quantity, returnable) > 0) {
+        throw conflict('Return quantity exceeds what was received and not already returned', {
+          variantId: line.variantId,
+          returnable,
+        });
+      }
+
+      let left = line.quantity;
+      const layerIds: string[] = [];
+      for (const received of matching) {
+        if (compareDecimals(left, '0') <= 0) break;
+        const open = subDecimals(received.baseQty, received.returnedBaseQty);
+        if (compareDecimals(open, '0') <= 0) continue;
+        const take = compareDecimals(open, left) < 0 ? open : left;
+        // Value at the receipt's own cost: what is still left of the line, shared by quantity.
+        const returnedValue = received.lineCostPaise - takeShare(received.lineCostPaise, open, received.baseQty);
+        const value = takeShare(received.lineCostPaise - returnedValue, take, open);
+        receivedValuePaise += bigintToPaise(value);
+        clearedByReceipt.set(received.grnId, (clearedByReceipt.get(received.grnId) ?? 0n) + value);
+        if (received.costLayerId) layerIds.push(received.costLayerId);
+        received.returnedBaseQty = addDecimals(received.returnedBaseQty, take);
+        await tx
+          .update(goodsReceiptLines)
+          .set({ returnedBaseQty: received.returnedBaseQty })
+          .where(and(eq(goodsReceiptLines.businessId, businessId), eq(goodsReceiptLines.id, received.id)));
+        left = subDecimals(left, take);
+      }
+
+      const issued = await this.stock.issueInTx(tx, {
+        businessId, locationId: location.id, variantId: line.variantId, movementType: 'PURCHASE_RETURN',
+        baseQty: line.quantity, sourceType: 'PURCHASE_RETURN', sourceId: returnId, actorId, correlationId,
+        asOfDate: dto.returnDate, onDeficit: 'REJECT', allowExpired: true, preferLayerIds: layerIds,
+      });
+      costPaise += issued.totalCostPaise;
+      creditPaise += line.creditPaise ?? multiplyQtyByPaise(line.quantity, line.unitCostPaise);
+      prepared.push({
+        variantId: line.variantId,
+        quantity: line.quantity,
+        unitCostPaise: line.unitCostPaise,
+        lineCostPaise: issued.totalCostPaise,
+      });
+    }
+
+    const taxPaise = dto.taxPaise;
+    let taxMode: TaxMode = dto.taxMode;
+    if (bill) {
+      taxMode = bill.taxMode as TaxMode;
+      await this.checkBillReturnCapsInTx(tx, businessId, bill, creditPaise, taxPaise);
+    } else {
+      if (taxPaise > 0) throw invalid('Goods not yet billed carry no tax to reverse');
+      for (const receipt of receipts) {
+        const value = clearedByReceipt.get(receipt.id) ?? 0n;
+        if (value > receipt.totalCostPaise - receipt.grniClearedPaise) {
+          throw conflict('These goods are already billed; give the billId to return them');
+        }
+        await this.markReceiptClearedInTx(tx, receipt, value);
+      }
+      creditPaise = receivedValuePaise;
+    }
+
+    const totalPaise = creditPaise + taxPaise;
+    const tax = splitGstPaise(taxPaise, taxMode);
+    const seq = await this.sequences.nextNumber(tx, businessId, 'DN', dto.returnDate);
+    const journal = await this.journals.postJournalInTx(tx, {
+      businessId,
+      actorId,
+      correlationId,
+      entryDate: dto.returnDate,
+      description: `Purchase return ${seq.formatted}`,
+      sourceType: 'PURCHASE_RETURN',
+      sourceId: returnId,
+      lines: await this.journalLinesInTx(tx, businessId, dto.supplierId, [
+        [bill ? STARTER_COA_CODES.ACCOUNTS_PAYABLE : STARTER_COA_CODES.GRNI, totalPaise],
+        [STARTER_COA_CODES.INVENTORY, -costPaise],
+        [STARTER_COA_CODES.INPUT_CGST, -tax.cgstPaise],
+        [STARTER_COA_CODES.INPUT_SGST, -tax.sgstPaise],
+        [STARTER_COA_CODES.INPUT_IGST, -tax.igstPaise],
+        // What the supplier credits can differ from what the stock cost.
+        [STARTER_COA_CODES.COGS, costPaise - creditPaise],
+      ]),
+    });
+
+    const debitNoteId = bill
+      ? await this.raiseDebitNoteInTx(tx, {
+          businessId, supplierId: dto.supplierId, bill, docNumber: seq.formatted,
+          docDate: dto.returnDate, journalEntryId: journal.id, totalPaise,
+        })
+      : null;
+
+    await tx.insert(purchaseReturns).values({
+      id: returnId,
+      businessId,
+      debitNoteNumber: seq.formatted,
+      supplierId: dto.supplierId,
+      grnId: dto.grnId ?? bill?.grnId ?? null,
+      billId: bill?.id ?? null,
+      returnDate: dto.returnDate,
+      reason: dto.reason,
+      totalCostPaise: paiseToBigint(costPaise),
+      supplierCreditPaise: paiseToBigint(creditPaise),
+      grniAppliedPaise: paiseToBigint(bill ? 0 : creditPaise),
+      subledgerDocumentId: debitNoteId,
+      taxPaise: paiseToBigint(taxPaise),
+      totalPaise: paiseToBigint(totalPaise),
+      journalEntryId: journal.id,
+      createdByActorId: actorId,
+    });
+    await tx.insert(purchaseReturnLines).values(
+      prepared.map((p) => ({
+        businessId,
+        purchaseReturnId: returnId,
+        variantId: p.variantId,
+        quantity: p.quantity,
+        unitCostPaise: paiseToBigint(p.unitCostPaise),
+        lineCostPaise: paiseToBigint(p.lineCostPaise),
+      })),
+    );
+
+    await this.record(tx, {
+      businessId, actorId, correlationId, action: 'PURCHASE_RETURN_POSTED', entityType: 'purchase_return',
+      entityId: returnId, eventType: 'procurement.return.posted.v1',
+      data: { returnId, debitNoteNumber: seq.formatted, totalPaise, reason: dto.reason },
+    });
+
+    return {
+      id: returnId,
+      debitNoteNumber: seq.formatted,
+      totalCostPaise: costPaise,
+      supplierCreditPaise: creditPaise,
+      taxPaise,
+      totalPaise,
+      journalEntryId: journal.id,
+    };
+  }
+
   // --- internals ---
 
-  private async prepareReceiptLinesInTx(tx: DbTransaction, businessId: string, dto: CreateGoodsReceiptDto) {
+  private async prepareReceiptLinesInTx(tx: DbTransaction, businessId: string, dto: ReceiveInput) {
     const prepared = [];
     for (const line of dto.lines) {
       const { product } = await this.inventory.getVariantWithProductInTx(tx, businessId, line.variantId);
@@ -819,7 +845,7 @@ export class ProcurementService {
         uomId,
         quantity: line.quantity,
         baseQty: await this.catalog.convertToBaseQtyInTx(tx, businessId, line.quantity, uomId, product.baseUomId),
-        lineCostPaise: multiplyQtyByPaise(line.quantity, line.unitCostPaise),
+        lineCostPaise: line.lineCostPaise ?? multiplyQtyByPaise(line.quantity, line.unitCostPaise),
         batchCode: line.batchCode || null,
         expiryDate: line.expiryDate ?? null,
         rejectedQty,
@@ -834,7 +860,7 @@ export class ProcurementService {
   private async matchPurchaseOrderInTx(
     tx: DbTransaction,
     businessId: string,
-    dto: CreateGoodsReceiptDto,
+    dto: ReceiveInput,
     lines: Array<{ poLineId: string | null; variantId: string; baseQty: string }>,
   ): Promise<PoRow> {
     const po = await this.lockPoInTx(tx, businessId, dto.poId!);
@@ -1074,7 +1100,8 @@ export class ProcurementService {
     return note!.id;
   }
 
-  private async applyOpenDebitNotesInTx(
+  /** Debit notes and money paid ahead settle the supplier's next bill, oldest first. */
+  private async applySupplierCreditInTx(
     tx: DbTransaction,
     businessId: string,
     supplierId: string,
@@ -1086,7 +1113,7 @@ export class ProcurementService {
                WHERE a.business_id = d.business_id AND a.source_doc_id = d.id), 0) AS open_paise
       FROM subledger_documents d
       WHERE d.business_id = ${businessId} AND d.party_id = ${supplierId}
-        AND d.ledger_type = 'AP' AND d.doc_type = 'DEBIT_NOTE'
+        AND d.ledger_type = 'AP' AND d.doc_type IN ('DEBIT_NOTE', 'PAYMENT')
       ORDER BY d.doc_date, d.id
       FOR UPDATE OF d
     `);

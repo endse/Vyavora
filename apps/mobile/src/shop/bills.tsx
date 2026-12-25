@@ -3,6 +3,7 @@ import { Plus, Printer, Share2 } from 'lucide-react-native';
 import { useEffect, useState, type ReactElement } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
+import { BillExtras } from './bill-extras';
 import { fetchBillPdf, printBill, shareBill } from './bill-pdf';
 import { keepPaper, savedPaper } from './prefs';
 import { Btn, Card, Choices, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
@@ -66,7 +67,8 @@ interface BillDetail extends BillSummary {
   cgstPaise: number;
   sgstPaise: number;
   igstPaise: number;
-  lines: Array<{ id: string; description: string; hsnSac: string | null; unitCode: string; quantity: string; taxRatePercent: string; unitPricePaise: number; lineTotalPaise: number }>;
+  description: string | null;
+  lines: Array<{ id: string; description: string; hsnSac: string | null; unitCode: string; quantity: string; returnedBaseQty: string; taxRatePercent: string; unitPricePaise: number; lineTotalPaise: number }>;
   tenders: Array<{ id: string; tenderType: keyof typeof PAY_LABELS; amountPaise: number }>;
   returns: Array<{ id: string; creditNoteNumber: string; returnDate: string; totalPaise: number }>;
 }
@@ -127,6 +129,7 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
               ))}
             </View>
           </Card>
+          <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
         </>
       )}
     </Page>

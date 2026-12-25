@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Package, Plus, Truck, UserPlus } from 'lucide-react';
+import { IndianRupee, Package, Plus, ShoppingCart, UserPlus } from 'lucide-react';
 import { BillRows, type BillSummary } from './bills';
 import { Card, LinkBtn, Loading, Nothing, Page, money } from './ui';
 import { useLoad, useShop } from './use-shop';
@@ -17,16 +17,17 @@ export function HomePage() {
 
   return (
     <Page title={session?.businessName ?? 'Home'}>
-      <div className="mb-6 grid gap-3 sm:grid-cols-3">
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Link
           href="/bill/new"
-          className="focus-ring flex h-20 items-center justify-center gap-3 rounded-2xl bg-lime text-[22px] font-bold text-limeink hover:brightness-110 sm:col-span-3"
+          className="focus-ring flex h-20 items-center justify-center gap-3 rounded-2xl bg-lime text-[22px] font-bold text-limeink hover:brightness-110 sm:col-span-2 lg:col-span-4"
         >
           <Plus size={28} /> New bill
         </Link>
         {[
+          { href: '/payments/receive', label: 'Receive payment', icon: IndianRupee },
+          { href: '/purchases/new', label: 'Add purchase', icon: ShoppingCart },
           { href: '/customers/new', label: 'Add customer', icon: UserPlus },
-          { href: '/suppliers/new', label: 'Add supplier', icon: Truck },
           { href: '/products/new', label: 'Add item', icon: Package },
         ].map(({ href, label, icon: Icon }) => (
           <LinkBtn key={href} href={href} big>

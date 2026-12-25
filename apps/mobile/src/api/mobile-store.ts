@@ -1,4 +1,3 @@
-import { todayIst } from '../lib/dates';
 import { unwrapApiData } from './live-e2e-flow';
 
 export interface MobileSession {
@@ -278,46 +277,6 @@ export async function updateMobilePreferences(
   prefs: { theme?: 'dark' | 'light'; voiceLanguage?: string; dashboardMode?: 'priority' | 'performance' | 'operations' },
 ) {
   return apiReq(baseUrl, 'PUT', '/api/v1/commerce/preferences', session, prefs);
-}
-
-/** Records cash received from a customer. */
-export async function recordQuickPayment(
-  baseUrl: string,
-  session: MobileSession,
-  customerId: string,
-  amountPaise: number,
-  key: string,
-  fetchImpl: typeof fetch = fetch,
-) {
-  const tills = await apiReq<Array<{ id: string; accountKind: string; isActive: boolean }>>(
-    baseUrl, 'GET', '/api/v1/accounting/cash-bank-accounts', session, undefined, undefined, fetchImpl,
-  );
-  let till = tills.find((t) => t.accountKind === 'CASH' && t.isActive);
-  if (!till) {
-    const accounts = await apiReq<Array<{ id: string; code: string }>>(
-      baseUrl, 'GET', '/api/v1/accounting/accounts', session, undefined, undefined, fetchImpl,
-    );
-    const cash = accounts.find((a) => a.code === '1010');
-    if (!cash) throw new Error('The cash account (1010) is missing from the accounts list.');
-    till = await apiReq<{ id: string; accountKind: string; isActive: boolean }>(
-      baseUrl,
-      'POST',
-      '/api/v1/accounting/cash-bank-accounts',
-      session,
-      { type: 'CASH', name: 'Cash', ledgerAccountId: cash.id },
-      undefined,
-      fetchImpl,
-    );
-  }
-  return apiReq(
-    baseUrl,
-    'POST',
-    '/api/v1/accounting/subledger/receipts',
-    session,
-    { customerId, cashBankAccountId: till.id, receiptDate: todayIst(), amountPaise, allocationStrategy: 'OLDEST_FIRST', reference: 'Cash' },
-    key,
-    fetchImpl,
-  );
 }
 
 /** The shop's own details. All of them are printed on its bills. */

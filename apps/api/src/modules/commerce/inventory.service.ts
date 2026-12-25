@@ -527,6 +527,11 @@ export class InventoryService {
             allowExpired: true, onDeficit: 'REJECT',
           });
           lossPaise += issued.totalCostPaise;
+          // The count showed an estimate. Keep what the missing stock really cost.
+          await tx
+            .update(stocktakeLines)
+            .set({ varianceValuePaise: paiseToBigint(-issued.totalCostPaise) })
+            .where(and(eq(stocktakeLines.businessId, businessId), eq(stocktakeLines.id, line.id)));
           await recordStockLossInTx(tx, {
             businessId, actorId, lossDate: st.stocktakeDate, variantId: line.variantId, quantity: missingQty,
             costPaise: issued.totalCostPaise,

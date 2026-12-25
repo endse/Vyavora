@@ -1,4 +1,4 @@
-import { Package, Plus, Truck, UserPlus } from 'lucide-react-native';
+import { IndianRupee, Package, Plus, ShoppingCart, UserPlus } from 'lucide-react-native';
 import type { ReactElement } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
@@ -31,8 +31,9 @@ export function HomeScreen(): ReactElement {
         </Pressable>
         <View style={styles.actions}>
           {[
+            { label: 'Receive payment', icon: IndianRupee, open: () => go({ name: 'payment', kind: 'customer' }) },
+            { label: 'Add purchase', icon: ShoppingCart, open: () => go({ name: 'new-purchase', kind: 'BILL' }) },
             { label: 'Add customer', icon: UserPlus, open: () => go({ name: 'party', kind: 'customer', id: 'new' }) },
-            { label: 'Add supplier', icon: Truck, open: () => go({ name: 'party', kind: 'supplier', id: 'new' }) },
             { label: 'Add item', icon: Package, open: () => go({ name: 'product', id: 'new' }) },
           ].map(({ label, icon: Icon, open }) => (
             <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} style={styles.action} onPress={open}>
@@ -104,9 +105,9 @@ const styles = themed(() =>
     body: { padding: 16, paddingTop: 4, gap: 14, paddingBottom: 28 },
     newBill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 78, borderRadius: 18, backgroundColor: palette.lime },
     newBillText: { color: palette.limeInk, fontSize: 23, fontWeight: '700' },
-    actions: { flexDirection: 'row', gap: 10 },
-    action: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 80, borderRadius: 16, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, padding: 6 },
-    actionText: { color: palette.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    action: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 58, borderRadius: 16, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, padding: 6 },
+    actionText: { color: palette.text, fontSize: 15, fontWeight: '600', textAlign: 'center' },
     tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     tile: { flexGrow: 1, flexBasis: '45%', borderRadius: 12, paddingHorizontal: 13, paddingVertical: 9, backgroundColor: palette.surface2 },
     tileText: { color: palette.text, fontSize: 17, fontWeight: '600' },

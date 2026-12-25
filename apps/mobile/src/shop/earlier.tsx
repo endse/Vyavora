@@ -20,7 +20,6 @@ export function EarlierScreen({ show }: { show: Extract<Route, { name: 'earlier'
     insights: ['Charts', Charts] as const,
     accounting: ['Accounts', Accounts] as const,
     approvals: ['Approvals', Approvals] as const,
-    invoice: ['Supplier bills', SupplierBills] as const,
     assistant: ['Ask Vyavora', Assistant] as const,
     tests: ['Test tools', TestTools] as const,
   }[show];
@@ -133,51 +132,6 @@ function Approvals(): ReactElement {
   );
 }
 
-const REVIEW = { REVIEW: 'To check', APPROVED: 'Approved', CORRECTION: 'Needs correction' } as Record<string, string>;
-
-function SupplierBills(): ReactElement {
-  const { api, toast, changed } = useShop();
-  const { data, error, reload } = useLoad<{ bills: Array<{ id: string; billNumber: string; supplierInvoiceNumber: string; billDate: string; totalPaise: number; reviewStatus?: string }> }>('/commerce/supplier-bills');
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [problem, setProblem] = useState('');
-  const mark = (id: string, reviewStatus: string) => {
-    setProblem('');
-    api(`/commerce/supplier-bills/${id}/review-status`, { method: 'PATCH', body: { reviewStatus } })
-      .then(() => {
-        toast(`Marked: ${REVIEW[reviewStatus]}`);
-        changed();
-      })
-      .catch((e: unknown) => setProblem(`Not saved. ${errorText(e)}`));
-  };
-  if (!data) return <Loading error={error} onRetry={reload} />;
-  if (data.bills.length === 0) return <Nothing>No supplier bills yet.</Nothing>;
-  return (
-    <>
-      {problem !== '' && <Notice look="problem">{problem}</Notice>}
-      <View style={ui.list}>
-        {data.bills.map((b) => (
-          <View key={b.id}>
-            <Row
-              title={b.supplierInvoiceNumber || b.billNumber}
-              sub={showDate(b.billDate)}
-              right={formatInrFromPaise(b.totalPaise)}
-              rightSub={REVIEW[b.reviewStatus ?? 'REVIEW'] ?? b.reviewStatus}
-              onPress={() => setOpenId(openId === b.id ? null : b.id)}
-            />
-            {openId === b.id && (
-              <View style={styles.choices}>
-                <Btn label="Approve" look="primary" style={ui.fill} onPress={() => mark(b.id, 'APPROVED')} />
-                <Btn label="Needs correction" style={ui.fill} onPress={() => mark(b.id, 'CORRECTION')} />
-              </View>
-            )}
-            <View style={ui.line} />
-          </View>
-        ))}
-      </View>
-    </>
-  );
-}
-
 const LANGUAGES = ['English (India)', 'Hinglish', 'Hindi'] as const;
 
 function Assistant(): ReactElement {
@@ -283,6 +237,5 @@ const styles = themed(() =>
     figures: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     figure: { flexGrow: 1, flexBasis: '45%', borderRadius: 14, borderWidth: 1, borderColor: palette.lineSoft, backgroundColor: palette.surface, padding: 13 },
     figureText: { color: palette.text, fontSize: 19, fontWeight: '700' },
-    choices: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingBottom: 14 },
   }),
 );

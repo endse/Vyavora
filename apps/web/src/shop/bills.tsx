@@ -3,6 +3,7 @@ import { Download, Plus, Printer, Share2 } from 'lucide-react';
 import { PAY_LABELS, qtyText, searchByWords, unitLabel, type BillPaper } from '@vyavora/contracts';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { BillExtras } from './bill-extras';
 import { Btn, Card, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -63,7 +64,8 @@ interface BillDetail extends BillSummary {
   cgstPaise: number;
   sgstPaise: number;
   igstPaise: number;
-  lines: Array<{ id: string; description: string; hsnSac: string | null; unitCode: string; quantity: string; taxRatePercent: string; unitPricePaise: number; lineTotalPaise: number }>;
+  description: string | null;
+  lines: Array<{ id: string; description: string; hsnSac: string | null; unitCode: string; quantity: string; returnedBaseQty: string; taxRatePercent: string; unitPricePaise: number; lineTotalPaise: number }>;
   tenders: Array<{ id: string; tenderType: keyof typeof PAY_LABELS; amountPaise: number }>;
   returns: Array<{ id: string; creditNoteNumber: string; returnDate: string; totalPaise: number }>;
 }
@@ -124,6 +126,7 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
               ))}
             </dl>
           </Card>
+          <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
         </div>
       )}
     </Page>
