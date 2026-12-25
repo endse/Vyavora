@@ -4,6 +4,7 @@ import {
   CreateSaleSchema,
   CreateSalesReturnSchema,
   QuoteSaleSchema,
+  SetSaleCustomerSchema,
   type QuoteSaleDto,
 } from '@vyavora/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -17,6 +18,8 @@ import { DatabaseService, type DbTransaction } from '../../database/database.ser
 import {
   businessCustomers,
   businesses,
+  documentAttachments,
+  photoBills,
   saleLines,
   productVariants,
   sales,
@@ -104,6 +107,24 @@ function invalid(message: string, details?: Record<string, unknown>) {
   return new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message, { details });
 }
 
+/** Only a customer added after the sale, and only while no credit or store credit is in their name. */
+export async function canChangeCustomerInTx(tx: DbTransaction, sale: typeof sales.$inferSelect): Promise<boolean> {
+  if (!sale.customerId) return true;
+  if (!sale.customerSetAt || sale.creditPaise > 0n) return false;
+  const [kept] = await tx
+    .select({ id: salesReturns.id })
+    .from(salesReturns)
+    .where(
+      and(
+        eq(salesReturns.businessId, sale.businessId),
+        eq(salesReturns.saleId, sale.id),
+        eq(salesReturns.refundMode, 'STORE_CREDIT'),
+      ),
+    )
+    .limit(1);
+  return !kept;
+}
+
 function serializeSale(
   sale: typeof sales.$inferSelect,
   lines: Array<typeof saleLines.$inferSelect>,
@@ -113,6 +134,7 @@ function serializeSale(
     id: sale.id,
     businessId: sale.businessId,
     invoiceNumber: sale.invoiceNumber,
+    paperBillNumber: sale.paperBillNumber,
     customerId: sale.customerId,
     saleDate: sale.saleDate,
     dueDate: sale.dueDate,
@@ -200,10 +222,25 @@ export class SalesService {
     businessId: string,
     permissions: readonly string[],
     dto: QuoteSaleDto,
-    lockCustomer: boolean,
+    posting: boolean,
   ) {
     const canOverride = permissions.includes(OVERRIDE_PERMISSION);
     if (dto.dueDate && dto.dueDate < dto.saleDate) throw invalid('dueDate cannot be before saleDate');
+
+    let paperBillNumber = dto.paperBillNumber ?? null;
+    if (dto.photoBillId) {
+      const query = tx
+        .select()
+        .from(photoBills)
+        .where(and(eq(photoBills.businessId, businessId), eq(photoBills.id, dto.photoBillId)));
+      // Locked while posting, and before the customer, so one photo can never become two sales.
+      const [photoBill] = posting ? await query.for('update') : await query;
+      if (!photoBill) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Photo bill not found');
+      if (photoBill.status !== 'PENDING') {
+        throw conflict(`This photo bill is ${photoBill.status.toLowerCase()}`, { status: photoBill.status, saleId: photoBill.saleId });
+      }
+      paperBillNumber ??= photoBill.paperBillNumber;
+    }
 
     let customer: typeof businessCustomers.$inferSelect | null = null;
     if (dto.customerId) {
@@ -212,7 +249,7 @@ export class SalesService {
         .from(businessCustomers)
         .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, dto.customerId)));
       // Locked while posting so two credit sales cannot both pass the limit check.
-      customer = (lockCustomer ? await query.for('update') : await query)[0] ?? null;
+      customer = (posting ? await query.for('update') : await query)[0] ?? null;
       if (!customer) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
       if (customer.status !== 'ACTIVE') throw conflict('This customer is inactive');
     }
@@ -326,8 +363,20 @@ export class SalesService {
     if (sellerGstin && taxMode !== 'EXEMPT' && lines.some((l) => !l.hsnSac)) {
       warnings.push('Some items have no HSN code');
     }
+    if (paperBillNumber) {
+      const [same] = await tx
+        .select({ invoiceNumber: sales.invoiceNumber, saleDate: sales.saleDate })
+        .from(sales)
+        .where(and(eq(sales.businessId, businessId), sql`LOWER(${sales.paperBillNumber}) = LOWER(${paperBillNumber})`))
+        .orderBy(desc(sales.createdAt))
+        .limit(1);
+      if (same) {
+        warnings.push(`Paper bill ${paperBillNumber} is already entered as ${same.invoiceNumber}, dated ${same.saleDate}`);
+      }
+    }
     return {
       customer,
+      paperBillNumber,
       taxMode,
       placeOfSupply,
       sellerGstin,
@@ -506,6 +555,7 @@ export class SalesService {
             journalEntryId: revJournal.id,
             cogsJournalEntryId: cogsJournalId,
             arDocumentId: arDocId,
+            paperBillNumber: priced.paperBillNumber,
             createdByActorId: actorId,
           })
           .returning();
@@ -565,6 +615,23 @@ export class SalesService {
           )
           .returning();
 
+        if (dto.photoBillId) {
+          await tx
+            .update(photoBills)
+            .set({ status: 'COMPLETED', saleId, updatedAt: new Date() })
+            .where(and(eq(photoBills.businessId, businessId), eq(photoBills.id, dto.photoBillId)));
+          await tx
+            .update(documentAttachments)
+            .set({ entityType: 'SALE', entityId: saleId })
+            .where(
+              and(
+                eq(documentAttachments.businessId, businessId),
+                eq(documentAttachments.entityType, 'PHOTO_BILL'),
+                eq(documentAttachments.entityId, dto.photoBillId),
+              ),
+            );
+        }
+
         await this.audit.record(tx, {
           businessId,
           actorType: 'USER',
@@ -577,6 +644,8 @@ export class SalesService {
             invoiceNumber: seq.formatted,
             totalPaise,
             cogsPaise,
+            photoBillId: dto.photoBillId ?? null,
+            paperBillNumber: priced.paperBillNumber,
             creditOverride,
             priceOverrides: priced.lines
               .filter((l) => l.priceSource === 'OVERRIDE' || l.discountPaise > 0)
@@ -1066,18 +1135,59 @@ export class SalesService {
     return creditNoteId ?? advanceId;
   }
 
+  /**
+   * Links a walk-in sale to a customer afterwards, or corrects such a link while no money owed
+   * depends on it. The buyer details printed on the bill do not change.
+   */
+  async setCustomer(businessId: string, saleId: string, actorId: string, correlationId: string, rawBody: unknown) {
+    const { customerId } = parseWithZod(SetSaleCustomerSchema, rawBody);
+    return this.db.withTenant(businessId, async (tx) => {
+      const [sale] = await tx
+        .select()
+        .from(sales)
+        .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)))
+        .for('update');
+      if (!sale) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
+      const [customer] = await tx
+        .select({ name: businessCustomers.displayName })
+        .from(businessCustomers)
+        .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, customerId)));
+      if (!customer) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
+      if (sale.customerId !== customerId) {
+        if (!(await canChangeCustomerInTx(tx, sale))) {
+          throw conflict('The customer of this bill cannot be changed, because their name or money they owe depends on it');
+        }
+        await tx
+          .update(sales)
+          .set({ customerId, customerSetAt: new Date() })
+          .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)));
+        await this.audit.record(tx, {
+          businessId, actorType: 'USER', actorId, action: 'SALE_CUSTOMER_SET',
+          entityType: 'sale', entityId: saleId, correlationId, metadata: { customerId, previousCustomerId: sale.customerId },
+        });
+      }
+      return { id: saleId, customerId, customerName: customer.name };
+    });
+  }
+
   async listSales(businessId: string) {
     return this.db.withTenant(businessId, async (tx) => {
       const rows = await tx
-        .select()
+        .select({ s: sales, customerName: businessCustomers.displayName })
         .from(sales)
+        .leftJoin(
+          businessCustomers,
+          and(eq(businessCustomers.businessId, sales.businessId), eq(businessCustomers.id, sales.customerId)),
+        )
         .where(eq(sales.businessId, businessId))
         .orderBy(desc(sales.createdAt));
       return {
-        sales: rows.map((s) => ({
+        sales: rows.map(({ s, customerName }) => ({
           id: s.id,
           invoiceNumber: s.invoiceNumber,
+          paperBillNumber: s.paperBillNumber,
           customerId: s.customerId,
+          customerName,
           buyerName: s.buyerName,
           saleDate: s.saleDate,
           totalPaise: bigintToPaise(s.totalPaise),

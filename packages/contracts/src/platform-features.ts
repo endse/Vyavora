@@ -10,6 +10,7 @@ export const ATTACHMENT_ENTITY_TYPES = [
   'SUPPLIER_BILL',
   'EXPENSE',
   'GRN',
+  'PHOTO_BILL',
 ] as const;
 export const AttachmentEntityTypeSchema = z.enum(ATTACHMENT_ENTITY_TYPES);
 export type AttachmentEntityType = z.infer<typeof AttachmentEntityTypeSchema>;
@@ -18,6 +19,19 @@ export const ATTACHMENT_KINDS = ['image', 'pdf', 'document'] as const;
 export const AttachmentKindSchema = z.enum(ATTACHMENT_KINDS);
 export type AttachmentKind = z.infer<typeof AttachmentKindSchema>;
 
+/** What a photo or scan of a bill may be. The server checks the content, not only the name. */
+export const ATTACHMENT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+export type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_DOCUMENT = 10;
+
+/** The text fields sent beside `file` in a multipart upload. */
+export const UploadAttachmentSchema = z.object({
+  entityType: AttachmentEntityTypeSchema,
+  entityId: z.string().uuid(),
+});
+
+/** Only for files under about 700 kB, because the whole request must stay under 1 MB. */
 export const CreateAttachmentBase64Schema = z.object({
   entityType: AttachmentEntityTypeSchema,
   entityId: z.string().uuid(),

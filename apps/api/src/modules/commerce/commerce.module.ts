@@ -5,11 +5,13 @@ import { BillService } from './bill.service';
 import { CatalogService } from './catalog.service';
 import { CommerceController } from './commerce.controller';
 import { CounterpartiesService } from './counterparties.service';
+import { CustomerHistoryService } from './customer-history.service';
 import { DashboardService } from './dashboard.service';
 import { DevSeederController } from './dev-seeder.controller';
 import { ExpensesService } from './expenses.service';
 import { InventoryService } from './inventory.service';
 import { ParityService } from './parity.service';
+import { PhotoBillsService } from './photo-bills.service';
 import { ProductImportService } from './product-import.service';
 import { ProcurementService } from './procurement.service';
 import { PurchasesController } from './purchases.controller';
@@ -22,6 +24,8 @@ import { StockService } from './stock.service';
   controllers: [CommerceController, PurchasesController, DevSeederController],
   providers: [
     BillService,
+    CustomerHistoryService,
+    PhotoBillsService,
     CounterpartiesService,
     CatalogService,
     StockService,

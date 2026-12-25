@@ -25,6 +25,16 @@ Agreed with the owner on 25 December 2026. It covers web and Android, and follow
 | AI | Pre-fills the form and marks unsure fields. The owner always checks and saves. | Misread prices would reach the books |
 | AI location | Chosen after a test on real bills | `Docs/19` says own servers only; no model is chosen |
 
+### Added for step 3 (agreed 25 December 2026)
+
+| Topic | Decision | Reason |
+|---|---|---|
+| History lines | Each shows the balance after it, and whether a return was paid back or taken off what the customer owes | Settles disputes |
+| Failed upload | The phone keeps its copy until the server has it and retries when the app opens. The web offers "Try again" and warns before leaving the page. | The paper bill may be gone |
+| Camera | The phone's normal camera, the gallery or a PDF. A document scanner may be tried in step 5. | Least that can go wrong |
+| Gallery copy | None | Bills hold customer details |
+| Wrong customer | A customer added after the sale can be corrected on fully paid bills, with who and when recorded. One chosen while billing cannot: their name is on the bill. | Fixes a wrong tap without moving money owed |
+
 ## Assumptions
 
 - The pilot does not wait for AI. Without it, the owner fills in the same form by hand.
