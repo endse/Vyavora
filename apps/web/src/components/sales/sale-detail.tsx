@@ -280,7 +280,7 @@ export function SaleDetail({
                     {index + 1}/{sale.attachments.length}
                   </span>
                   <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/30 group-hover:opacity-100">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-lime text-limeink"><Maximize2 size={15} /></span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-limefill text-limeink"><Maximize2 size={15} /></span>
                   </span>
                 </button>
                 <div className="flex items-center gap-2 p-2.5">

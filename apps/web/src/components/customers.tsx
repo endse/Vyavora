@@ -322,7 +322,7 @@ export function CustomerLedger({
                             <div
                               className={cn(
                                 "h-full rounded-full",
-                                utilization > 75 ? "bg-warning" : "bg-lime"
+                                utilization > 75 ? "bg-warning" : "bg-limefill"
                               )}
                               style={{ width: `${utilization}%` }}
                             />

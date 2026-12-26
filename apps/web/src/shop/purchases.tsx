@@ -8,6 +8,7 @@ import {
 import { useMemo, useState } from 'react';
 import { failureText } from './payments';
 import { Sum } from './pickers';
+import { PaymentRow, ShowAccounts } from './proof';
 import { Btn, Card, Field, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -66,7 +67,7 @@ export function PurchasesPage() {
             <h2 className="m-0 mb-3 text-[17px] font-semibold">Supplier bills</h2>
             <SearchBox label="Search by supplier, bill number or date" value={query} onChange={(e) => setQuery(e.target.value)} className="mb-3" />
             {bills.length === 0 ? (
-              <Nothing>{query ? 'No bill matches this search.' : 'No purchases yet.'}</Nothing>
+              <Nothing art={query ? 'search' : 'truck'}>{query ? 'No bill matches this search.' : 'No purchases yet.'}</Nothing>
             ) : (
               <ul className={list}>
                 {bills.map((b) => (
@@ -111,50 +112,53 @@ export function PurchasePage({ id }: { id: string }) {
       {!bill ? (
         <Loading error={error} onRetry={reload} />
       ) : (
-        <Card>
-          <div className="mb-4 flex flex-wrap justify-between gap-3">
-            <div>
-              <Link href={`/suppliers/${bill.supplier.id}`} className="focus-ring text-[18px] font-semibold hover:text-lime">{bill.supplier.displayName}</Link>
-              <p className="m-0 text-[14px] text-muted">{bill.supplier.gstin ? `GSTIN ${bill.supplier.gstin}` : 'No GST number, so no GST is claimed'}</p>
+        <div className="grid gap-4">
+          <Card>
+            <div className="mb-4 flex flex-wrap justify-between gap-3">
+              <div>
+                <Link href={`/suppliers/${bill.supplier.id}`} className="focus-ring text-[18px] font-semibold hover:text-lime">{bill.supplier.displayName}</Link>
+                <p className="m-0 text-[14px] text-muted">{bill.supplier.gstin ? `GSTIN ${bill.supplier.gstin}` : 'No GST number, so no GST is claimed'}</p>
+              </div>
+              <p className="m-0 text-right text-[15px] text-muted">
+                {showDate(bill.billDate)}
+                {bill.duePaise > 0 && bill.dueDate && <span className="block">Pay by {showDate(bill.dueDate)}</span>}
+              </p>
             </div>
-            <p className="m-0 text-right text-[15px] text-muted">
-              {showDate(bill.billDate)}
-              {bill.duePaise > 0 && bill.dueDate && <span className="block">Pay by {showDate(bill.dueDate)}</span>}
-            </p>
-          </div>
-          {bill.lines.length === 0 ? (
-            <Notice>This bill was entered without its items.</Notice>
-          ) : (
-            <ul className="m-0 list-none divide-y divide-linesoft border-y border-linesoft p-0">
-              {bill.lines.map((l) => (
-                <li key={l.id} className="flex justify-between gap-4 py-3">
-                  <span>
-                    <span className="block text-[16px] font-medium">{l.description}</span>
-                    <span className="text-[14px] text-muted">
-                      {qtyText(l.quantity)} {unitLabel(l.unitCode)} × {money(l.pricePaise)} {l.priceIncludesTax ? 'with GST' : ''} · GST {qtyText(l.taxRatePercent)}%
+            {bill.lines.length === 0 ? (
+              <Notice>This bill was entered without its items.</Notice>
+            ) : (
+              <ul className="m-0 list-none divide-y divide-linesoft border-y border-linesoft p-0">
+                {bill.lines.map((l) => (
+                  <li key={l.id} className="flex justify-between gap-4 py-3">
+                    <span>
+                      <span className="block text-[16px] font-medium">{l.description}</span>
+                      <span className="text-[14px] text-muted">
+                        {qtyText(l.quantity)} {unitLabel(l.unitCode)} × {money(l.pricePaise)} {l.priceIncludesTax ? 'with GST' : ''} · GST {qtyText(l.taxRatePercent)}%
+                      </span>
+                      {Number(l.returnedQty) > 0 && <span className="block text-[14px] text-warning">{qtyText(l.returnedQty)} {unitLabel(l.unitCode)} sent back</span>}
                     </span>
-                    {Number(l.returnedQty) > 0 && <span className="block text-[14px] text-warning">{qtyText(l.returnedQty)} {unitLabel(l.unitCode)} sent back</span>}
-                  </span>
-                  <span className="text-[16px] font-semibold">{money(l.totalPaise)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <dl className="ml-auto mt-4 grid max-w-[380px] grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-[15px]">
-            <Sum label="Before GST" paise={bill.subtotalPaise} />
-            {bill.igstPaise > 0 && <Sum label="IGST" paise={bill.igstPaise} />}
-            {bill.cgstPaise > 0 && <><Sum label="CGST" paise={bill.cgstPaise} /><Sum label="SGST" paise={bill.sgstPaise} /></>}
-            {bill.roundOffPaise !== 0 && <Sum label="Rounding" paise={bill.roundOffPaise} />}
-            <Sum label="Total" paise={bill.totalPaise} strong />
-            {bill.settlements.map((s, i) => <Sum key={i} label={`${SETTLED[s.type] ?? s.type} ${showDate(s.date)} (${s.number})`} paise={-s.amountPaise} />)}
-            <Sum label={bill.duePaise > 0 ? 'Still to pay' : 'Fully settled'} paise={bill.duePaise} strong />
-          </dl>
-          {bill.returns.map((r) => (
-            <p key={r.id} className="m-0 mt-3 text-[14px] text-muted">
-              Sent back {showDate(r.returnDate)}: {money(r.totalPaise)} ({r.debitNoteNumber}), {r.reason}
-            </p>
-          ))}
-        </Card>
+                    <span className="text-[16px] font-semibold">{money(l.totalPaise)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <dl className="ml-auto mt-4 grid max-w-[380px] grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-[15px]">
+              <Sum label="Before GST" paise={bill.subtotalPaise} />
+              {bill.igstPaise > 0 && <Sum label="IGST" paise={bill.igstPaise} />}
+              {bill.cgstPaise > 0 && <><Sum label="CGST" paise={bill.cgstPaise} /><Sum label="SGST" paise={bill.sgstPaise} /></>}
+              {bill.roundOffPaise !== 0 && <Sum label="Rounding" paise={bill.roundOffPaise} />}
+              <Sum label="Total" paise={bill.totalPaise} strong />
+              {bill.settlements.map((s, i) => <Sum key={i} label={`${SETTLED[s.type] ?? s.type} ${showDate(s.date)} (${s.number})`} paise={-s.amountPaise} />)}
+              <Sum label={bill.duePaise > 0 ? 'Still to pay' : 'Fully settled'} paise={bill.duePaise} strong />
+            </dl>
+            {bill.returns.map((r) => (
+              <p key={r.id} className="m-0 mt-3 text-[14px] text-muted">
+                Sent back {showDate(r.returnDate)}: {money(r.totalPaise)} ({r.debitNoteNumber}), {r.reason}
+              </p>
+            ))}
+          </Card>
+          <ShowAccounts of="purchase" id={id} />
+        </div>
       )}
     </Page>
   );
@@ -239,9 +243,13 @@ export function SupplierPayments({ payments }: { payments: Array<{ id: string; t
     <Card title="Paid and sent back">
       <ul className="m-0 list-none divide-y divide-linesoft p-0">
         {payments.map((p) => (
-          <li key={p.id} className="flex justify-between gap-3 py-2.5 text-[15px]">
-            <span>{SETTLED[p.type] ?? p.type} · {showDate(p.date)} · {p.number}</span>
-            <span className="font-semibold">{money(p.amountPaise)}</span>
+          <li key={p.id} className="-mx-2">
+            <PaymentRow id={p.id} className="rounded-lg px-2 py-2.5">
+              <span className="flex justify-between gap-3 pr-3 text-[15px]">
+                <span>{SETTLED[p.type] ?? p.type} · {showDate(p.date)} · {p.number}</span>
+                <span className="font-semibold">{money(p.amountPaise)}</span>
+              </span>
+            </PaymentRow>
           </li>
         ))}
       </ul>

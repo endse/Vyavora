@@ -163,6 +163,17 @@ export class AccountingController {
     return this.journals.getById(businessId, journalId);
   }
 
+  @Get('documents/:kind/:documentId/entries')
+  @RequirePermissions('accounting.journals.read')
+  async documentEntries(
+    @Req() req: AuthenticatedRequest,
+    @Param('kind') kind: string,
+    @Param('documentId') documentId: string,
+  ) {
+    const { businessId } = requireAuth(req);
+    return this.journals.forDocument(businessId, kind, documentId);
+  }
+
   @Post('journals/:journalId/reverse')
   @RequirePermissions('accounting.journals.reverse')
   @HttpCode(HttpStatus.CREATED)

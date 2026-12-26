@@ -202,7 +202,7 @@ export function AppShell({
                   </span>
                 )}
                 {isActive && (
-                  <span className="absolute -left-3 h-5 w-[2.5px] rounded-r-full bg-lime" />
+                  <span className="absolute -left-3 h-5 w-[2.5px] rounded-r-full bg-limefill" />
                 )}
               </button>
             </div>
@@ -215,7 +215,7 @@ export function AppShell({
           <button
             onClick={voice}
             title="Talk to Vyavora"
-            className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl bg-lime text-limeink shadow-[0_4px_14px_color-mix(in_srgb,var(--lime)_20%,transparent)]"
+            className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl bg-limefill text-limeink shadow-[0_4px_14px_color-mix(in_srgb,var(--lime)_20%,transparent)]"
           >
             <Mic size={16} />
           </button>
@@ -224,7 +224,7 @@ export function AppShell({
             onClick={voice}
             className="ai-surface group flex w-full items-center gap-3 rounded-xl p-3 text-left transition-all duration-200 hover:border-lime/45"
           >
-            <span className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg bg-lime text-limeink shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+            <span className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg bg-limefill text-limeink shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
               <Mic size={15} />
             </span>
             <span className="min-w-0 flex-1">
@@ -324,7 +324,7 @@ export function AppShell({
             >
               <Bell size={17} />
               {!read && pending > 0 && (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-lime ring-2 ring-surface" />
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-limefill ring-2 ring-surface" />
               )}
             </IconButton>
 
@@ -360,7 +360,7 @@ export function AppShell({
                             ? "bg-line"
                             : item.type.toLowerCase().includes("invoice")
                               ? "bg-warning"
-                              : "bg-lime"
+                              : "bg-limefill"
                         )}
                       />
                       <span className="min-w-0 flex-1">
@@ -473,7 +473,7 @@ export function AppShell({
 
         <button
           onClick={voice}
-          className="relative -top-4 flex h-12.5 w-12.5 items-center justify-center rounded-2xl bg-lime text-limeink shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_8px_22px_rgba(0,0,0,0.34)] transition-transform active:scale-95"
+          className="relative -top-4 flex h-12.5 w-12.5 items-center justify-center rounded-2xl bg-limefill text-limeink shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_8px_22px_rgba(0,0,0,0.34)] transition-transform active:scale-95"
           aria-label="Open Vyavora voice agent"
         >
           <Mic size={20} />

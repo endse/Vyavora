@@ -130,7 +130,7 @@ export function AndroidDashboard({
         >
           <Bell size={21} />
           {pending.length > 0 && (
-            <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-lime ring-2 ring-canvas" />
+            <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-limefill ring-2 ring-canvas" />
           )}
         </AndroidIconButton>
         <button
@@ -211,7 +211,7 @@ export function AndroidDashboard({
         </section>
 
         <section style={{ order: order.briefing }} className="ai-surface relative overflow-hidden rounded-3xl p-5">
-          <span className="absolute inset-y-0 left-0 w-[3px] bg-lime" />
+          <span className="absolute inset-y-0 left-0 w-[3px] bg-limefill" />
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-lime/25 bg-lime/12 text-lime">
               <Sparkles size={16} />
@@ -502,7 +502,7 @@ export function AndroidDashboard({
           style={{ order: order.workspace }}
           className="android-press mt-6 flex min-h-[76px] w-full items-center gap-3 rounded-3xl border border-lime/25 bg-lime/[0.06] p-4 text-left"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime text-limeink">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-limefill text-limeink">
             <LayoutGrid size={21} />
           </span>
           <span className="min-w-0 flex-1">

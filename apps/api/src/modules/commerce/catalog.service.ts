@@ -42,6 +42,7 @@ function serializeVariant(row: typeof productVariants.$inferSelect) {
     purchasePricePaise: bigintToPaise(row.purchasePricePaise),
     maxDiscountPercent: row.maxDiscountPercent,
     priceIncludesTax: row.priceIncludesTax,
+    lowStockQty: row.reorderLevel,
     isActive: row.isActive,
     createdAt: row.createdAt.toISOString(),
   };
@@ -437,6 +438,7 @@ export class CatalogService {
               purchasePricePaise: paiseToBigint(v.purchasePricePaise ?? 0),
               maxDiscountPercent: v.maxDiscountPercent ?? '10.0000',
               priceIncludesTax: v.priceIncludesTax,
+              reorderLevel: v.lowStockQty ?? null,
             })
             .returning();
           createdVariants.push(variant!);

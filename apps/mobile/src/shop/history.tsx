@@ -1,6 +1,8 @@
 import { countFiles, historyLine, type CustomerHistoryEntry } from '@vyavora/contracts';
+import { ChevronRight } from 'lucide-react-native';
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { Text, View } from 'react-native';
+import { PaymentRow } from './proof';
 import { Btn, Loading, Nothing, Notice, Row, money, showDate, styles as ui } from './ui';
 import { errorText, useShop } from './use-shop';
 
@@ -46,22 +48,22 @@ export function CustomerHistory({ customerId }: { customerId: string }): ReactEl
       {!entries ? (
         <Loading error={error} onRetry={() => void load(null)} />
       ) : entries.length === 0 ? (
-        <Nothing>No bills or payments for this customer yet.</Nothing>
+        <Nothing art="bill">No bills or payments for this customer yet.</Nothing>
       ) : (
         <View style={ui.list}>
           {entries.map((entry) => {
             const { title, note, balance } = historyLine(entry);
             const { saleId } = entry;
+            const row = {
+              title,
+              sub: [showDate(entry.date), note, entry.fileCount > 0 && countFiles(entry.fileCount)].filter(Boolean).join('\n'),
+              right: money(entry.amountPaise),
+              rightSub: balance,
+              rightWarn: entry.balancePaise > 0,
+            };
             return (
               <View key={`${entry.type}-${entry.id}`}>
-                <Row
-                  title={title}
-                  sub={[showDate(entry.date), note, entry.fileCount > 0 && countFiles(entry.fileCount)].filter(Boolean).join('\n')}
-                  right={money(entry.amountPaise)}
-                  rightSub={balance}
-                  rightWarn={entry.balancePaise > 0}
-                  {...(saleId ? { onPress: () => go({ name: 'bill', id: saleId }) } : {})}
-                />
+                {saleId ? <Row {...row} end={ChevronRight} onPress={() => go({ name: 'bill', id: saleId })} /> : <PaymentRow {...row} id={entry.id} />}
                 <View style={ui.line} />
               </View>
             );

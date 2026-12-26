@@ -5,6 +5,7 @@ import {
   logoutMobile,
   MobileApiError,
   onSessionChange,
+  registerMobile,
   setCurrentSession,
   shopRequest,
   withSignIn,
@@ -152,5 +153,37 @@ describe('requests from the shop screens', () => {
     setCurrentSession(null);
     await expect(shopRequest('http://api', '/commerce/sales', {}, fetchImpl)).rejects.toMatchObject({ status: 401 });
     expect(calls).toEqual([]);
+  });
+});
+
+describe('making an account on the phone', () => {
+  const person = { fullName: ' Asha ', shopName: ' Asha Hardware ', email: ' asha@example.test ', phone: '', password: 'long enough' };
+  const account = { accessToken: 'first', refreshToken: 'r9', user: { email: 'asha@example.test' } };
+
+  it('makes the account and its shop, and signs in', async () => {
+    reply = (path) => (path.endsWith('/register') ? ok(account) : ok({ business: { id: 'b9', displayName: 'Asha Hardware' } }));
+    await expect(registerMobile('http://api', person, fetchImpl)).resolves.toEqual({
+      accessToken: 'first', refreshToken: 'r9', email: 'asha@example.test', businessId: 'b9', businessName: 'Asha Hardware',
+    });
+    expect(calls[0]).toMatchObject({ path: '/api/v1/auth/register', body: { email: 'asha@example.test', fullName: 'Asha', password: 'long enough' } });
+    expect(calls[0]!.body).not.toHaveProperty('phone');
+    expect(calls[1]).toMatchObject({ path: '/api/v1/businesses', token: 'first', body: { displayName: 'Asha Hardware', baseCurrency: 'INR' } });
+  });
+
+  it('passes on why the account could not be made', async () => {
+    reply = () => failed(409, 'CONFLICT', 'This email is already used.');
+    await expect(registerMobile('http://api', person, fetchImpl)).rejects.toThrow('already used');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('says to sign in when only the shop failed, and signing in then opens one', async () => {
+    reply = (path) => (path.endsWith('/register') ? ok(account) : failed(500, 'INTERNAL', 'no'));
+    await expect(registerMobile('http://api', person, fetchImpl)).rejects.toThrow('Sign in to finish');
+    calls = [];
+    reply = (path) => {
+      if (path.endsWith('/login')) return ok(account);
+      return calls.at(-1)!.body ? ok({ business: { id: 'b9', displayName: 'My shop' } }) : ok({ businesses: [] });
+    };
+    await expect(loginLiveMobileStore('http://api', person.email, person.password, fetchImpl)).resolves.toMatchObject({ businessId: 'b9', businessName: 'My shop' });
   });
 });

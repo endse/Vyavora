@@ -37,7 +37,7 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : found.length === 0 ? (
-        <Nothing>{query ? `No ${kind} matches this search.` : `No ${kind}s yet.`}</Nothing>
+        <Nothing art={query ? 'search' : 'people'}>{query ? `No ${kind} matches this search.` : `No ${kind}s yet.`}</Nothing>
       ) : (
         <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
           {found.map((p) => (

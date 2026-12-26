@@ -49,19 +49,18 @@ type PaperFile = BillFileInfo & { entityId: string };
 const ownersOf = (uploads: Upload[]): string[] => [...new Set(uploads.map((u) => u.owner))];
 
 /** Paper bills not typed in yet: on the server, and those only this phone has. */
-function useCount(onServer: number): number {
+export function usePaperWaiting(onServer: number): number {
   return onServer + ownersOf(useUnsentPaper().filter((u) => u.to === 'NEW_PHOTO_BILL' && isWaiting(u))).length;
 }
 export function usePaperCount(): number {
   const { data } = useLoad<{ kpis: { photoBillsToCompleteCount?: number | null } }>('/commerce/dashboard');
-  return useCount(data?.kpis.photoBillsToCompleteCount ?? 0);
+  return usePaperWaiting(data?.kpis.photoBillsToCompleteCount ?? 0);
 }
 
 /** The way to the paper bills not typed in yet. Nothing when there are none. */
 export function PaperWaiting({ style }: { style?: StyleProp<ViewStyle> }): ReactElement | null {
   return <WaitingRow count={usePaperCount()} style={style} />;
 }
-export const PaperWaitingRow = ({ onServer }: { onServer: number }): ReactElement | null => <WaitingRow count={useCount(onServer)} />;
 
 function WaitingRow({ count, style }: { count: number; style?: StyleProp<ViewStyle> }): ReactElement | null {
   const { go } = useShop();
@@ -139,7 +138,7 @@ export function PaperBillsScreen(): ReactElement {
           })}
         </View>
       ) : (
-        onlyHere.length === 0 && <Nothing>No paper bills to type in. Photograph them in a rush, and type them in when there is time.</Nothing>
+        onlyHere.length === 0 && <Nothing art="camera">No paper bills to type in. Photograph them in a rush, and type them in when there is time.</Nothing>
       )}
       {bills.length === AT_ONCE && <Text style={ui.muted}>These are the newest {AT_ONCE}. Older ones show as you finish these.</Text>}
       {showRemoved ? <Removed files={files.data?.attachments ?? []} /> : <Btn label="Show removed bills" look="quiet" onPress={() => setShowRemoved(true)} />}

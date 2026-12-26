@@ -215,7 +215,7 @@ function CustomerSheet({ customer, onPay }: { customer: Customer; onPay: () => v
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface3">
           <div
-            className={cn("h-full rounded-full", utilization > 75 ? "bg-warning" : "bg-lime")}
+            className={cn("h-full rounded-full", utilization > 75 ? "bg-warning" : "bg-limefill")}
             style={{ width: `${utilization}%` }}
           />
         </div>
@@ -1039,7 +1039,7 @@ function SessionSheet({
     <div className="space-y-5">
       <div className="rounded-3xl border border-lime/25 bg-lime/[0.06] p-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime text-limeink">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-limefill text-limeink">
             {voice.phase === "speaking" ? <Volume2 size={20} /> : voice.muted ? <MicOff size={20} /> : <Mic size={20} />}
           </span>
           <div className="min-w-0 flex-1">

@@ -1,15 +1,17 @@
 import { StatusBar } from 'expo-status-bar';
-import { Home, Menu, Package, ReceiptText, UsersRound, type LucideIcon } from 'lucide-react-native';
+import { BookOpenText, Package, ReceiptText, Store, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { AppState, BackHandler, Keyboard, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, onSessionChange, setCurrentSession, type MobileSession } from './api/mobile-store';
 import { loadSession, storeSession } from './api/session';
+import { AddButton, AddMenu } from './shop/add-menu';
 import { BillScreen, BillsScreen } from './shop/bills';
 import { DayEndScreen } from './shop/day-end';
 import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
-import { MoreScreen, SettingsScreen } from './shop/more';
+import { BooksScreen, SettingsScreen } from './shop/more';
 import { ExpensesScreen, MoneyScreen, MoveMoneyScreen, NewExpenseScreen } from './shop/money';
+import { InViewContext, watchMotion } from './shop/motion';
 import { NewBillScreen } from './shop/new-bill';
 import { NewPurchaseScreen } from './shop/new-purchase';
 import { OpeningScreen } from './shop/opening';
@@ -22,11 +24,13 @@ import { ProductScreen, ProductsScreen } from './shop/products';
 import { OrderScreen, PurchaseScreen, PurchasesScreen } from './shop/purchases';
 import { ReportScreen, ReportsScreen } from './shop/reports';
 import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
+import { SearchScreen } from './shop/search';
 import { SignInScreen } from './shop/sign-in';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
-import { closeTop, openRoute, START, swapTop, type Place } from './shop/navigation';
+import { closeTop, LISTS, openList, openRoute, openTab, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
 import { addPaperBills, addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
-import { ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
+import { SectionContext, ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
+import { Tick } from './shop/touches';
 import { palette, setLook, themed, type Look } from './theme';
 
 const DEFAULT_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:3000';
@@ -40,15 +44,17 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   const [session, showSession] = useState<MobileSession | null>(null);
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState('');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ id: number; text: string; problem: boolean } | null>(null);
+  const showToast = useCallback((text: string, problem = false) => setToast({ id: Date.now(), text, problem }), []);
+  useEffect(watchMotion, []);
 
   /** Shows a sign-in, uses it for requests and keeps it on the phone. Null signs out. */
   const setSession = useCallback((next: MobileSession | null) => {
     setCurrentSession(next);
     showSession(next);
     setNote('');
-    storeSession(next).catch(() => setToast('The phone could not keep you signed in.'));
-  }, []);
+    storeSession(next).catch(() => showToast('The phone could not keep you signed in.', true));
+  }, [showToast]);
 
   useEffect(
     () =>
@@ -66,7 +72,7 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   }, [setSession]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(''), 3200);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -81,26 +87,47 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
       <StatusBar translucent={false} backgroundColor={palette.bg} style={look === 'dark' ? 'light' : 'dark'} />
       {!ready ? null : session ? (
         // A new shop starts on its own home page.
-        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={setToast} />
+        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={showToast} />
       ) : (
         <SignInScreen apiBaseUrl={apiBaseUrl} note={note} onSignedIn={setSession} />
       )}
-      {toast !== '' && (
+      {toast && (
         <View pointerEvents="none" style={styles.toastWrap}>
-          <Text accessibilityLiveRegion="polite" style={styles.toast}>{toast}</Text>
+          <View style={styles.toast}>
+            {/* One tick for each thing saved, also when they follow closely. */}
+            {!toast.problem && <Tick key={toast.id} color={palette.bg} size={22} />}
+            <Text accessibilityLiveRegion="polite" style={styles.toastText}>{toast.text}</Text>
+          </View>
         </View>
       )}
     </SafeAreaView>
   );
 }
 
-const TABS: Array<{ id: Tab; label: string; icon: LucideIcon; Screen: () => ReactElement }> = [
-  { id: 'home', label: 'Home', icon: Home, Screen: HomeScreen },
-  { id: 'bills', label: 'Bills', icon: ReceiptText, Screen: BillsScreen },
-  { id: 'products', label: 'Products', icon: Package, Screen: ProductsScreen },
-  { id: 'customers', label: 'Customers', icon: UsersRound, Screen: () => <PartiesScreen kind="customer" /> },
-  { id: 'more', label: 'More', icon: Menu, Screen: MoreScreen },
+const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
+  { id: 'today', label: 'Today', icon: Store },
+  { id: 'sell', label: 'Sell', icon: ReceiptText },
+  { id: 'stock', label: 'Stock', icon: Package },
+  { id: 'books', label: 'Books', icon: BookOpenText },
 ];
+const VIEWS: Array<{ id: SectionView; Screen: () => ReactElement }> = [
+  { id: 'today', Screen: HomeScreen },
+  { id: 'bills', Screen: BillsScreen },
+  { id: 'paper-bills', Screen: PaperBillsScreen },
+  { id: 'customers', Screen: () => <PartiesScreen kind="customer" /> },
+  { id: 'products', Screen: () => <ProductsScreen /> },
+  { id: 'stock-now', Screen: StockScreen },
+  { id: 'purchases', Screen: PurchasesScreen },
+  { id: 'suppliers', Screen: () => <PartiesScreen kind="supplier" /> },
+  { id: 'books', Screen: BooksScreen },
+];
+/** What the header of each view shows. Made once, so a list does not redraw when nothing changed. */
+const SECTIONS = Object.fromEntries(
+  VIEWS.map(({ id }) => {
+    const lists = Object.values(LISTS).find((all) => all.some((l) => l.id === id)) ?? [];
+    return [id, { lists, open: id === 'today' || id === 'books' ? null : id }];
+  }),
+);
 
 function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
   apiBaseUrl: string;
@@ -108,11 +135,14 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
   setSession: (session: MobileSession | null) => void;
   look: Look;
   onLook: (look: Look) => void;
-  toast: (text: string) => void;
+  toast: Shop['toast'];
 }): ReactElement {
   const [place, setPlace] = useState<Place>(START);
-  // Tabs opened once stay as they were left.
-  const [opened, setOpened] = useState<Tab[]>(['home']);
+  // Views opened once stay as they were left.
+  const view = viewOf(place);
+  const [opened, setOpened] = useState<SectionView[]>([view]);
+  if (!opened.includes(view)) setOpened([...opened, view]);
+  const [adding, setAdding] = useState(false);
   const [version, setVersion] = useState(0);
   const typing = useKeyboard();
   const placeNow = useRef(place);
@@ -137,8 +167,11 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       },
       goTab: (tab) => {
         Keyboard.dismiss();
-        setOpened((all) => (all.includes(tab) ? all : [...all, tab]));
-        setPlace((p) => ({ ...p, tab, stack: [] }));
+        setPlace((p) => openTab(p, tab));
+      },
+      goList: (list) => {
+        Keyboard.dismiss();
+        setPlace((p) => openList(p, list));
       },
     }),
     [apiBaseUrl, session, version, changed, toast],
@@ -191,6 +224,8 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'party': return <PartyScreen kind={route.kind} id={route.id} />;
       case 'suppliers': return <PartiesScreen kind="supplier" onBack={shop.back} />;
       case 'product': return <ProductScreen id={route.id} />;
+      case 'running-low': return <ProductsScreen low onBack={shop.back} />;
+      case 'search': return <SearchScreen />;
       case 'settings':
         return (
           <SettingsScreen
@@ -215,11 +250,22 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'money': return <MoneyScreen />;
       case 'move-money': return <MoveMoneyScreen />;
       case 'opening': return <OpeningScreen />;
-      case 'day-end': return <DayEndScreen />;
+      case 'day-end': return <DayEndScreen date={route.date} />;
       case 'reports': return <ReportsScreen />;
       case 'report': return <ReportScreen show={route.show} />;
       case 'earlier': return <EarlierScreen show={route.show} />;
     }
+  };
+
+  const closeAdding = useCallback(() => setAdding(false), []);
+  const tabButton = ({ id, label, icon: Icon }: (typeof TABS)[number]) => {
+    const on = place.tab === id;
+    return (
+      <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} testID={`tab-${id}`} style={styles.tab} onPress={() => shop.goTab(id)}>
+        <View style={[styles.tabIcon, on && styles.tabIconOn]}><Icon size={23} color={on ? palette.lime : palette.muted} /></View>
+        <Text style={[styles.tabText, on && styles.tabOn]} numberOfLines={1}>{label}</Text>
+      </Pressable>
+    );
   };
 
   const covered = place.stack.length > 0;
@@ -227,25 +273,26 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
     <ShopContext.Provider value={shop}>
       {/* A new look draws every screen again; where you are is kept above. */}
       <View key={look} style={styles.fill}>
-        {TABS.filter((t) => opened.includes(t.id)).map(({ id, Screen }) => (
-          <View key={id} style={!covered && place.tab === id ? styles.fill : styles.hidden}><Screen /></View>
+        {VIEWS.filter((v) => opened.includes(v.id)).map(({ id, Screen }) => (
+          <SectionContext.Provider key={id} value={SECTIONS[id] ?? null}>
+            <InViewContext.Provider value={!covered && view === id}>
+              <View style={!covered && view === id ? styles.fill : styles.hidden}><Screen /></View>
+            </InViewContext.Provider>
+          </SectionContext.Provider>
         ))}
         {place.stack.map((entry, i) => (
           <View key={entry.key} style={i === place.stack.length - 1 ? styles.fill : styles.hidden}>{screenOf(entry.route)}</View>
         ))}
         {!covered && !typing && (
           <View accessibilityRole="tablist" style={styles.tabs}>
-            {TABS.map(({ id, label, icon: Icon }) => {
-              const on = place.tab === id;
-              return (
-                <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} testID={`tab-${id}`} style={styles.tab} onPress={() => shop.goTab(id)}>
-                  <Icon size={24} color={on ? palette.lime : palette.muted} />
-                  <Text style={[styles.tabText, on && styles.tabOn]} numberOfLines={1}>{label}</Text>
-                </Pressable>
-              );
-            })}
+            {TABS.slice(0, 2).map(tabButton)}
+            <View style={styles.tab}>
+              <AddButton open={adding} onPress={() => setAdding(true)} />
+            </View>
+            {TABS.slice(2).map(tabButton)}
           </View>
         )}
+        <AddMenu open={adding} onClose={closeAdding} />
       </View>
     </ShopContext.Provider>
   );
@@ -258,9 +305,13 @@ const styles = themed(() =>
     hidden: { display: 'none' },
     tabs: { flexDirection: 'row', backgroundColor: palette.surface, borderTopWidth: 1, borderColor: palette.line, paddingVertical: 6 },
     tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 54 },
+    // Android keeps the corners square when a background is only added later.
+    tabIcon: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surface },
+    tabIconOn: { backgroundColor: palette.limeSoft },
     tabText: { color: palette.muted, fontSize: 13, fontWeight: '500' },
     tabOn: { color: palette.lime, fontWeight: '700' },
     toastWrap: { position: 'absolute', left: 16, right: 16, bottom: 84, alignItems: 'center' },
-    toast: { backgroundColor: palette.text, color: palette.bg, fontSize: 16, fontWeight: '600', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, overflow: 'hidden' },
+    toast: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: palette.text, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14 },
+    toastText: { flexShrink: 1, color: palette.bg, fontSize: 16, fontWeight: '600' },
   }),
 );

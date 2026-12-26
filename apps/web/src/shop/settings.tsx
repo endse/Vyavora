@@ -1,13 +1,22 @@
-import Link from 'next/link';
-import { BarChart3, BookOpenText, CheckCheck, ChevronRight, Flag } from 'lucide-react';
 import { BusinessDetailsForm } from '@/components/business-details-form';
 import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
+import { navigateTo } from '@/lib/next-navigation-shim';
 import { cn } from '@/lib/utils';
 import { Btn, Card, Page } from './ui';
+import { useLoad, useShop } from './use-shop';
 
 export function SettingsPage() {
-  const { theme, toggleTheme, session, setSession } = useVyavora();
+  const { theme, toggleTheme, session, setSession, setActiveBusinessId } = useVyavora();
+  const { businessId } = useShop();
+  const shops = useLoad<{ businesses: Array<{ id: string; displayName: string }> }>('/businesses');
+  const others = (shops.data?.businesses ?? []).filter((b) => b.id !== businessId);
+  const openShop = (shop: { id: string; displayName: string }) => {
+    if (!session) return;
+    setSession({ ...session, businessId: shop.id, businessName: shop.displayName });
+    setActiveBusinessId(shop.id);
+    navigateTo('/');
+  };
   // Ends the sign-in on the server too. The browser signs out even when that cannot be reached.
   const signOut = () => {
     void apiRequest('/api/v1/auth/logout', { method: 'POST', token: session?.accessToken })
@@ -36,6 +45,18 @@ export function SettingsPage() {
           <h2 className="m-0 px-5 pt-5 text-[17px] font-semibold sm:px-6">Shop details</h2>
           <BusinessDetailsForm />
         </section>
+        {others.length > 0 && (
+          <Card title="Your other shops">
+            <ul className="m-0 list-none divide-y divide-linesoft p-0">
+              {others.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0 truncate text-[16px] font-medium">{b.displayName}</span>
+                  <Btn aria-label={`Open ${b.displayName}`} onClick={() => openShop(b)}>Open</Btn>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         <Card title="Signed in">
           <p className="m-0 mb-3 text-[15px] text-muted">{session?.userName} · {session?.userEmail}</p>
           <Btn look="danger" onClick={signOut}>Sign out</Btn>
@@ -44,31 +65,3 @@ export function SettingsPage() {
     </Page>
   );
 }
-
-const EARLIER = [
-  { href: '/command/accounting', label: 'Accounts', icon: BookOpenText },
-  { href: '/command/analytics', label: 'Charts', icon: BarChart3 },
-  { href: '/command/approvals', label: 'Approvals', icon: CheckCheck },
-];
-
-export function MorePage() {
-  return (
-    <Page title="More">
-      <Links links={[{ href: '/opening', label: 'Starting balances', icon: Flag }]} />
-      <p className="mb-4 mt-6 text-[15px] text-muted">These open the earlier screens. They will get the new look as each one is rebuilt.</p>
-      <Links links={EARLIER} />
-    </Page>
-  );
-}
-
-const Links = ({ links }: { links: typeof EARLIER }) => (
-  <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
-    {links.map(({ href, label, icon: Icon }) => (
-      <li key={href}>
-        <Link href={href} className="focus-ring flex h-14 items-center gap-3.5 px-5 text-[16px] font-medium hover:bg-surface2">
-          <Icon size={20} className="text-lime" /> <span className="flex-1">{label}</span> <ChevronRight size={19} className="text-faint" />
-        </Link>
-      </li>
-    ))}
-  </ul>
-);

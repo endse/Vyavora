@@ -39,7 +39,7 @@ export function StockPage() {
       {!products.data ? (
         <Loading error={products.error} onRetry={products.reload} />
       ) : found.length === 0 ? (
-        <Nothing>No item to show.</Nothing>
+        <Nothing art="shelf">No item to show.</Nothing>
       ) : (
         <ul className={list}>
           {found.map((i) => (
@@ -187,7 +187,7 @@ export function CountPage({ id }: { id: string }) {
       )}
       <SearchBox label="Search item" value={query} onChange={(e) => setQuery(e.target.value)} className="mb-3" />
       {found.length === 0 ? (
-        <Nothing>{query ? 'No item matches this search.' : filter === 'TODO' ? 'Everything is counted.' : 'Nothing here yet.'}</Nothing>
+        <Nothing art={query ? 'search' : filter === 'TODO' ? 'done' : 'shelf'}>{query ? 'No item matches this search.' : filter === 'TODO' ? 'Everything is counted.' : 'Nothing here yet.'}</Nothing>
       ) : (
         <ul className={list}>
           {found.map(({ line, item }) => (

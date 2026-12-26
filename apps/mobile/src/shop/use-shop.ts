@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { Keyboard } from 'react-native';
 import { MobileApiError, shopPage, shopRequest, type MobileSession } from '../api/mobile-store';
 import type { PurchaseSource } from './drafts';
+import type { List } from './navigation';
 
 /** The screens that open over the tabs. */
 export type Route =
@@ -12,6 +13,8 @@ export type Route =
   | { name: 'party'; kind: 'customer' | 'supplier'; id: string | 'new' }
   | { name: 'suppliers' }
   | { name: 'product'; id: string | 'new' }
+  | { name: 'running-low' }
+  | { name: 'search' }
   | { name: 'settings' }
   | { name: 'sale-return'; id: string }
   | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
@@ -28,11 +31,12 @@ export type Route =
   | { name: 'money' }
   | { name: 'move-money' }
   | { name: 'opening' }
-  | { name: 'day-end' }
+  | { name: 'day-end'; date?: string }
   | { name: 'reports' }
   | { name: 'report'; show: 'profit' | 'dues' | 'stock' | 'balance' | 'gst' }
   | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'accounting' | 'tests' };
-export type Tab = 'home' | 'bills' | 'products' | 'customers' | 'more';
+/** The four sections. They never move. */
+export type Tab = 'today' | 'sell' | 'stock' | 'books';
 
 export interface CallOptions {
   method?: string;
@@ -48,13 +52,18 @@ export interface Shop {
   replace: (route: Route) => void;
   back: () => void;
   goTab: (tab: Tab) => void;
-  toast: (text: string) => void;
+  goList: (list: List) => void;
+  /** A short word that something was saved. A problem shows without the tick. */
+  toast: (text: string, problem?: boolean) => void;
   /** Goes up when something was saved; every open list then loads again. */
   version: number;
   changed: () => void;
 }
 
 export const ShopContext = createContext<Shop | null>(null);
+
+/** Set around a section's own screens, so their header shows the shop and the section's lists. */
+export const SectionContext = createContext<{ lists: ReadonlyArray<{ id: List; label: string }>; open: List | null } | null>(null);
 
 export function useShop() {
   const shop = useContext(ShopContext);

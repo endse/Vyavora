@@ -10,7 +10,7 @@ const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const TODAY = '2026-12-25';
 const item = (n: number, lastCostPaise = 0): ShopItem => ({
   productId: id(n), variantId: id(n), name: `Item ${n}`, hsnSac: null, taxRatePercent: '18.0000', unitCode: 'PCS',
-  sellingPricePaise: 0, priceIncludesTax: true, lastCostPaise, onHandQty: '0', sku: `P-${n}`, barcode: null, reviewNote: null,
+  sellingPricePaise: 0, priceIncludesTax: true, lastCostPaise, onHandQty: '0', lowStockQty: null, sku: `P-${n}`, barcode: null, reviewNote: null,
 });
 const gstSupplier = { id: id(8), displayName: 'Pipe Agency', gstin: '27ABCDE1234F1Z5' };
 const quote = (totalPaise: number, differencePaise = 0): PurchaseQuote => ({

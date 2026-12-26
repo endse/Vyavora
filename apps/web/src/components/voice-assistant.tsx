@@ -860,7 +860,7 @@ export function VoiceAssistant() {
                 onClick={() => setFullDuplex(!fullDuplex)}
                 className={cn(
                   "relative h-5.5 w-10 rounded-full transition-colors",
-                  fullDuplex ? "bg-lime" : "bg-surface3"
+                  fullDuplex ? "bg-limefill" : "bg-surface3"
                 )}
               >
                 <span

@@ -254,9 +254,43 @@ export async function loginLiveMobileStore(
   const { businesses } = await apiReq<{ businesses: Array<{ id: string; displayName: string }> }>(
     baseUrl, 'GET', '/api/v1/businesses', signedIn, undefined, undefined, fetchImpl,
   );
-  const biz = businesses[0];
-  if (!biz) throw new Error('No business linked to this account');
+  // An account whose shop could not be opened when it was made gets one now, as on the web.
+  const biz = businesses[0] ?? (await openShop(baseUrl, signedIn, 'My shop', fetchImpl));
   return { ...signedIn, businessId: biz.id, businessName: biz.displayName };
+}
+
+async function openShop(baseUrl: string, signedIn: MobileSession, name: string, fetchImpl: typeof fetch) {
+  const { business } = await apiReq<{ business: { id: string; displayName: string } }>(
+    baseUrl, 'POST', '/api/v1/businesses', signedIn,
+    { displayName: name, legalName: name, baseCurrency: 'INR', timezone: 'Asia/Kolkata', fiscalYearStartMonth: 4 },
+    undefined, fetchImpl,
+  );
+  return business;
+}
+
+/** The account was made, but its shop was not. Signing in finishes the job. */
+export class ShopNotOpenedError extends Error {}
+
+/** Makes an account and its first shop, and signs in. */
+export async function registerMobile(
+  baseUrl: string,
+  person: { fullName: string; shopName: string; email: string; phone: string; password: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<MobileSession> {
+  const email = person.email.trim();
+  const phone = person.phone.trim();
+  const made = await apiReq<{ accessToken: string; refreshToken?: string; user: { email: string } }>(
+    baseUrl, 'POST', '/api/v1/auth/register', undefined,
+    { email, fullName: person.fullName.trim(), password: person.password, ...(phone ? { phone } : {}) },
+    undefined, fetchImpl,
+  );
+  const signedIn: MobileSession = { accessToken: made.accessToken, refreshToken: made.refreshToken, businessId: '', businessName: '', email: made.user.email };
+  try {
+    const shop = await openShop(baseUrl, signedIn, person.shopName.trim(), fetchImpl);
+    return { ...signedIn, businessId: shop.id, businessName: shop.displayName };
+  } catch {
+    throw new ShopNotOpenedError('Your account is ready, but the shop could not be opened. Sign in to finish.');
+  }
 }
 
 export async function askMobileAssistant(

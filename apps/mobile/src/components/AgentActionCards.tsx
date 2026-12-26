@@ -85,6 +85,6 @@ const styles = themed(() => StyleSheet.create({
   warning: { color: palette.amber, fontSize: 11, marginTop: 8 },
   error: { color: palette.red, fontSize: 12, marginBottom: 8 },
   button: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: palette.muted },
-  primary: { backgroundColor: palette.lime, borderColor: palette.lime },
+  primary: { backgroundColor: palette.limeFill, borderColor: palette.limeFill },
   primaryText: { color: '#10140a', fontSize: 13, fontWeight: '700' },
 }));

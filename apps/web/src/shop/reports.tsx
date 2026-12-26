@@ -142,7 +142,7 @@ function DuesPage() {
             </dl>
           </Card>
           {data.parties.length === 0 ? (
-            <Nothing>Nothing is owed.</Nothing>
+            <Nothing art="done">Nothing is owed.</Nothing>
           ) : (
             <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
               {data.parties.map((p) => (
@@ -180,7 +180,7 @@ function StockValuePage() {
       ) : (
         <div className="grid gap-4">
           <Card title={`At cost before GST, ${showDate(data.asOf)}`}><p data-testid="stock-total" className="m-0 text-[30px] font-bold">{money(data.totalPaise)}</p></Card>
-          {data.items.length === 0 ? <Nothing>Nothing is in stock.</Nothing> : (
+          {data.items.length === 0 ? <Nothing art="shelf">Nothing is in stock.</Nothing> : (
             <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
               {data.items.map((i) => (
                 <li key={i.variantId} className="flex items-center justify-between gap-4 px-5 py-3">

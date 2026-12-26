@@ -1,8 +1,10 @@
-import { formatPaiseToInr } from '@vyavora/contracts';
+import { formatPaiseToInr, type DrawingName } from '@vyavora/contracts';
 import { ArrowLeft, Search, X, type LucideIcon } from 'lucide-react-native';
-import type { ReactElement, ReactNode, Ref } from 'react';
+import { useContext, type ReactElement, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
+import { Drawing } from './touches';
+import { SectionContext, ShopContext } from './use-shop';
 
 export const money = formatPaiseToInr;
 
@@ -40,14 +42,58 @@ export function IconBtn({ icon: Icon, label, onPress, color = palette.muted, box
   );
 }
 
-/** The bar at the top of a screen. */
+/** The bar at the top of a screen. A section's own screens have no way back: they show the shop and the section's lists. */
 export function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }): ReactElement {
+  const section = useContext(SectionContext);
+  const shop = useContext(ShopContext);
+  if (section) {
+    return (
+      <View>
+        <View style={[styles.header, styles.headerPlain, styles.headerSection]}>
+          <ShopBadge />
+          <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
+          <IconBtn icon={Search} label="Search" color={palette.text} onPress={() => shop?.go({ name: 'search' })} />
+          {children}
+        </View>
+        {section.lists.length > 0 && <SectionLists />}
+      </View>
+    );
+  }
   return (
     <View style={[styles.header, !onBack && styles.headerPlain]}>
       {onBack && <IconBtn icon={ArrowLeft} label="Back" color={palette.text} onPress={onBack} />}
       <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, !onBack && styles.headerBig]}>{title}</Text>
       {children}
     </View>
+  );
+}
+
+/** The shop's first letter. Opens settings, other shops and signing out. */
+function ShopBadge(): ReactElement | null {
+  const shop = useContext(ShopContext);
+  if (!shop) return null;
+  const name = shop.session.businessName.trim();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${name}: settings and shops`} testID="shop-badge" hitSlop={6} onPress={() => shop.go({ name: 'settings' })} style={styles.badge}>
+      <Text style={styles.badgeText}>{(Array.from(name)[0] ?? 'V').toUpperCase()}</Text>
+    </Pressable>
+  );
+}
+
+function SectionLists(): ReactElement {
+  const section = useContext(SectionContext);
+  const shop = useContext(ShopContext);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.lists} contentContainerStyle={styles.listsBody}>
+      {section?.lists.map(({ id, label }) => {
+        const on = id === section.open;
+        return (
+          <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} testID={`list-${id}`} onPress={() => shop?.goList(id)} style={[styles.listTab, on && styles.listTabOn]}>
+            <Text style={[styles.listTabText, on && styles.listTabTextOn]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -128,12 +174,17 @@ export function Loading({ error, onRetry }: { error: string; onRetry: () => void
   );
 }
 
-export const Nothing = ({ children }: { children: string }): ReactElement => <Text style={styles.nothing}>{children}</Text>;
+export const Nothing = ({ art, children }: { art?: DrawingName | undefined; children: string }): ReactElement => (
+  <View style={[styles.nothing, art && styles.nothingArt]}>
+    {art && <Drawing name={art} />}
+    <Text style={styles.nothingText}>{children}</Text>
+  </View>
+);
 
 /** A line in a list: something on the left, a figure on the right. */
-export function Row({ title, sub, warn, right, rightSub, rightWarn, onPress, label }: { title: string; sub?: string | undefined; warn?: string | undefined; right?: string; rightSub?: string | undefined; rightWarn?: boolean; onPress?: () => void; label?: string }): ReactElement {
+export function Row({ title, sub, warn, right, rightSub, rightWarn, onPress, label, end: End, expanded }: { title: string; sub?: string | undefined; warn?: string | undefined; right?: string; rightSub?: string | undefined; rightWarn?: boolean; onPress?: () => void; label?: string; /** An arrow at the end of the line. */ end?: LucideIcon; /** Set when a tap opens something beneath the line. */ expanded?: boolean }): ReactElement {
   return (
-    <Pressable accessibilityRole="button" {...(label ? { accessibilityLabel: label } : {})} disabled={!onPress} android_ripple={{ color: palette.surface2 }} onPress={onPress} style={styles.row}>
+    <Pressable accessibilityRole="button" {...(expanded === undefined ? {} : { accessibilityState: { expanded } })} {...(label ? { accessibilityLabel: label } : {})} disabled={!onPress} android_ripple={{ color: palette.surface2 }} onPress={onPress} style={styles.row}>
       <View style={styles.fill}>
         <Text style={styles.rowTitle}>{title}</Text>
         {sub ? <Text style={styles.rowSub}>{sub}</Text> : null}
@@ -145,6 +196,7 @@ export function Row({ title, sub, warn, right, rightSub, rightWarn, onPress, lab
           {rightSub ? <Text style={[styles.rowSub, rightWarn && { color: palette.amber }]}>{rightSub}</Text> : null}
         </View>
       )}
+      {End && <End size={18} color={palette.faint} />}
     </Pressable>
   );
 }
@@ -158,11 +210,20 @@ export const styles = themed(() =>
     headerPlain: { paddingLeft: 16, backgroundColor: palette.bg, borderBottomWidth: 0 },
     headerTitle: { flex: 1, color: palette.text, fontSize: 19, fontWeight: '700' },
     headerBig: { fontSize: 24 },
+    headerSection: { gap: 4 },
+    badge: { marginRight: 8, width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.limeFill },
+    badgeText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
+    lists: { flexGrow: 0 },
+    listsBody: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
+    listTab: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 24, backgroundColor: palette.surface2 },
+    listTabOn: { backgroundColor: palette.text },
+    listTabText: { color: palette.muted, fontSize: 15, fontWeight: '600' },
+    listTabTextOn: { color: palette.bg },
     iconBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
     boxed: { height: 50, borderWidth: 1, borderColor: palette.line, borderRadius: 12, backgroundColor: palette.surface },
     btn: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface },
     btnBig: { minHeight: 56, borderRadius: 14 },
-    btnPrimary: { backgroundColor: palette.lime, borderColor: palette.lime },
+    btnPrimary: { backgroundColor: palette.limeFill, borderColor: palette.limeFill },
     btnQuiet: { backgroundColor: 'transparent', borderColor: 'transparent' },
     btnDanger: { borderColor: palette.redBorder },
     btnText: { fontSize: 16, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
@@ -182,7 +243,9 @@ export const styles = themed(() =>
     choiceTextOn: { color: palette.lime },
     loading: { paddingVertical: 24, gap: 12 },
     retry: { alignSelf: 'flex-start' },
-    nothing: { color: palette.muted, fontSize: 16, lineHeight: 23, textAlign: 'center', paddingVertical: 36, paddingHorizontal: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: palette.line, borderRadius: 16 },
+    nothing: { alignItems: 'center', gap: 12, paddingVertical: 36, paddingHorizontal: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: palette.line, borderRadius: 16 },
+    nothingArt: { paddingVertical: 26 },
+    nothingText: { color: palette.muted, fontSize: 16, lineHeight: 23, textAlign: 'center' },
     list: { backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, overflow: 'hidden' },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: palette.surface },
     rowTitle: { color: palette.text, fontSize: 16, fontWeight: '600' },

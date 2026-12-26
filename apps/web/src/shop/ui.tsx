@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { ArrowLeft, Search } from 'lucide-react';
 import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
+import type { DrawingName } from '@vyavora/contracts';
+import { Drawing } from './touches';
 
 export { formatPaiseToInr as money } from '@vyavora/contracts';
 
@@ -9,7 +11,7 @@ const control =
   'w-full rounded-xl border border-line bg-surface px-3.5 text-[16px] text-ink outline-none placeholder:text-faint focus:border-lime focus:ring-2 focus:ring-lime/25 disabled:opacity-60';
 
 const buttonLook = {
-  primary: 'bg-lime text-limeink hover:brightness-110',
+  primary: 'bg-limefill text-limeink hover:brightness-110',
   secondary: 'border border-line bg-surface text-ink hover:bg-surface2',
   quiet: 'text-lime hover:bg-lime/10',
   danger: 'border border-danger/40 text-danger hover:bg-danger/10',
@@ -146,8 +148,11 @@ export function Loading({ error, onRetry }: { error: string; onRetry: () => void
   );
 }
 
-export const Nothing = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 rounded-2xl border border-dashed border-line px-5 py-10 text-center text-[15px] text-muted">{children}</p>
+export const Nothing = ({ art, children }: { art?: DrawingName | undefined; children: ReactNode }) => (
+  <div className={cn('rounded-2xl border border-dashed border-line px-5 text-center text-[15px] text-muted', art ? 'py-7' : 'py-10')}>
+    {art && <Drawing name={art} />}
+    <p className="m-0">{children}</p>
+  </div>
 );
 
 /** 2026-12-25 → 25 Dec 2026 */

@@ -98,6 +98,8 @@ export const CreateVariantInputSchema = z.object({
   maxDiscountPercent: RateDecimalSchema.default('10.0000'),
   /** When true the selling price already contains GST (typical for MRP goods). */
   priceIncludesTax: z.boolean().default(false),
+  /** Tell the owner when stock falls to this. */
+  lowStockQty: NonNegativeQuantityDecimalSchema.nullable().optional(),
 });
 export type CreateVariantInputDto = z.infer<typeof CreateVariantInputSchema>;
 

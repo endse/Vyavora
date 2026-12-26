@@ -72,7 +72,7 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
           {!data ? (
             <Loading error={error} onRetry={reload} />
           ) : found.length === 0 ? (
-            <Nothing>{query ? `No ${kind} matches. Tap New ${kind} to add them.` : `No ${kind}s yet.`}</Nothing>
+            <Nothing art={query ? 'search' : 'people'}>{query ? `No ${kind} matches. Tap New ${kind} to add them.` : `No ${kind}s yet.`}</Nothing>
           ) : (
             <View style={ui.list}>
               {found.map((p) => (

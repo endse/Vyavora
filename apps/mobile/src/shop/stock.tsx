@@ -52,7 +52,7 @@ export function StockScreen(): ReactElement {
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
         initialNumToRender={12}
-        ListEmptyComponent={products.data ? <Nothing>No item to show.</Nothing> : <Loading error={products.error} onRetry={products.reload} />}
+        ListEmptyComponent={products.data ? <Nothing art="shelf">No item to show.</Nothing> : <Loading error={products.error} onRetry={products.reload} />}
       />
     </View>
   );
@@ -234,7 +234,7 @@ export function CountScreen({ id }: { id: string }): ReactElement {
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
         initialNumToRender={12}
-        ListEmptyComponent={<Nothing>{query ? 'No item matches this search.' : filter === 'TODO' ? 'Everything is counted.' : 'Nothing here yet.'}</Nothing>}
+        ListEmptyComponent={<Nothing art={query ? 'search' : filter === 'TODO' ? 'done' : 'shelf'}>{query ? 'No item matches this search.' : filter === 'TODO' ? 'Everything is counted.' : 'Nothing here yet.'}</Nothing>}
       />
       {!finished && !typing && totals.counted > 0 && (
         <View style={styles.footer}>

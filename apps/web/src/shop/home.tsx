@@ -1,81 +1,104 @@
 import Link from 'next/link';
-import { CalendarCheck, IndianRupee, Package, Plus, ShoppingCart, UserPlus, WalletCards } from 'lucide-react';
+import { greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
+import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, IndianRupee, PackageMinus, ReceiptText, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 import { BillRows, type BillSummary } from './bills';
-import { PaperWaitingRow } from './paper-bills';
-import { Card, LinkBtn, Loading, Nothing, Page, money } from './ui';
+import { useHiddenAmounts } from './hide';
+import { usePaperWaiting } from './paper-bills';
+import { Btn, LinkBtn, Loading, Nothing, Page } from './ui';
+import { useCountUp } from './touches';
 import { useLoad, useShop } from './use-shop';
 
-interface Dashboard {
-  kpis: { receivablesPaise?: number; payablesPaise?: number; photoBillsToCompleteCount?: number };
-  today?: { billCount: number; totalPaise: number; cashPaise: number; upiPaise: number; cardPaise: number; bankPaise: number; creditPaise: number };
-}
+const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
+  paper: { icon: Camera, href: '/paper-bills' },
+  day: { icon: CalendarCheck, href: '/day-end' },
+  count: { icon: ClipboardList, href: '/stock/count' },
+  low: { icon: PackageMinus, href: '/products/low' },
+};
 
 export function HomePage() {
   const { session } = useShop();
-  const figures = useLoad<Dashboard>('/commerce/dashboard');
+  const figures = useLoad<TodayFigures>('/commerce/dashboard');
   const bills = useLoad<{ sales: BillSummary[] }>('/commerce/sales');
-  const today = figures.data?.today;
+  const { hidden, toggle, show } = useHiddenAmounts();
+  const paper = usePaperWaiting(figures.data?.kpis.photoBillsToCompleteCount ?? 0);
+  const { today, moneyIn, kpis } = figures.data ?? {};
+  const needs = needsYou(figures.data ?? { kpis: {} }, paper);
 
   return (
-    <Page title={session?.businessName ?? 'Home'}>
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Link
-          href="/bill/new"
-          className="focus-ring flex h-20 items-center justify-center gap-3 rounded-2xl bg-lime text-[22px] font-bold text-limeink hover:brightness-110 sm:col-span-2 lg:col-span-3"
-        >
-          <Plus size={28} /> New bill
-        </Link>
+    <Page
+      title={session?.businessName ?? 'Today'}
+      actions={
+        <Btn onClick={toggle} aria-label={hidden ? 'Show amounts' : 'Hide amounts'}>
+          {hidden ? <Eye size={19} /> : <EyeOff size={19} />} <span className="hidden sm:inline">{hidden ? 'Show amounts' : 'Hide amounts'}</span>
+        </Btn>
+      }
+    >
+      <p className="-mt-3 mb-4 text-[16px] text-muted">{greeting()}</p>
+      {!figures.data ? (
+        <div className="mb-5"><Loading error={figures.error} onRetry={figures.reload} /></div>
+      ) : (
+        (today || moneyIn) && (
+          <div className="mb-4 grid auto-cols-fr grid-flow-col gap-3 sm:gap-4">
+            {today && (
+              <Figure href="/bills" label="Sold today" paise={today.totalPaise} show={show}>
+                <span>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</span>
+                {today.creditPaise > 0 && <span className="text-warning">{show(today.creditPaise)} on credit</span>}
+              </Figure>
+            )}
+            {moneyIn && (
+              <Figure href="/day-end" label="Money in" paise={moneyIn.totalPaise} show={show} green>
+                <span>Cash {show(moneyIn.cashPaise)}</span>
+                <span>UPI and bank {show(moneyIn.bankPaise)}</span>
+              </Figure>
+            )}
+          </div>
+        )
+      )}
+
+      <div className="mb-6 grid grid-cols-3 gap-3 sm:gap-4">
         {[
-          { href: '/payments/receive', label: 'Receive payment', icon: IndianRupee },
-          { href: '/purchases/new', label: 'Add purchase', icon: ShoppingCart },
-          { href: '/expenses/new', label: 'Add expense', icon: WalletCards },
-          { href: '/customers/new', label: 'Add customer', icon: UserPlus },
-          { href: '/products/new', label: 'Add item', icon: Package },
-          { href: '/day-end', label: 'Close the day', icon: CalendarCheck },
-        ].map(({ href, label, icon: Icon }) => (
-          <LinkBtn key={href} href={href} big>
-            <Icon size={21} className="text-lime" /> {label}
-          </LinkBtn>
+          { href: '/bill/new', label: 'New bill', icon: ReceiptText, main: true },
+          { href: '/payments/receive', label: 'Receive', name: 'Receive payment', icon: IndianRupee },
+          { href: '/paper-bills', label: 'Snap', name: 'Snap paper bills', icon: Camera },
+        ].map(({ href, label, name, icon: Icon, main }) => (
+          <Link
+            key={href}
+            href={href}
+            aria-label={name}
+            className={cn(
+              'focus-ring flex h-24 flex-col items-center justify-center gap-1.5 rounded-2xl text-[17px] font-bold sm:h-20 sm:flex-row sm:gap-3 sm:text-[19px]',
+              main ? 'bg-limefill text-limeink hover:brightness-105' : 'border border-line bg-surface text-ink hover:bg-surface2',
+            )}
+          >
+            <Icon size={26} className={main ? '' : 'text-lime'} /> {label}
+          </Link>
         ))}
       </div>
 
-      <PaperWaitingRow onServer={figures.data?.kpis.photoBillsToCompleteCount ?? 0} />
-      {!figures.data ? (
-        <Loading error={figures.error} onRetry={figures.reload} />
-      ) : (
-        <div className="mb-6 grid gap-4 md:grid-cols-[2fr_1fr]">
-          {today && (
-            <Card title="Today">
-              <p className="m-0 text-[34px] font-bold leading-tight tracking-[-0.02em]">{money(today.totalPaise)}</p>
-              <p className="m-0 mb-4 text-[15px] text-muted">
-                {today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}
-              </p>
-              <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]">
-                {[
-                  ['Cash', today.cashPaise],
-                  ['UPI', today.upiPaise],
-                  ['On credit', today.creditPaise],
-                  // Only old bills were paid by card.
-                  ['Card or bank', today.cardPaise + today.bankPaise],
-                ].filter(([label, paise]) => label !== 'Card or bank' || paise !== 0).map(([label, paise]) => (
-                  <div key={label} className="rounded-xl bg-surface2 px-3.5 py-2.5">
-                    <dt className="text-[14px] text-muted">{label}</dt>
-                    <dd className="m-0 text-[17px] font-semibold">{money(paise as number)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </Card>
-          )}
-          <Card title="Dues">
-            <Link href="/customers" className="focus-ring block rounded-xl py-1.5 hover:bg-surface2">
-              <span className="block text-[14px] text-muted">Customers owe you</span>
-              <span className="text-[22px] font-bold">{money(figures.data.kpis.receivablesPaise ?? 0)}</span>
-            </Link>
-            <Link href="/suppliers" className="focus-ring mt-2 block rounded-xl py-1.5 hover:bg-surface2">
-              <span className="block text-[14px] text-muted">You owe suppliers</span>
-              <span className="text-[22px] font-bold">{money(figures.data.kpis.payablesPaise ?? 0)}</span>
-            </Link>
-          </Card>
+      {needs.length > 0 && (
+        <section aria-labelledby="needs" className="mb-6">
+          <h2 id="needs" className="m-0 mb-3 text-[19px] font-semibold">Needs you</h2>
+          <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
+            {needs.map((need) => {
+              const { icon: Icon, href } = NEEDS[need.id];
+              return (
+                <li key={need.id}>
+                  <Link href={need.id === 'day' ? `${href}/${need.date}` : href} className="focus-ring flex min-h-14 items-center gap-3.5 px-5 py-2.5 text-[16px] font-semibold hover:bg-surface2">
+                    <Icon size={21} className="shrink-0 text-warning" /> <span className="flex-1">{need.text}</span> <ChevronRight size={19} className="shrink-0 text-faint" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {kpis && (kpis.receivablesPaise != null || kpis.payablesPaise != null) && (
+        <div className="mb-6 grid auto-cols-fr grid-flow-col gap-3 sm:gap-4">
+          {kpis.receivablesPaise != null && <Figure small href="/customers" label="Customers owe you" paise={kpis.receivablesPaise} show={show} />}
+          {kpis.payablesPaise != null && <Figure small href="/suppliers" label="You owe suppliers" paise={kpis.payablesPaise} show={show} />}
         </div>
       )}
 
@@ -86,10 +109,22 @@ export function HomePage() {
       {!bills.data ? (
         <Loading error={bills.error} onRetry={bills.reload} />
       ) : bills.data.sales.length === 0 ? (
-        <Nothing>No bills yet. Press New bill to make the first one.</Nothing>
+        <Nothing art="bill">No bills yet. Press New bill to make the first one.</Nothing>
       ) : (
-        <BillRows bills={bills.data.sales.slice(0, 6)} />
+        <BillRows bills={bills.data.sales.slice(0, 6)} show={show} />
       )}
     </Page>
+  );
+}
+
+function Figure({ href, label, paise, show, green, small, children }: { href: string; label: string; paise: number; show: (paise: number) => string; green?: boolean; small?: boolean; children?: ReactNode }) {
+  const { businessId } = useShop();
+  const counted = useCountUp(`${businessId} ${label}`, paise);
+  return (
+    <Link href={href} className="focus-ring block min-w-0 rounded-2xl border border-linesoft bg-surface p-4 hover:bg-surface2 sm:p-5">
+      <span className="block text-[15px] text-muted">{label}</span>
+      <span className={cn('block break-words font-bold leading-tight tracking-[-0.02em]', small ? 'text-[clamp(16px,5.2vw,19px)] sm:text-[24px]' : 'text-[clamp(17px,5.6vw,22px)] sm:text-[34px]', green && 'text-positive')}>{show(counted)}</span>
+      {children && <span className="mt-1 flex flex-col text-[14px] text-muted sm:flex-row sm:gap-4 sm:text-[15px]">{children}</span>}
+    </Link>
   );
 }

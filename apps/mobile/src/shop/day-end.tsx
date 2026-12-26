@@ -14,10 +14,10 @@ import { DatePicker, Sum, failureText } from './pickers';
 import { Btn, Card, Loading, Notice, Page, Row, money, showDate, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
 
-export function DayEndScreen(): ReactElement {
+export function DayEndScreen({ date }: { date?: string | undefined }): ReactElement {
   const { back } = useShop();
   const today = todayIst();
-  const [day, setDay] = useState(today);
+  const [day, setDay] = useState(date ?? today);
   // Tapping a day in the list has to move the date picker too.
   const [picked, setPicked] = useState(0);
   const { data, error, reload } = useLoad<DayEnd>(`/commerce/books/day-end?date=${day}`);

@@ -399,6 +399,13 @@ export class ParityService {
       if (dto.sellingPricePaise !== undefined || dto.purchasePricePaise !== undefined || dto.priceIncludesTax !== undefined) {
         await this.changePricesInTx(tx, { businessId, productId, actorId, correlationId, ...dto });
       }
+      if (dto.lowStockQty !== undefined) {
+        const { id } = await this.onlyVariantInTx(tx, businessId, productId, 'limit');
+        await tx
+          .update(productVariants)
+          .set({ reorderLevel: dto.lowStockQty })
+          .where(and(eq(productVariants.businessId, businessId), eq(productVariants.id, id)));
+      }
 
       const [updated] = await tx
         .update(products)
@@ -447,14 +454,8 @@ export class ParityService {
     return unitId;
   }
 
-  private async changePricesInTx(
-    tx: DbTransaction,
-    input: {
-      businessId: string; productId: string; actorId: string; correlationId: string;
-      sellingPricePaise?: number; purchasePricePaise?: number; priceIncludesTax?: boolean;
-    },
-  ) {
-    const { businessId, productId, actorId, correlationId } = input;
+  /** The one variant of an item sold in a single form, locked. */
+  private async onlyVariantInTx(tx: DbTransaction, businessId: string, productId: string, what: string) {
     const variants = await tx
       .select()
       .from(productVariants)
@@ -463,10 +464,21 @@ export class ParityService {
     if (variants.length === 0) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Product not found');
     if (variants.length > 1) {
       throw new ApiException(
-        HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'This item is sold in several variants, each with its own price',
+        HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, `This item is sold in several variants, each with its own ${what}`,
       );
     }
-    const variant = variants[0]!;
+    return variants[0]!;
+  }
+
+  private async changePricesInTx(
+    tx: DbTransaction,
+    input: {
+      businessId: string; productId: string; actorId: string; correlationId: string;
+      sellingPricePaise?: number; purchasePricePaise?: number; priceIncludesTax?: boolean;
+    },
+  ) {
+    const { businessId, productId, actorId, correlationId } = input;
+    const variant = await this.onlyVariantInTx(tx, businessId, productId, 'price');
     await tx
       .update(productVariants)
       .set({

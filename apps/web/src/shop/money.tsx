@@ -78,7 +78,7 @@ export function ExpensesPage() {
       {!query ? null : !data ? (
         <Loading error={error} onRetry={reload} />
       ) : data.expenses.length === 0 ? (
-        <Nothing>No expenses in these days.</Nothing>
+        <Nothing art="coins">No expenses in these days.</Nothing>
       ) : (
         <div className="grid gap-4">
           <Card title="Spent">
@@ -289,7 +289,7 @@ export function MoneyPage() {
             <Side title="Bank and UPI" side={data.bank} endLabel={endLabel} />
           </div>
           <Pills label="Show" options={[['ALL', 'All'], ['CASH', 'Cash'], ['BANK', 'Bank and UPI']]} value={place} onChange={setPlace} />
-          {entries.length === 0 ? <Nothing>No money moved in these days.</Nothing> : <ul className={list}>{entries.map((e) => <EntryRow key={e.id} entry={e} onChanged={reload} />)}</ul>}
+          {entries.length === 0 ? <Nothing art="coins">No money moved in these days.</Nothing> : <ul className={list}>{entries.map((e) => <EntryRow key={e.id} entry={e} onChanged={reload} />)}</ul>}
         </div>
       )}
     </Page>

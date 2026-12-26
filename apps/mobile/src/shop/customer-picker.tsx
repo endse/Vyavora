@@ -77,7 +77,7 @@ export function ChooseCustomer({ title, onPick, onWalkIn, onClose, busy, error: 
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : found.length === 0 ? (
-        <Nothing>{query ? 'No customer matches. Tap New customer to add them.' : 'No customers yet.'}</Nothing>
+        <Nothing art={query ? 'search' : 'people'}>{query ? 'No customer matches. Tap New customer to add them.' : 'No customers yet.'}</Nothing>
       ) : (
         <View style={ui.list}>
           {found.map((c) => (

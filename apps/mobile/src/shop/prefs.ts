@@ -14,5 +14,8 @@ const write = (key: string, value: string) => void SecureStore.setItemAsync(key,
 
 export const savedLook = (): Look => (read('vyavora.look') === 'dark' ? 'dark' : 'light');
 export const keepLook = (look: Look) => write('vyavora.look', look);
+/** Whether amounts on Today are hidden. They stay hidden until the eye is tapped again. */
+export const savedHidden = (): boolean => read('vyavora.hideAmounts') === 'yes';
+export const keepHidden = (hidden: boolean) => write('vyavora.hideAmounts', hidden ? 'yes' : 'no');
 export const savedPaper = (): BillPaper => (read('vyavora.paper') === 'A5' ? 'A5' : 'A4');
 export const keepPaper = (paper: BillPaper) => write('vyavora.paper', paper);

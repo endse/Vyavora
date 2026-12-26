@@ -72,6 +72,8 @@ export const UpdateProductSchema = z
     sellingPricePaise: NonNegativePaiseSchema.optional(),
     purchasePricePaise: NonNegativePaiseSchema.optional(),
     priceIncludesTax: z.boolean().optional(),
+    /** Tell the owner when stock falls to this; null stops it. Leave out for an item sold in several variants. */
+    lowStockQty: NonNegativeQuantityDecimalSchema.nullable().optional(),
     isPublished: z.boolean().optional(),
     status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
   })
