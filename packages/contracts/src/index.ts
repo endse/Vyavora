@@ -17,3 +17,5 @@ export * from './day-end.js';
 export * from './shop-reports.js';
 export * from './today.js';
 export * from './touches.js';
+export * from './guides.js';
+export * from './walkthrough.js';

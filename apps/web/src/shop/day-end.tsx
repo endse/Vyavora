@@ -11,8 +11,9 @@ import { cn } from '@/lib/utils';
 import { usePaperCount } from './paper-bills';
 import { failureText } from './payments';
 import { Sum } from './pickers';
-import { Btn, Card, Field, Loading, Notice, Page, money, showDate } from './ui';
+import { Btn, Card, Field, Loading, Notice, Page, money, showDate, spot, type Spot } from './ui';
 import { useLoad, useShop } from './use-shop';
+import { useWalk } from './walkthrough';
 
 export function DayEndPage({ date }: { date?: string }) {
   const today = todayIst();
@@ -21,6 +22,7 @@ export function DayEndPage({ date }: { date?: string }) {
   const { data, error, reload } = useLoad<DayEnd>(`/commerce/books/day-end?date=${day}`);
   const recent = useLoad<{ days: DayEndSummary[] }>(`/commerce/books/day-ends?from=${daysBefore(today, 13)}&to=${today}`);
   const [recounting, setRecounting] = useState(false);
+  const { stop } = useWalk();
   const saved = data?.saved;
   const closed = data?.status === 'DONE' && !recounting;
   return (
@@ -43,7 +45,7 @@ export function DayEndPage({ date }: { date?: string }) {
             </Notice>
           )}
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            <Side title="Cash drawer" rows={data.figures.cash} endLabel="Should be in the drawer" />
+            <Side mark={spot('drawer')} title="Cash drawer" rows={data.figures.cash} endLabel="Should be in the drawer" />
             <Side title="Bank and UPI" rows={data.figures.bank} endLabel="Should be in the bank" />
           </div>
           <Bills bills={data.figures.bills} />
@@ -62,6 +64,7 @@ export function DayEndPage({ date }: { date?: string }) {
               day={data}
               onReload={reload}
               onSaved={() => {
+                stop();
                 setRecounting(false);
                 reload();
                 recent.reload();
@@ -109,8 +112,8 @@ function DayState({ day }: { day: DayEndSummary }) {
   );
 }
 
-const Side = ({ title, rows, endLabel }: { title: string; rows: DayMoney; endLabel: string }) => (
-  <Card title={title}>
+const Side = ({ title, rows, endLabel, mark }: { title: string; rows: DayMoney; endLabel: string; mark?: Spot }) => (
+  <Card title={title} mark={mark}>
     <dl aria-label={title} className="m-0 grid grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-[16px]">
       {DAY_ROWS.filter((r) => r !== 'end' && (r === 'start' || rows[r] !== 0)).map((r) => <Sum key={r} label={DAY_ROW_LABELS[r]} paise={rows[r]} />)}
       <Sum label={endLabel} paise={rows.end} strong />
@@ -179,7 +182,7 @@ function CountForm({ day, onSaved, onReload }: { day: DayEnd; onSaved: () => voi
           void save(false);
         }}
       >
-        <Field label="Cash counted in the drawer (₹)" inputMode="decimal" value={count} onChange={(e) => { setCount(e.target.value); setProblem(''); setAsking(false); }} />
+        <Field mark={spot('count')} label="Cash counted in the drawer (₹)" inputMode="decimal" value={count} onChange={(e) => { setCount(e.target.value); setProblem(''); setAsking(false); }} />
         {countedPaise !== null && <p role="status" data-testid="difference" className={cn('m-0 text-[17px] font-semibold', difference ? 'text-warning' : 'text-positive')}>{difference ?? 'Exactly right'}</p>}
         <Field label="Note (if any)" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
         {problem && <Notice look="problem">{problem}</Notice>}
@@ -187,12 +190,12 @@ function CountForm({ day, onSaved, onReload }: { day: DayEnd; onSaved: () => voi
           <Notice look="careful">
             <p className="m-0 mb-3">The drawer is {difference}. Record this in the books as cash short or extra?</p>
             <div className="flex flex-wrap gap-2.5">
-              <Btn look="primary" disabled={saving} onClick={() => void save(true)}>{saving ? 'Saving…' : 'Yes, record it and close'}</Btn>
+              <Btn {...spot('save')} look="primary" disabled={saving} onClick={() => void save(true)}>{saving ? 'Saving…' : 'Yes, record it and close'}</Btn>
               <Btn onClick={() => setAsking(false)}>Count again</Btn>
             </div>
           </Notice>
         ) : (
-          <Btn type="submit" look="primary" big disabled={saving}>{saving ? 'Saving…' : 'Close the day'}</Btn>
+          <Btn type="submit" {...spot('save')} look="primary" big disabled={saving}>{saving ? 'Saving…' : 'Close the day'}</Btn>
         )}
       </form>
     </Card>

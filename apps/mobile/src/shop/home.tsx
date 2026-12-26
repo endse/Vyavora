@@ -1,14 +1,16 @@
 import { HIDDEN_AMOUNT, greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
 import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, IndianRupee, PackageMinus, ReceiptText, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { BillRow, type BillSummary } from './bills';
 import { useCountUp } from './motion';
 import { usePaperWaiting, usePhotographPaper } from './paper-bills';
 import { keepHidden, savedHidden } from './prefs';
+import { Scroller, Spot } from './spots';
 import { Btn, Header, IconBtn, Loading, Nothing, Notice, money, styles as ui } from './ui';
 import { useLoad, useShop, type Route } from './use-shop';
+import { TourOffer } from './walkthrough';
 
 const NEEDS: Record<Need['id'], { icon: LucideIcon; route: Route }> = {
   paper: { icon: Camera, route: { name: 'paper-bills' } },
@@ -44,13 +46,14 @@ export function HomeScreen(): ReactElement {
           }}
         />
       </Header>
-      <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
+      <Scroller contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
         <Text style={ui.muted}>{greeting()}</Text>
+        <TourOffer />
         {!figures.data ? (
           <Loading error={figures.error} onRetry={figures.reload} />
         ) : (
           (today || moneyIn) && (
-            <View style={styles.pair}>
+            <Spot name="today" style={styles.pair}>
               {today && (
                 <Figure label="Sold today" paise={today.totalPaise} show={show} onPress={() => goList('bills')}>
                   <Text style={ui.rowSub}>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</Text>
@@ -63,7 +66,7 @@ export function HomeScreen(): ReactElement {
                   <Text style={ui.rowSub}>UPI and bank {show(moneyIn.bankPaise)}</Text>
                 </Figure>
               )}
-            </View>
+            </Spot>
           )
         )}
 
@@ -124,7 +127,7 @@ export function HomeScreen(): ReactElement {
             ))}
           </View>
         )}
-      </ScrollView>
+      </Scroller>
     </View>
   );
 }

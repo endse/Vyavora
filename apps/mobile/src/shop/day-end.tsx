@@ -11,8 +11,9 @@ import { newIdempotencyKey } from '../lib/input';
 import { palette } from '../theme';
 import { usePaperCount } from './paper-bills';
 import { DatePicker, Sum, failureText } from './pickers';
+import { Spot } from './spots';
 import { Btn, Card, Loading, Notice, Page, Row, money, showDate, styles as ui } from './ui';
-import { useLoad, useShop } from './use-shop';
+import { useLoad, useShop, useWalk } from './use-shop';
 
 export function DayEndScreen({ date }: { date?: string | undefined }): ReactElement {
   const { back } = useShop();
@@ -41,7 +42,7 @@ export function DayEndScreen({ date }: { date?: string | undefined }): ReactElem
               ))}
             </Notice>
           )}
-          <Side title="Cash drawer" rows={data.figures.cash} endLabel="Should be in the drawer" />
+          <Spot name="drawer"><Side title="Cash drawer" rows={data.figures.cash} endLabel="Should be in the drawer" /></Spot>
           <Side title="Bank and UPI" rows={data.figures.bank} endLabel="Should be in the bank" />
           <Card title={`${bills.count} ${bills.count === 1 ? 'bill' : 'bills'}`}>
             {(['cashPaise', 'upiPaise', 'otherPaise', 'creditPaise'] as const)
@@ -105,6 +106,7 @@ const Side = ({ title, rows, endLabel }: { title: string; rows: DayMoney; endLab
 
 function CountForm({ day }: { day: DayEnd }): ReactElement {
   const { api, toast, changed, go } = useShop();
+  const { stop } = useWalk();
   const paper = usePaperCount();
   const [count, setCount] = useState('');
   const [note, setNote] = useState(day.saved?.note ?? '');
@@ -129,6 +131,7 @@ function CountForm({ day }: { day: DayEnd }): ReactElement {
         body: { date: day.date, countedPaise, expectedPaise, confirmDifference, ...(note.trim() ? { note: note.trim() } : {}) },
       });
       toast(`${showDate(day.date)} is closed`);
+      stop();
       changed();
     } catch (e) {
       setAsking(false);
@@ -149,18 +152,18 @@ function CountForm({ day }: { day: DayEnd }): ReactElement {
           <Btn label={paper === 1 ? 'Open it' : 'Open them'} onPress={() => go({ name: 'paper-bills' })} />
         </Notice>
       )}
-      <Field label="Cash counted in the drawer (₹)" keyboardType="decimal-pad" value={count} onChangeText={(t) => { setCount(t); setProblem(''); setAsking(false); }} />
+      <Spot name="count"><Field label="Cash counted in the drawer (₹)" keyboardType="decimal-pad" value={count} onChangeText={(t) => { setCount(t); setProblem(''); setAsking(false); }} /></Spot>
       {countedPaise !== null && <Text accessibilityLiveRegion="polite" style={[ui.rowTitle, { color: difference ? palette.amber : palette.green }]}>{difference ?? 'Exactly right'}</Text>}
       <Field label="Note (if any)" maxLength={300} value={note} onChangeText={setNote} />
       {problem !== '' && <Notice look="problem">{problem}</Notice>}
       {asking ? (
         <Notice look="careful">
           <Text style={ui.warnText}>The drawer is {difference}. Record this in the books as cash short or extra?</Text>
-          <Btn label={saving ? 'Saving…' : 'Yes, record it and close'} look="primary" disabled={saving} onPress={() => void save(true)} />
+          <Spot name="save"><Btn label={saving ? 'Saving…' : 'Yes, record it and close'} look="primary" disabled={saving} onPress={() => void save(true)} /></Spot>
           <Btn label="Count again" onPress={() => setAsking(false)} />
         </Notice>
       ) : (
-        <SubmitButton label="Close the day" busy={saving} onPress={() => void save(false)} />
+        <Spot name="save"><SubmitButton label="Close the day" busy={saving} onPress={() => void save(false)} /></Spot>
       )}
     </Card>
   );

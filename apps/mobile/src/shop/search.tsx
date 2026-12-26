@@ -1,44 +1,17 @@
-import { quickSearch, shopItems, type QuickFound, type QuickPage, type ShopProduct } from '@vyavora/contracts';
-import { ChevronRight, ClipboardList, Package, ReceiptText, Truck, UserRound, type LucideIcon } from 'lucide-react-native';
+import { quickSearch, shopItems, type QuickFound, type ShopProduct } from '@vyavora/contracts';
+import { ChevronRight, CircleHelp, ClipboardList, Package, ReceiptText, Truck, UserRound, type LucideIcon } from 'lucide-react-native';
 import { useMemo, useState, type ReactElement } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import type { BillSummary } from './bills';
-import type { List } from './navigation';
+import { PAGES } from './navigation';
 import type { Party } from './parties';
 import { Btn, Header, Loading, Nothing, Notice, SearchBox, styles as ui } from './ui';
-import { useLoad, useShop, type Route } from './use-shop';
+import { useLoad, useShop } from './use-shop';
 
-/** A section's own list opens in its section; everything else opens over this screen. */
-const PAGES: Record<QuickPage, Route | List> = {
-  'new-bill': { name: 'new-bill' },
-  receive: { name: 'payment', kind: 'customer' },
-  'new-purchase': { name: 'new-purchase', kind: 'BILL' },
-  'new-expense': { name: 'new-expense' },
-  'day-end': { name: 'day-end' },
-  pay: { name: 'payment', kind: 'supplier' },
-  'new-customer': { name: 'party', kind: 'customer', id: 'new' },
-  'new-supplier': { name: 'party', kind: 'supplier', id: 'new' },
-  'new-item': { name: 'product', id: 'new' },
-  bills: 'bills',
-  'paper-bills': 'paper-bills',
-  customers: 'customers',
-  products: 'products',
-  'running-low': { name: 'running-low' },
-  stock: 'stock-now',
-  count: { name: 'counts' },
-  purchases: 'purchases',
-  suppliers: 'suppliers',
-  expenses: { name: 'expenses' },
-  money: { name: 'money' },
-  reports: { name: 'reports' },
-  opening: { name: 'opening' },
-  accounts: { name: 'earlier', show: 'accounting' },
-  settings: { name: 'settings' },
-};
-const ICONS: Record<QuickFound['kind'], LucideIcon> = { customer: UserRound, supplier: Truck, item: Package, bill: ReceiptText, page: ClipboardList };
+const ICONS: Record<QuickFound['kind'], LucideIcon> = { customer: UserRound, supplier: Truck, item: Package, bill: ReceiptText, page: ClipboardList, guide: CircleHelp };
 
-/** Finds a customer, supplier, item, bill or page. */
+/** Finds a customer, supplier, item, bill, page or guide. */
 export function SearchScreen(): ReactElement {
   const { back, go, goList } = useShop();
   const [query, setQuery] = useState('');
@@ -60,6 +33,7 @@ export function SearchScreen(): ReactElement {
       const page = PAGES[found.id];
       return typeof page === 'string' ? goList(page) : go(page);
     }
+    if (found.kind === 'guide') return go({ name: 'help', guide: found.id });
     if (found.kind === 'item') return go({ name: 'product', id: found.id });
     if (found.kind === 'bill') return go({ name: 'bill', id: found.id });
     return go({ name: 'party', kind: found.kind, id: found.id });

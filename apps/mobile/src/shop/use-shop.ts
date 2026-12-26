@@ -1,3 +1,4 @@
+import type { GuideId, HelpPlace } from '@vyavora/contracts';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { MobileApiError, shopPage, shopRequest, type MobileSession } from '../api/mobile-store';
@@ -16,6 +17,8 @@ export type Route =
   | { name: 'running-low' }
   | { name: 'search' }
   | { name: 'settings' }
+  /** One guide, the guides of one screen, or all of them. */
+  | { name: 'help'; guide?: GuideId; place?: HelpPlace }
   | { name: 'sale-return'; id: string }
   | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
   | { name: 'purchases' }
@@ -64,6 +67,21 @@ export const ShopContext = createContext<Shop | null>(null);
 
 /** Set around a section's own screens, so their header shows the shop and the section's lists. */
 export const SectionContext = createContext<{ lists: ReadonlyArray<{ id: List; label: string }>; open: List | null } | null>(null);
+
+/** Which screen this is, for the ? in its header. Null shows none. */
+export const HelpContext = createContext<HelpPlace | null>(null);
+
+/** Starts and ends a walkthrough on the real screens. */
+export interface Walks {
+  start: (id: GuideId) => void;
+  /** Ends it, for a save that stays on its screen. */
+  stop: () => void;
+  /** Whether Today still offers the tour. */
+  offered: boolean;
+  answer: () => void;
+}
+export const WalkContext = createContext<Walks>({ start: () => {}, stop: () => {}, offered: false, answer: () => {} });
+export const useWalk = (): Walks => useContext(WalkContext);
 
 export function useShop() {
   const shop = useContext(ShopContext);

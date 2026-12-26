@@ -3,7 +3,7 @@ import { countFiles, fileSize, filesLeft, inPageOrder, type BillFileInfo } from 
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { Btn, Card, Notice } from './ui';
+import { Btn, Card, Notice, type Spot } from './ui';
 import { addUploads, dropUpload, isUnsent, sendAgain, useUploads, type FileOwner, type Upload } from './uploads';
 import { errorText, useShop } from './use-shop';
 
@@ -134,7 +134,7 @@ function Uploads({ files }: { files: Upload[] }) {
   );
 }
 
-export function AddFiles({ left, onAdd, label = 'Add photo or PDF', look, big }: { left: number; onAdd: (files: File[]) => void; label?: string; look?: 'primary'; big?: boolean }) {
+export function AddFiles({ left, onAdd, label = 'Add photo or PDF', look, big, mark }: { left: number; onAdd: (files: File[]) => void; label?: string; look?: 'primary'; big?: boolean; mark?: Spot }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -151,7 +151,7 @@ export function AddFiles({ left, onAdd, label = 'Add photo or PDF', look, big }:
           e.target.value = '';
         }}
       />
-      <Btn look={look} big={big} disabled={left === 0} onClick={() => input.current?.click()}>
+      <Btn {...mark} look={look} big={big} disabled={left === 0} onClick={() => input.current?.click()}>
         <Paperclip size={18} /> {left === 0 ? '10 files added, the most a bill can have' : label}
       </Btn>
     </>

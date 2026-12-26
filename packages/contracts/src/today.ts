@@ -1,3 +1,4 @@
+import { GUIDES, guideText, type GuideId } from './guides.js';
 import { countPaperBills, searchByWords, searchItems, showDay, type ShopItem } from './shop-billing.js';
 import { dayBefore } from './shop-purchasing.js';
 
@@ -76,6 +77,7 @@ export const QUICK_PAGES = [
   { id: 'opening', title: 'Starting balances', also: 'opening' },
   { id: 'accounts', title: 'For your CA', also: 'accounts trial balance entries journal' },
   { id: 'settings', title: 'Settings', also: 'shop sign out dark look' },
+  { id: 'help', title: 'Help', also: 'guide how to learn' },
 ] as const;
 export type QuickPage = (typeof QUICK_PAGES)[number]['id'];
 
@@ -90,6 +92,7 @@ export interface QuickLists {
 
 export type QuickFound = { title: string; sub: string } & (
   | { kind: 'page'; id: QuickPage }
+  | { kind: 'guide'; id: GuideId }
   | { kind: 'customer' | 'supplier' | 'item' | 'bill'; id: string }
 );
 export interface QuickGroup { label: string; found: QuickFound[] }
@@ -111,6 +114,7 @@ export function quickSearch(lists: QuickLists, query: string): QuickGroup[] {
       { label: 'Items', found: searchItems(lists.items, query, EACH).map((i) => ({ kind: 'item', id: i.productId, title: i.name, sub: '' })) },
       { label: 'Bills', found: bills.map((b) => ({ kind: 'bill', id: b.id, title: b.customerName ?? b.buyerName ?? 'Walk-in customer', sub: `${b.invoiceNumber} · ${showDay(b.saleDate)}` })) },
     );
+    groups.push({ label: 'How to', found: searchByWords(GUIDES, query, guideText, EACH).map((g) => ({ kind: 'guide', id: g.id, title: g.title, sub: '' })) });
   }
   return groups.filter((g) => g.found.length > 0);
 }

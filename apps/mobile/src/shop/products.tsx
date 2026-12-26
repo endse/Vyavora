@@ -7,6 +7,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Field, SubmitButton, SwitchRow } from '../components/form';
 import { palette, themed } from '../theme';
+import { Spot } from './spots';
 import { Btn, Choices, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, styles as ui } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -169,15 +170,16 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
           <SwitchRow label="I have checked this" value={checked} onChange={setChecked} />
         </Notice>
       )}
-      <Field label="Item name" maxLength={160} autoFocus={!product && !startName} {...box('name')} />
+      <Spot name="item-name"><Field label="Item name" maxLength={160} autoFocus={!product && !startName} {...box('name')} /></Spot>
       {(!product || only) && (
-        <Field
+        <Spot name="item-price"><Field
           label={only && !only.priceIncludesTax ? 'Selling price before GST (₹)' : 'Selling price with GST (₹)'}
           keyboardType="decimal-pad"
           hint="You can leave it empty and type it on the first bill."
           {...box('sellingPrice')}
-        />
+        /></Spot>
       )}
+      <Spot name="item-unit" style={styles.form}>
       <View style={styles.group}>
         <Text style={styles.label}>Unit</Text>
         <Choices label="Unit" value={form.unitCode} options={units.map((u) => ({ value: u.code, label: u.name }))} onChange={put('unitCode')} />
@@ -186,6 +188,7 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
         <Text style={styles.label}>GST rate</Text>
         <Choices label="GST rate" value={form.taxRate} options={rates.map((r) => ({ value: r, label: `${r}%` }))} onChange={put('taxRate')} />
       </View>
+      </Spot>
       <Field label="HSN code" keyboardType="number-pad" maxLength={8} {...box('hsnSac')} />
       {(!product || only) && (
         <Field
@@ -202,7 +205,7 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
         </Text>
       )}
       {wrong && !wrong.field && <Notice look="problem">{wrong.text}</Notice>}
-      <SubmitButton label={product ? 'Save changes' : 'Add item'} busy={saving} onPress={() => void save()} />
+      <Spot name="save"><SubmitButton label={product ? 'Save changes' : 'Add item'} busy={saving} onPress={() => void save()} /></Spot>
     </View>
   );
 }

@@ -15,7 +15,7 @@ import type { Party } from './parties';
 import { failureText } from './payments';
 import { PartyPicker, Pills } from './pickers';
 import { ProductEditor } from './products';
-import { Btn, Card, Field, Loading, Notice, Page, money } from './ui';
+import { Btn, Card, Field, Loading, Notice, Page, money, spot } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
 const TITLES: Record<PurchaseKind, string> = { BILL: 'Add purchase', GOODS: 'Goods arrived', ORDER: 'Order goods' };
@@ -168,13 +168,14 @@ function PurchaseForm({ start, storeAt, items, products, source }: {
       <div className="grid items-start gap-5 xl:grid-cols-[1fr_400px]">
         <div className="grid gap-4">
           <PartyPicker
+            mark={spot('supplier', draft.supplier?.id ?? null)}
             kind="supplier"
             chosen={draft.supplier?.id ?? null}
             fixed={Boolean(draft.poId || draft.grnId)}
             onPick={(p) => put({ supplier: { id: p.id, displayName: p.displayName, gstin: p.gstin } })}
           />
           <Card>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div {...spot('bill-details')} className="grid gap-3 sm:grid-cols-2">
               {kind === 'BILL' && (
                 <Field label="Number on their bill" value={draft.billNumber} maxLength={64} spellCheck={false} onChange={(e) => put({ billNumber: e.target.value })} />
               )}
@@ -207,6 +208,7 @@ function PurchaseForm({ start, storeAt, items, products, source }: {
               )
             )}
           </Card>
+          <div {...spot('item-search')} className="grid gap-4">
           {!fixedItems && (
             <ItemSearch
               items={items}
@@ -239,11 +241,12 @@ function PurchaseForm({ start, storeAt, items, products, source }: {
               />
             ))}
           </ul>
+          </div>
         </div>
 
         <div className="grid gap-4 xl:sticky xl:top-6">
           {kind === 'BILL' && (
-            <Card title="Payment">
+            <Card title="Payment" mark={spot('pay', draft.pay)}>
               <Pills label="Payment to the supplier" options={SUPPLIER_PAY.map((m) => [m, m === 'LATER' ? 'Later' : PAYMENT_LABELS[m]] as const)} value={draft.pay} onChange={(pay) => put({ pay })} />
               {draft.pay !== 'LATER' && (
                 <div className="mt-4 grid gap-3">
@@ -255,7 +258,7 @@ function PurchaseForm({ start, storeAt, items, products, source }: {
           )}
           <Card>
             {kind === 'BILL' && (
-              <Field label="Total on their bill (₹)" inputMode="decimal" value={draft.billTotal} hint="Type it to check your entry. Up to ₹1 of rounding is allowed." onChange={(e) => put({ billTotal: e.target.value })} className="mb-4" />
+              <Field mark={spot('bill-total')} label="Total on their bill (₹)" inputMode="decimal" value={draft.billTotal} hint="Type it to check your entry. Up to ₹1 of rounding is allowed." onChange={(e) => put({ billTotal: e.target.value })} className="mb-4" />
             )}
             <div className="flex items-baseline justify-between">
               <span className="text-[17px] font-semibold">{kind === 'ORDER' ? 'About' : 'Total'}</span>
@@ -273,7 +276,7 @@ function PurchaseForm({ start, storeAt, items, products, source }: {
               </Notice>
             )}
             {failure && <Notice look="problem" className="mt-3">{failure}</Notice>}
-            <Btn look="primary" big className="mt-4 w-full" disabled={Boolean(problem) || saving} onClick={() => void save()}>
+            <Btn {...spot('save')} look="primary" big className="mt-4 w-full" disabled={Boolean(problem) || saving} onClick={() => void save()}>
               {saving ? 'Saving…' : kind === 'BILL' ? 'Save purchase' : kind === 'GOODS' ? 'Add to stock' : 'Save order'}
             </Btn>
             {problem && !quoteError && <p role="status" className="m-0 mt-2 text-center text-[15px] text-muted">{problem}</p>}

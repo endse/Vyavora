@@ -3,7 +3,7 @@ import { searchByWords, type BillCustomer } from '@vyavora/contracts';
 import { useState } from 'react';
 import { Modal } from '@/components/ui';
 import { PartyEditor, type Party } from './parties';
-import { Btn, Card, SearchBox, money } from './ui';
+import { Btn, Card, SearchBox, money, spot } from './ui';
 import { useLoad } from './use-shop';
 
 /** The customer on a bill being made. */
@@ -16,7 +16,7 @@ export function CustomerPicker({ customer, onPick }: { customer: BillCustomer | 
     setChoosing(false);
   };
   return (
-    <Card title="Customer">
+    <Card title="Customer" mark={spot('customer', customer?.id ?? null)}>
       {choosing ? (
         <CustomerSearch customers={customers} onPick={pick} onCancel={() => setChoosing(false)} walkIn />
       ) : (

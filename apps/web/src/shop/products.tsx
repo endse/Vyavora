@@ -7,7 +7,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { Btn, Card, Choice, Field, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money } from './ui';
+import { Btn, Card, Choice, Field, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, spot } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
 const FILTERS = {
@@ -213,9 +213,10 @@ export function ProductEditor({
           </label>
         </Notice>
       )}
-      <Field label="Item name" value={form.name} onChange={put('name')} error={errorAt('name')} maxLength={160} autoFocus={!product} className="sm:col-span-2" />
+      <Field mark={spot('item-name')} label="Item name" value={form.name} onChange={put('name')} error={errorAt('name')} maxLength={160} autoFocus={!product} className="sm:col-span-2" />
       {(!product || only) && (
         <Field
+          mark={spot('item-price')}
           label={only && !only.priceIncludesTax ? 'Selling price before GST (₹)' : 'Selling price with GST (₹)'}
           inputMode="decimal"
           value={form.sellingPrice}
@@ -224,13 +225,13 @@ export function ProductEditor({
           hint="You can leave it empty and type it on the first bill."
         />
       )}
-      <Choice label="Unit" value={form.unitCode} onChange={put('unitCode')}>
+      <Choice mark={spot('item-unit')} label="Unit" value={form.unitCode} onChange={put('unitCode')}>
         {!STANDARD_UNITS.some((u) => u.code === form.unitCode) && <option value={form.unitCode}>{form.unitCode}</option>}
         {STANDARD_UNITS.map((u) => (
           <option key={u.code} value={u.code}>{u.name}</option>
         ))}
       </Choice>
-      <Choice label="GST rate" value={form.taxRate} onChange={put('taxRate')}>
+      <Choice mark={spot('item-unit')} label="GST rate" value={form.taxRate} onChange={put('taxRate')}>
         {rates.map((r) => (
           <option key={r} value={r}>{r}%</option>
         ))}
@@ -255,7 +256,7 @@ export function ProductEditor({
       )}
       {wrong && !wrong.field && <Notice look="problem" className="sm:col-span-2">{wrong.text}</Notice>}
       <div className="flex gap-2.5 sm:col-span-2">
-        <Btn type="submit" look="primary" disabled={saving}>{saving ? 'Saving…' : product ? 'Save changes' : 'Add item'}</Btn>
+        <Btn type="submit" {...spot('save')} look="primary" disabled={saving}>{saving ? 'Saving…' : product ? 'Save changes' : 'Add item'}</Btn>
         {onCancel && <Btn onClick={onCancel}>Cancel</Btn>}
       </div>
     </form>
