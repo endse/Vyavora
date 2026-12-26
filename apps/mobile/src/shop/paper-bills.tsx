@@ -49,19 +49,18 @@ type PaperFile = BillFileInfo & { entityId: string };
 const ownersOf = (uploads: Upload[]): string[] => [...new Set(uploads.map((u) => u.owner))];
 
 /** Paper bills not typed in yet: on the server, and those only this phone has. */
-function useCount(onServer: number): number {
+export function usePaperWaiting(onServer: number): number {
   return onServer + ownersOf(useUnsentPaper().filter((u) => u.to === 'NEW_PHOTO_BILL' && isWaiting(u))).length;
 }
 export function usePaperCount(): number {
   const { data } = useLoad<{ kpis: { photoBillsToCompleteCount?: number | null } }>('/commerce/dashboard');
-  return useCount(data?.kpis.photoBillsToCompleteCount ?? 0);
+  return usePaperWaiting(data?.kpis.photoBillsToCompleteCount ?? 0);
 }
 
 /** The way to the paper bills not typed in yet. Nothing when there are none. */
 export function PaperWaiting({ style }: { style?: StyleProp<ViewStyle> }): ReactElement | null {
   return <WaitingRow count={usePaperCount()} style={style} />;
 }
-export const PaperWaitingRow = ({ onServer }: { onServer: number }): ReactElement | null => <WaitingRow count={useCount(onServer)} />;
 
 function WaitingRow({ count, style }: { count: number; style?: StyleProp<ViewStyle> }): ReactElement | null {
   const { go } = useShop();

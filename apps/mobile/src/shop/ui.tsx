@@ -44,12 +44,14 @@ export function IconBtn({ icon: Icon, label, onPress, color = palette.muted, box
 /** The bar at the top of a screen. A section's own screens have no way back: they show the shop and the section's lists. */
 export function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }): ReactElement {
   const section = useContext(SectionContext);
+  const shop = useContext(ShopContext);
   if (section) {
     return (
       <View>
         <View style={[styles.header, styles.headerPlain, styles.headerSection]}>
           <ShopBadge />
           <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
+          <IconBtn icon={Search} label="Search" color={palette.text} onPress={() => shop?.go({ name: 'search' })} />
           {children}
         </View>
         {section.lists.length > 0 && <SectionLists />}
@@ -201,8 +203,8 @@ export const styles = themed(() =>
     headerPlain: { paddingLeft: 16, backgroundColor: palette.bg, borderBottomWidth: 0 },
     headerTitle: { flex: 1, color: palette.text, fontSize: 19, fontWeight: '700' },
     headerBig: { fontSize: 24 },
-    headerSection: { gap: 12 },
-    badge: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.limeFill },
+    headerSection: { gap: 4 },
+    badge: { marginRight: 8, width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.limeFill },
     badgeText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
     lists: { flexGrow: 0 },
     listsBody: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },

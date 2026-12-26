@@ -23,6 +23,7 @@ import { ProductScreen, ProductsScreen } from './shop/products';
 import { OrderScreen, PurchaseScreen, PurchasesScreen } from './shop/purchases';
 import { ReportScreen, ReportsScreen } from './shop/reports';
 import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
+import { SearchScreen } from './shop/search';
 import { SignInScreen } from './shop/sign-in';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
 import { closeTop, LISTS, openList, openRoute, openTab, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
@@ -106,7 +107,7 @@ const VIEWS: Array<{ id: SectionView; Screen: () => ReactElement }> = [
   { id: 'bills', Screen: BillsScreen },
   { id: 'paper-bills', Screen: PaperBillsScreen },
   { id: 'customers', Screen: () => <PartiesScreen kind="customer" /> },
-  { id: 'products', Screen: ProductsScreen },
+  { id: 'products', Screen: () => <ProductsScreen /> },
   { id: 'stock-now', Screen: StockScreen },
   { id: 'purchases', Screen: PurchasesScreen },
   { id: 'suppliers', Screen: () => <PartiesScreen kind="supplier" /> },
@@ -215,6 +216,8 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'party': return <PartyScreen kind={route.kind} id={route.id} />;
       case 'suppliers': return <PartiesScreen kind="supplier" onBack={shop.back} />;
       case 'product': return <ProductScreen id={route.id} />;
+      case 'running-low': return <ProductsScreen low onBack={shop.back} />;
+      case 'search': return <SearchScreen />;
       case 'settings':
         return (
           <SettingsScreen
@@ -239,7 +242,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'money': return <MoneyScreen />;
       case 'move-money': return <MoveMoneyScreen />;
       case 'opening': return <OpeningScreen />;
-      case 'day-end': return <DayEndScreen />;
+      case 'day-end': return <DayEndScreen date={route.date} />;
       case 'reports': return <ReportsScreen />;
       case 'report': return <ReportScreen show={route.show} />;
       case 'earlier': return <EarlierScreen show={route.show} />;

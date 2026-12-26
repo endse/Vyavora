@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { SQL } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -14,6 +14,7 @@ const UUID_REGEX =
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
+  private readonly logger = new Logger(DatabaseService.name);
   private readonly pool: Pool;
   public readonly db: DbClient;
 
@@ -28,6 +29,12 @@ export class DatabaseService implements OnModuleDestroy {
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
     });
+
+    // Without these, one lost connection (say, the database restarts) would stop the whole server.
+    // The request using it fails; the pool opens a new connection for the next one.
+    const lost = (error: Error) => this.logger.warn(`Database connection lost: ${error.message}`);
+    this.pool.on('error', lost);
+    this.pool.on('connect', (client) => client.on('error', lost));
 
     this.db = drizzle(this.pool, { schema });
   }

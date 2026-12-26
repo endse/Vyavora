@@ -100,7 +100,7 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
     case 'stock':
       return id !== 'count' ? <StockPage /> : sub ? <CountPage key={sub} id={sub} /> : <CountsPage />;
     case 'products':
-      return id === 'import' ? <ImportProductsPage /> : id === 'new' ? <NewProductPage /> : <ProductsPage />;
+      return id === 'import' ? <ImportProductsPage /> : id === 'new' ? <NewProductPage /> : <ProductsPage key={id ?? ''} low={id === 'low'} openId={id === 'low' ? undefined : id} />;
     case 'expenses':
       return id === 'new' ? <NewExpensePage /> : <ExpensesPage />;
     case 'money':

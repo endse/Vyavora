@@ -3,6 +3,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   DAY_ROWS,
   SaveDayEndSchema,
+  dayBefore,
   dayChanges,
   drawerDifference,
   type DayBills,
@@ -79,6 +80,29 @@ export class DayEndService {
       });
       return { days: days.reverse() };
     });
+  }
+
+  /** For the Today screen: money that came in on this day, and the earlier day that still has to be closed. */
+  async todayInTx(tx: DbTransaction, businessId: string, today: string) {
+    let from = today;
+    for (let i = 0; i < 7; i += 1) from = dayBefore(from);
+    const figures = await this.figuresInTx(tx, businessId, from, today);
+    const saved = await this.savedInTx(tx, businessId, from, today);
+    const { cash, bank } = figures.get(today)!;
+    const [cashPaise, bankPaise] = [cash.sales + cash.received, bank.sales + bank.received];
+
+    // Entering a starting balance is not a day's work.
+    const worked = ({ cash: c, bank: b, bills }: DayFigures) =>
+      bills.count > 0 || bills.returnsPaise !== 0 || DAY_ROWS.some((row) => row !== 'start' && row !== 'end' && (c[row] !== 0 || b[row] !== 0));
+    const earlier = [...figures].reverse()
+      .filter(([date, day]) => date < today && (saved.has(date) || worked(day)))
+      .map(([date, day]) => ({ date, status: this.status(saved.get(date), day) }));
+    // Someone who never closes a day is asked about the last one only, not about a whole week.
+    const toClose = earlier.find((d, i) => d.status === 'CHANGED' || (i === 0 && d.status === 'OPEN'));
+    return {
+      moneyIn: { totalPaise: cashPaise + bankPaise, cashPaise, bankPaise },
+      dayToClose: toClose ? { date: toClose.date, status: toClose.status as 'OPEN' | 'CHANGED' } : null,
+    };
   }
 
   async save(actor: PostingActor, rawBody: unknown, idempotencyKey?: string): Promise<DayEnd> {

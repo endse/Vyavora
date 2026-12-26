@@ -15,16 +15,15 @@ const AT_ONCE = 100;
 type PaperFile = BillFileInfo & { entityId: string };
 const ownersOf = (uploads: Upload[]) => [...new Set(uploads.map((u) => u.owner))];
 
-/** Paper bills not typed in yet: on the server, and those only this page has. */
-const useCount = (onServer: number) => onServer + ownersOf(useUnsentPaper().filter((u) => u.to === 'NEW_PHOTO_BILL' && isUnsent(u))).length;
+/** Paper bills not typed in yet: those on the server, and those only this page has. */
+export const usePaperWaiting = (onServer: number) => onServer + ownersOf(useUnsentPaper().filter((u) => u.to === 'NEW_PHOTO_BILL' && isUnsent(u))).length;
 export function usePaperCount() {
   const { data } = useLoad<{ kpis: { photoBillsToCompleteCount?: number } }>('/commerce/dashboard');
-  return useCount(data?.kpis.photoBillsToCompleteCount ?? 0);
+  return usePaperWaiting(data?.kpis.photoBillsToCompleteCount ?? 0);
 }
 
 /** The way to the paper bills not typed in yet. Nothing when there are none. */
 export const PaperWaiting = () => <WaitingRow count={usePaperCount()} />;
-export const PaperWaitingRow = ({ onServer }: { onServer: number }) => <WaitingRow count={useCount(onServer)} />;
 
 const WaitingRow = ({ count }: { count: number }) =>
   count > 0 && (

@@ -20,13 +20,17 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Reset a forgotten password | No | No | 7 | Run on the server by us. |
 | Edit shop details printed on bills | Yes | Yes | 2 | Name, legal name, address, phone, GSTIN, "Trial copy". |
 | Switch between shops | Yes | Yes | 2 | |
+| See today's sales, the money that came in and what needs attention | Yes | Yes | UX 2 | Money in counts old dues paid today, exactly as Day end does. |
+| Hide the amounts on Today | Yes | Yes | UX 2 | Kept on each device until the eye is pressed again. Other screens still show amounts. |
+| Find a customer, supplier, item, bill or page from one place | Yes | Yes | UX 2 | Ctrl+K or the search button on the web, the search button on the phone. |
 
 ## Products, customers and suppliers
 
 | Job | Web | Mobile | Step | Notes |
 |---|---|---|---|---|
-| See and search products | Yes | Yes | 3 | Filters for items to check, without a price and without stock. |
+| See and search products | Yes | Yes | 3 | Filters for items to check, without a price, without stock and running low. |
 | Add and edit a product: price including GST, HSN, rate, unit | Yes | Yes | 3 | The unit cannot change once the item has stock. |
+| Be told when an item's stock falls to a limit | Yes | Yes | UX 2 | Only for items where the owner set the limit. |
 | Units and conversions, such as box to piece | No | No | 3 | |
 | Import products from Excel | Yes | Not planned | 3 | The one agreed exception: web only. |
 | See customers and what each one owes | Yes | Yes | 3 | Money paid ahead is taken off. |

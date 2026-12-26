@@ -1,5 +1,5 @@
 import {
-  GST_RATES, STANDARD_UNITS, emptyProduct, qtyText, readProduct, rupeesText, searchItems, shopItems, unitLabel,
+  GST_RATES, STANDARD_UNITS, emptyProduct, isRunningLow, qtyText, readProduct, rupeesText, searchItems, shopItems, unitLabel,
   type ProductForm, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { Plus } from 'lucide-react-native';
@@ -15,22 +15,24 @@ const FILTERS = {
   check: { label: 'To check', keep: (i: ShopItem) => Boolean(i.reviewNote) },
   price: { label: 'No price', keep: (i: ShopItem) => i.sellingPricePaise === 0 },
   stock: { label: 'No stock', keep: (i: ShopItem) => Number(i.onHandQty) <= 0 },
+  low: { label: 'Running low', keep: isRunningLow },
 };
 type Filter = keyof typeof FILTERS;
 
-export function ProductsScreen(): ReactElement {
+/** The item list. Opened on the items running low, it has a way back. */
+export function ProductsScreen({ low = false, onBack }: { low?: boolean; onBack?: () => void }): ReactElement {
   const { go } = useShop();
   const { data, error, reload } = useLoad<{ products: ShopProduct[] }>('/commerce/products');
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>(low ? 'low' : 'all');
   const items = useMemo(() => shopItems(data?.products ?? []), [data]);
   const shown = useMemo(() => searchItems(items.filter(FILTERS[filter].keep), query, 1000), [items, filter, query]);
   return (
     <View style={ui.page}>
-      <Header title="Products">
-        <Btn label="Add item" icon={Plus} look="primary" style={styles.headBtn} onPress={() => go({ name: 'product', id: 'new' })} />
+      <Header title="Products" {...(onBack ? { onBack } : {})}>
+        <Btn label="Add" accessibilityLabel="Add item" icon={Plus} look="primary" style={styles.headBtn} onPress={() => go({ name: 'product', id: 'new' })} />
       </Header>
-      <View style={styles.top}>
+      <View style={[styles.top, onBack && styles.topBelowBar]}>
         <SearchBox label="Search items" value={query} onChange={setQuery} />
         <Choices
           label="Show"
@@ -49,7 +51,7 @@ export function ProductsScreen(): ReactElement {
             warn={item.reviewNote ? `To check: ${item.reviewNote}` : undefined}
             right={item.sellingPricePaise > 0 ? money(item.sellingPricePaise) : 'No price yet'}
             rightSub={`${qtyText(item.onHandQty)} ${unitLabel(item.unitCode)}`}
-            rightWarn={Number(item.onHandQty) <= 0}
+            rightWarn={Number(item.onHandQty) <= 0 || isRunningLow(item)}
             onPress={() => go({ name: 'product', id: item.productId })}
           />
         )}
@@ -103,6 +105,7 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
           taxRate: qtyText(product.taxRatePercent),
           unitCode: product.unitCode ?? 'PCS',
           sellingPrice: only?.sellingPricePaise ? rupeesText(only.sellingPricePaise) : '',
+          lowStock: only?.lowStockQty ? qtyText(only.lowStockQty) : '',
         }
       : { ...emptyProduct, name: startName },
   );
@@ -122,7 +125,7 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
   const save = async () => {
     const read = readProduct(form);
     if (!read.ok) return setWrong(read);
-    const { name, hsnSac, taxRatePercent, unitCode, sellingPricePaise } = read;
+    const { name, hsnSac, taxRatePercent, unitCode, sellingPricePaise, lowStockQty } = read;
     setSaving(true);
     try {
       if (product) {
@@ -134,6 +137,7 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
             ...(Number(taxRatePercent) !== Number(product.taxRatePercent) ? { taxRatePercent } : {}),
             ...(unitCode !== product.unitCode ? { unitCode } : {}),
             ...(only && sellingPricePaise !== only.sellingPricePaise ? { sellingPricePaise } : {}),
+            ...(only && qtyText(lowStockQty ?? '') !== qtyText(only.lowStockQty ?? '') ? { lowStockQty } : {}),
             ...(checked ? { reviewNote: null } : {}),
           },
         });
@@ -146,7 +150,7 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
             ...(hsnSac ? { hsnSac } : {}),
             taxRatePercent,
             unitCode,
-            variants: [{ name: 'Standard', sellingPricePaise, priceIncludesTax: true }],
+            variants: [{ name: 'Standard', sellingPricePaise, priceIncludesTax: true, ...(lowStockQty ? { lowStockQty } : {}) }],
           },
         });
         onSaved(name, created);
@@ -183,6 +187,14 @@ export function ProductEditor({ product, startName = '', onSaved }: { product?: 
         <Choices label="GST rate" value={form.taxRate} options={rates.map((r) => ({ value: r, label: `${r}%` }))} onChange={put('taxRate')} />
       </View>
       <Field label="HSN code" keyboardType="number-pad" maxLength={8} {...box('hsnSac')} />
+      {(!product || only) && (
+        <Field
+          label={`Tell me when stock falls to (${unitLabel(form.unitCode)})`}
+          keyboardType="decimal-pad"
+          hint="Leave it empty if you do not want to be told."
+          {...box('lowStock')}
+        />
+      )}
       {product && only && (
         <Text style={ui.muted}>
           In stock: {qtyText(only.onHandQty)} {unitLabel(product.unitCode)}
@@ -199,6 +211,7 @@ const styles = themed(() =>
   StyleSheet.create({
     headBtn: { marginRight: 10 },
     top: { paddingHorizontal: 16, paddingBottom: 12, gap: 10 },
+    topBelowBar: { paddingTop: 12 },
     list: { paddingHorizontal: 16, paddingBottom: 24 },
     form: { gap: 18 },
     group: { gap: 8 },

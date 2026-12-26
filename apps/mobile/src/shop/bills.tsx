@@ -27,7 +27,7 @@ export interface BillSummary {
 
 const nameOn = (bill: Pick<BillSummary, 'buyerName' | 'customerName'>): string => bill.customerName ?? bill.buyerName ?? 'Walk-in customer';
 
-export function BillRow({ bill }: { bill: BillSummary }): ReactElement {
+export function BillRow({ bill, show = money }: { bill: BillSummary; /** Writes an amount; Today can hide them. */ show?: (paise: number) => string }): ReactElement {
   const { go } = useShop();
   const waiting = useUploads(bill.id).filter(isWaiting).length;
   return (
@@ -35,8 +35,8 @@ export function BillRow({ bill }: { bill: BillSummary }): ReactElement {
       title={nameOn(bill)}
       sub={`${bill.invoiceNumber}\n${showDate(bill.saleDate)}`}
       warn={waiting > 0 ? `${countFiles(waiting)} waiting to be sent` : undefined}
-      right={money(bill.totalPaise)}
-      rightSub={bill.creditPaise > 0 ? `${money(bill.creditPaise)} on credit` : undefined}
+      right={show(bill.totalPaise)}
+      rightSub={bill.creditPaise > 0 ? `${show(bill.creditPaise)} on credit` : undefined}
       rightWarn
       onPress={() => go({ name: 'bill', id: bill.id })}
     />

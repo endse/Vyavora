@@ -26,7 +26,7 @@ export interface BillSummary {
 
 const nameOn = (bill: Pick<BillSummary, 'buyerName' | 'customerName'>) => bill.customerName ?? bill.buyerName ?? 'Walk-in customer';
 
-export function BillRows({ bills }: { bills: BillSummary[] }) {
+export function BillRows({ bills, show = money }: { bills: BillSummary[]; /** Writes an amount; Today can hide them. */ show?: (paise: number) => string }) {
   return (
     <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
       {bills.map((bill) => (
@@ -39,8 +39,8 @@ export function BillRows({ bills }: { bills: BillSummary[] }) {
               </span>
             </span>
             <span className="text-right">
-              <span className="block text-[17px] font-semibold">{money(bill.totalPaise)}</span>
-              {bill.creditPaise > 0 && <span className="text-[14px] text-warning">{money(bill.creditPaise)} on credit</span>}
+              <span className="block text-[17px] font-semibold">{show(bill.totalPaise)}</span>
+              {bill.creditPaise > 0 && <span className="text-[14px] text-warning">{show(bill.creditPaise)} on credit</span>}
             </span>
           </Link>
         </li>

@@ -1,7 +1,7 @@
 import { FileSpreadsheet, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
-  GST_RATES, STANDARD_UNITS, emptyProduct, qtyText, readProduct, rupeesText, searchItems, shopItems, unitLabel,
+  GST_RATES, STANDARD_UNITS, emptyProduct, isRunningLow, qtyText, readProduct, rupeesText, searchItems, shopItems, unitLabel,
   type ProductForm, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { useMemo, useState } from 'react';
@@ -15,14 +15,18 @@ const FILTERS = {
   check: { label: 'To check', keep: (i: ShopItem) => Boolean(i.reviewNote) },
   price: { label: 'No price yet', keep: (i: ShopItem) => i.sellingPricePaise === 0 },
   stock: { label: 'No stock', keep: (i: ShopItem) => Number(i.onHandQty) <= 0 },
+  low: { label: 'Running low', keep: isRunningLow },
 };
 
-export function ProductsPage() {
+/** The item list, opened on the items running low or with one item open when its address says so. */
+export function ProductsPage({ low = false, openId }: { low?: boolean; openId?: string }) {
   const { pushToast } = useShop();
+  const router = useRouter();
   const { data, error, reload } = useLoad<{ products: ShopProduct[] }>('/commerce/products');
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<keyof typeof FILTERS>('all');
-  const [editing, setEditing] = useState<string | null>(null);
+  const [filter, setFilter] = useState<keyof typeof FILTERS>(low ? 'low' : 'all');
+  const [editing, setEditing] = useState(openId ?? null);
+  const close = () => (openId ? router.replace('/products') : setEditing(null));
   const items = useMemo(() => shopItems(data?.products ?? []), [data]);
   const shown = searchItems(items.filter(FILTERS[filter].keep), query, 1000);
   const product = data?.products.find((p) => p.id === editing);
@@ -71,23 +75,23 @@ export function ProductsPage() {
                   <span className={cn('block text-[16px] font-semibold', item.sellingPricePaise === 0 && 'font-normal text-muted')}>
                     {item.sellingPricePaise > 0 ? money(item.sellingPricePaise) : 'No price yet'}
                   </span>
-                  <span className="text-[14px] text-muted">{qtyText(item.onHandQty)} {unitLabel(item.unitCode)} in stock</span>
+                  <span className={cn('text-[14px]', isRunningLow(item) ? 'text-warning' : 'text-muted')}>{qtyText(item.onHandQty)} {unitLabel(item.unitCode)} in stock</span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      <Modal open={Boolean(product)} onClose={() => setEditing(null)} title="Item details">
+      <Modal open={Boolean(product)} onClose={close} title="Item details">
         {product && (
           <div className="p-5">
             <ProductEditor
               key={product.id}
               product={product}
-              onCancel={() => setEditing(null)}
+              onCancel={close}
               onSaved={(name) => {
                 pushToast('Item saved', name, 'success');
-                setEditing(null);
+                close();
                 reload();
               }}
             />
@@ -137,6 +141,7 @@ export function ProductEditor({
           taxRate: qtyText(product.taxRatePercent),
           unitCode: product.unitCode ?? 'PCS',
           sellingPrice: only?.sellingPricePaise ? rupeesText(only.sellingPricePaise) : '',
+          lowStock: only?.lowStockQty ? qtyText(only.lowStockQty) : '',
         }
       : { ...emptyProduct, name: startName },
   );
@@ -153,7 +158,7 @@ export function ProductEditor({
   const save = async () => {
     const read = readProduct(form);
     if (!read.ok) return setWrong(read);
-    const { name, hsnSac, taxRatePercent, unitCode, sellingPricePaise } = read;
+    const { name, hsnSac, taxRatePercent, unitCode, sellingPricePaise, lowStockQty } = read;
     setSaving(true);
     try {
       if (product) {
@@ -165,6 +170,7 @@ export function ProductEditor({
             ...(Number(taxRatePercent) !== Number(product.taxRatePercent) ? { taxRatePercent } : {}),
             ...(unitCode !== product.unitCode ? { unitCode } : {}),
             ...(only && sellingPricePaise !== only.sellingPricePaise ? { sellingPricePaise } : {}),
+            ...(only && qtyText(lowStockQty ?? '') !== qtyText(only.lowStockQty ?? '') ? { lowStockQty } : {}),
             ...(checked ? { reviewNote: null } : {}),
           },
         });
@@ -177,7 +183,7 @@ export function ProductEditor({
             ...(hsnSac ? { hsnSac } : {}),
             taxRatePercent,
             unitCode,
-            variants: [{ name: 'Standard', sellingPricePaise, priceIncludesTax: true }],
+            variants: [{ name: 'Standard', sellingPricePaise, priceIncludesTax: true, ...(lowStockQty ? { lowStockQty } : {}) }],
           },
         });
         onSaved(name, created);
@@ -230,6 +236,17 @@ export function ProductEditor({
         ))}
       </Choice>
       <Field label="HSN code" inputMode="numeric" value={form.hsnSac} onChange={put('hsnSac')} error={errorAt('hsnSac')} maxLength={8} />
+      {(!product || only) && (
+        <Field
+          label={`Tell me when stock falls to (${unitLabel(form.unitCode)})`}
+          inputMode="decimal"
+          value={form.lowStock}
+          onChange={put('lowStock')}
+          error={errorAt('lowStock')}
+          hint="Leave it empty if you do not want to be told."
+          className="sm:col-span-2"
+        />
+      )}
       {product && only && (
         <p className="m-0 text-[14px] text-muted sm:col-span-2">
           In stock: {qtyText(only.onHandQty)} {unitLabel(product.unitCode)}

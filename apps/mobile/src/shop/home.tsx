@@ -1,23 +1,31 @@
-import { CalendarCheck, Camera, IndianRupee, Package, Plus, ShoppingCart, UserPlus, WalletCards } from 'lucide-react-native';
-import type { ReactElement } from 'react';
+import { HIDDEN_AMOUNT, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
+import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, IndianRupee, PackageMinus, ReceiptText, type LucideIcon } from 'lucide-react-native';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { BillRow, type BillSummary } from './bills';
-import { PaperWaitingRow, usePhotographPaper } from './paper-bills';
-import { Btn, Card, Header, Loading, Nothing, Notice, money, styles as ui } from './ui';
-import { useLoad, useShop } from './use-shop';
+import { usePaperWaiting, usePhotographPaper } from './paper-bills';
+import { keepHidden, savedHidden } from './prefs';
+import { Btn, Header, IconBtn, Loading, Nothing, Notice, money, styles as ui } from './ui';
+import { useLoad, useShop, type Route } from './use-shop';
 
-interface Dashboard {
-  kpis: { receivablesPaise?: number | null; payablesPaise?: number | null; photoBillsToCompleteCount?: number | null };
-  today?: { billCount: number; totalPaise: number; cashPaise: number; upiPaise: number; cardPaise: number; bankPaise: number; creditPaise: number };
-}
+const NEEDS: Record<Need['id'], { icon: LucideIcon; route: Route }> = {
+  paper: { icon: Camera, route: { name: 'paper-bills' } },
+  day: { icon: CalendarCheck, route: { name: 'day-end' } },
+  count: { icon: ClipboardList, route: { name: 'counts' } },
+  low: { icon: PackageMinus, route: { name: 'running-low' } },
+};
 
 export function HomeScreen(): ReactElement {
   const { session, go, goList } = useShop();
-  const figures = useLoad<Dashboard>('/commerce/dashboard');
+  const figures = useLoad<TodayFigures>('/commerce/dashboard');
   const bills = useLoad<{ sales: BillSummary[] }>('/commerce/sales');
-  const paper = usePhotographPaper();
-  const today = figures.data?.today;
+  const photos = usePhotographPaper();
+  const waiting = usePaperWaiting(figures.data?.kpis.photoBillsToCompleteCount ?? 0);
+  const [hidden, setHidden] = useState(savedHidden);
+  const show = (paise: number) => (hidden ? HIDDEN_AMOUNT : money(paise));
+  const { today, moneyIn, kpis } = figures.data ?? {};
+  const needs = needsYou(figures.data ?? { kpis: {} }, waiting);
   const reload = () => {
     figures.reload();
     bills.reload();
@@ -25,64 +33,79 @@ export function HomeScreen(): ReactElement {
 
   return (
     <View style={ui.page}>
-      <Header title={session.businessName} />
+      <Header title={session.businessName}>
+        <IconBtn
+          icon={hidden ? Eye : EyeOff}
+          label={hidden ? 'Show amounts' : 'Hide amounts'}
+          onPress={() => {
+            setHidden(!hidden);
+            keepHidden(!hidden);
+          }}
+        />
+      </Header>
       <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
-        <Pressable accessibilityRole="button" accessibilityLabel="New bill" style={styles.newBill} onPress={() => go({ name: 'new-bill' })}>
-          <Plus size={30} color={palette.limeInk} />
-          <Text style={styles.newBillText}>New bill</Text>
-        </Pressable>
-        <Btn label={paper.busy ? 'One moment…' : 'Photograph paper bills'} icon={Camera} big disabled={paper.busy} onPress={() => void paper.add('camera')} />
-        {paper.error !== '' && <Notice look="problem">{paper.error}</Notice>}
-        <PaperWaitingRow onServer={figures.data?.kpis.photoBillsToCompleteCount ?? 0} />
-        <View style={styles.actions}>
-          {[
-            { label: 'Receive payment', icon: IndianRupee, open: () => go({ name: 'payment', kind: 'customer' }) },
-            { label: 'Add purchase', icon: ShoppingCart, open: () => go({ name: 'new-purchase', kind: 'BILL' }) },
-            { label: 'Add expense', icon: WalletCards, open: () => go({ name: 'new-expense' }) },
-            { label: 'Add customer', icon: UserPlus, open: () => go({ name: 'party', kind: 'customer', id: 'new' }) },
-            { label: 'Add item', icon: Package, open: () => go({ name: 'product', id: 'new' }) },
-            { label: 'Close the day', icon: CalendarCheck, open: () => go({ name: 'day-end' }) },
-          ].map(({ label, icon: Icon, open }) => (
-            <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} style={styles.action} onPress={open}>
-              <Icon size={24} color={palette.lime} />
-              <Text style={styles.actionText}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-
         {!figures.data ? (
           <Loading error={figures.error} onRetry={figures.reload} />
         ) : (
-          <>
-            {today && (
-              <Card title="Today">
-                <View>
-                  <Text style={ui.figure}>{money(today.totalPaise)}</Text>
-                  <Text style={ui.muted}>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</Text>
-                </View>
-                <View style={styles.tiles}>
-                  {([
-                    ['Cash', today.cashPaise], ['UPI', today.upiPaise], ['On credit', today.creditPaise],
-                    // Only old bills were paid by card.
-                    ['Card or bank', today.cardPaise + today.bankPaise],
-                  ] as const).filter(([label, paise]) => label !== 'Card or bank' || paise !== 0).map(([label, paise]) => (
-                    <View key={label} accessible style={styles.tile}>
-                      <Text style={ui.rowSub}>{label}</Text>
-                      <Text style={styles.tileText}>{money(paise)}</Text>
-                    </View>
-                  ))}
-                </View>
-              </Card>
-            )}
-            <View style={styles.dues}>
-              <Due label="Customers owe you" paise={figures.data.kpis.receivablesPaise ?? 0} onPress={() => goList('customers')} />
-              <Due label="You owe suppliers" paise={figures.data.kpis.payablesPaise ?? 0} onPress={() => goList('suppliers')} />
+          (today || moneyIn) && (
+            <View style={styles.pair}>
+              {today && (
+                <Figure label="Sold today" amount={show(today.totalPaise)} onPress={() => goList('bills')}>
+                  <Text style={ui.rowSub}>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</Text>
+                  {today.creditPaise > 0 && <Text style={[ui.rowSub, styles.waiting]}>{show(today.creditPaise)} on credit</Text>}
+                </Figure>
+              )}
+              {moneyIn && (
+                <Figure label="Money in" amount={show(moneyIn.totalPaise)} green onPress={() => go({ name: 'day-end' })}>
+                  <Text style={ui.rowSub}>Cash {show(moneyIn.cashPaise)}</Text>
+                  <Text style={ui.rowSub}>UPI and bank {show(moneyIn.bankPaise)}</Text>
+                </Figure>
+              )}
             </View>
-          </>
+          )
+        )}
+
+        <View style={styles.pair}>
+          <Job label="New bill" icon={ReceiptText} main onPress={() => go({ name: 'new-bill' })} />
+          <Job label="Receive" name="Receive payment" icon={IndianRupee} onPress={() => go({ name: 'payment', kind: 'customer' })} />
+          <Job label="Snap" name="Snap paper bills" icon={Camera} disabled={photos.busy} onPress={() => void photos.add('camera')} />
+        </View>
+        {photos.error !== '' && <Notice look="problem">{photos.error}</Notice>}
+
+        {needs.length > 0 && (
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={ui.heading}>Needs you</Text>
+            <View style={ui.list}>
+              {needs.map((need, i) => {
+                const { icon: Icon, route } = NEEDS[need.id];
+                return (
+                  <Pressable
+                    key={need.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={need.text}
+                    android_ripple={{ color: palette.surface2 }}
+                    style={[styles.need, i > 0 && styles.divided]}
+                    onPress={() => go(need.id === 'day' ? { name: 'day-end', date: need.date } : route)}
+                  >
+                    <Icon size={22} color={palette.amber} />
+                    <Text style={[ui.rowTitle, ui.fill]}>{need.text}</Text>
+                    <ChevronRight size={20} color={palette.faint} />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {kpis && (kpis.receivablesPaise != null || kpis.payablesPaise != null) && (
+          <View style={styles.pair}>
+            {kpis.receivablesPaise != null && <Figure small label="Customers owe you" amount={show(kpis.receivablesPaise)} onPress={() => goList('customers')} />}
+            {kpis.payablesPaise != null && <Figure small label="You owe suppliers" amount={show(kpis.payablesPaise)} onPress={() => goList('suppliers')} />}
+          </View>
         )}
 
         <View style={styles.headRow}>
-          <Text style={ui.heading}>Recent bills</Text>
+          <Text accessibilityRole="header" style={ui.heading}>Recent bills</Text>
           <Btn label="All bills" look="quiet" onPress={() => goList('bills')} />
         </View>
         {!bills.data ? (
@@ -94,7 +117,7 @@ export function HomeScreen(): ReactElement {
             {bills.data.sales.slice(0, 5).map((bill, i) => (
               <View key={bill.id}>
                 {i > 0 && <View style={ui.line} />}
-                <BillRow bill={bill} />
+                <BillRow bill={bill} show={show} />
               </View>
             ))}
           </View>
@@ -104,27 +127,42 @@ export function HomeScreen(): ReactElement {
   );
 }
 
-const Due = ({ label, paise, onPress }: { label: string; paise: number; onPress: () => void }) => (
-  <Pressable accessibilityRole="button" style={styles.due} onPress={onPress}>
+const Figure = ({ label, amount, green, small, children, onPress }: { label: string; amount: string; green?: boolean; small?: boolean; children?: ReactNode; onPress: () => void }): ReactElement => (
+  <Pressable accessibilityRole="button" style={styles.figure} onPress={onPress}>
     <Text style={ui.rowSub}>{label}</Text>
-    <Text style={styles.dueText} numberOfLines={1} adjustsFontSizeToFit>{money(paise)}</Text>
+    <Text style={[styles.amount, small && styles.amountSmall, green && styles.green]} numberOfLines={1} adjustsFontSizeToFit>{amount}</Text>
+    {children}
   </Pressable>
+);
+
+/** One of the three jobs. The colour sits behind the button, because its ripple is drawn in place of its own. */
+const Job = ({ label, name = label, icon: Icon, main, disabled, onPress }: { label: string; name?: string; icon: LucideIcon; main?: boolean; disabled?: boolean; onPress: () => void }): ReactElement => (
+  <View style={[styles.job, main && styles.jobMain, disabled && styles.off]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name} disabled={disabled} android_ripple={{ color: main ? palette.lime : palette.surface3 }} style={styles.jobPress} onPress={onPress}>
+      <Icon size={28} color={main ? palette.limeInk : palette.lime} />
+      <Text style={[styles.jobText, main && styles.jobTextMain]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+    </Pressable>
+  </View>
 );
 
 const styles = themed(() =>
   StyleSheet.create({
     body: { padding: 16, paddingTop: 4, gap: 14, paddingBottom: 28 },
-    newBill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 78, borderRadius: 18, backgroundColor: palette.limeFill },
-    newBillText: { color: palette.limeInk, fontSize: 23, fontWeight: '700' },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    action: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 58, borderRadius: 16, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, padding: 6 },
-    actionText: { color: palette.text, fontSize: 15, fontWeight: '600', textAlign: 'center' },
-    tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    tile: { flexGrow: 1, flexBasis: '45%', borderRadius: 12, paddingHorizontal: 13, paddingVertical: 9, backgroundColor: palette.surface2 },
-    tileText: { color: palette.text, fontSize: 17, fontWeight: '600' },
-    dues: { flexDirection: 'row', gap: 10 },
-    due: { flex: 1, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, backgroundColor: palette.surface, padding: 14, gap: 2 },
-    dueText: { color: palette.text, fontSize: 21, fontWeight: '700' },
+    pair: { flexDirection: 'row', gap: 10 },
+    figure: { flex: 1, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, backgroundColor: palette.surface, padding: 14, gap: 2 },
+    amount: { color: palette.text, fontSize: 25, fontWeight: '700' },
+    amountSmall: { fontSize: 20 },
+    green: { color: palette.green },
+    waiting: { color: palette.amber },
+    job: { flex: 1, height: 92, borderRadius: 18, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, overflow: 'hidden' },
+    jobMain: { borderColor: palette.limeFill, backgroundColor: palette.limeFill },
+    jobPress: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 6 },
+    jobText: { color: palette.text, fontSize: 17, fontWeight: '700' },
+    jobTextMain: { color: palette.limeInk },
+    off: { opacity: 0.5 },
+    section: { gap: 10 },
+    need: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 58, paddingHorizontal: 16, paddingVertical: 10 },
+    divided: { borderTopWidth: 1, borderColor: palette.lineSoft },
     headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   }),
 );

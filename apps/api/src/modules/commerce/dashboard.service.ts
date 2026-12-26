@@ -10,6 +10,7 @@ import {
 } from '../../database/schema';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { outstandingByPartyInTx } from './counterparties.service';
+import { DayEndService } from './day-end.service';
 import { InventoryService } from './inventory.service';
 
 /** Expenses that still count: cancelling one reverses its journal. */
@@ -21,6 +22,7 @@ export class DashboardService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(DayEndService) private readonly dayEnds: DayEndService,
   ) {}
 
   async listSupplierBills(businessId: string) {
@@ -209,7 +211,12 @@ export class DashboardService {
           (SELECT COUNT(*)::int FROM products WHERE business_id = ${businessId}) AS product_count,
           (SELECT COUNT(*)::int FROM inventory_shortages WHERE business_id = ${businessId} AND status = 'OPEN') AS open_shortage_count,
           (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count,
-          (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count
+          (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count,
+          (SELECT COUNT(*)::int FROM product_variants v
+            JOIN products p ON p.business_id = v.business_id AND p.id = v.product_id AND p.status = 'ACTIVE'
+            WHERE v.business_id = ${businessId} AND v.is_active AND v.reorder_level >= COALESCE((
+              SELECT SUM(l.remaining_qty) FROM inventory_cost_layers l
+              WHERE l.business_id = v.business_id AND l.variant_id = v.id AND l.remaining_qty > 0), 0)) AS running_low_count
       `);
       const k = (kpiRes.rows[0] ?? {}) as Record<string, string | number>;
 
@@ -230,6 +237,7 @@ export class DashboardService {
       `);
       const day = (todayRes.rows[0] ?? {}) as Record<string, string | number>;
       const dayPaise = (key: string) => bigintToPaise(BigInt(day[key] ?? 0));
+      const money = seeFinancials ? await this.dayEnds.todayInTx(tx, businessId, today) : null;
       const trendRes = await tx.execute(sql`
         WITH days AS (
           SELECT generate_series(${today}::date - 6, ${today}::date, INTERVAL '1 day')::date AS day
@@ -278,6 +286,8 @@ export class DashboardService {
           pendingStocktakeCount: Number(k.pending_stocktake_count ?? 0),
           /** Photographed paper bills still to be typed in. */
           photoBillsToCompleteCount: only(seeSales, Number(k.photo_bill_count ?? 0)),
+          /** Items at or under the limit their owner set. */
+          runningLowCount: only(seeStock, Number(k.running_low_count ?? 0)),
         },
         /** Bills dated today as customers paid them: GST included, before any returns. */
         today: only(seeSales, {
@@ -290,6 +300,9 @@ export class DashboardService {
           bankPaise: dayPaise('bank'),
           creditPaise: dayPaise('credit'),
         }),
+        /** What came in today, old dues included, exactly as Day end counts it. */
+        moneyIn: money?.moneyIn ?? null,
+        dayToClose: money?.dayToClose ?? null,
         dailyTrend: (trendRes.rows as Array<Record<string, string>>).map((r) => {
           const s = bigintToPaise(BigInt(r.sales_paise ?? 0));
           const e = bigintToPaise(BigInt(r.expenses_paise ?? 0));

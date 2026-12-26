@@ -62,6 +62,8 @@ export interface ShopItem {
   /** The last price paid, before GST; 0 when there is none. */
   lastCostPaise: number;
   onHandQty: string;
+  /** The owner wants to know when stock falls to this; null when not set. */
+  lowStockQty: string | null;
   sku: string;
   barcode: string | null;
   reviewNote: string | null;
@@ -86,6 +88,7 @@ export interface ShopProduct {
     priceIncludesTax: boolean;
     isActive: boolean;
     onHandQty: string;
+    lowStockQty?: string | null;
   }>;
 }
 
@@ -106,6 +109,7 @@ export function shopItems(products: readonly ShopProduct[]): ShopItem[] {
           priceIncludesTax: v.priceIncludesTax,
           lastCostPaise: v.purchasePricePaise,
           onHandQty: v.onHandQty,
+          lowStockQty: v.lowStockQty ?? null,
           sku: v.sku,
           barcode: v.barcode,
           reviewNote: p.reviewNote,
@@ -418,6 +422,9 @@ export type FilesOf = 'DRAFT' | 'SALE' | 'PHOTO_BILL' | 'NEW_PHOTO_BILL';
 export const countPaperBills = (n: number): string => `${n} paper ${n === 1 ? 'bill' : 'bills'}`;
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-12-25" → "25 Dec" */
+export const showDay = (date: string): string => `${Number(date.slice(8, 10))} ${MONTH_NAMES[Number(date.slice(5, 7)) - 1]}`;
+
 /** "2026-12-25T11:05:00Z" → "25 Dec, 4:35 pm", in India's time. */
 export function showWhen(iso: string): string {
   const at = new Date(Date.parse(iso) + 5.5 * 60 * 60 * 1000);
@@ -521,19 +528,23 @@ export interface ProductForm {
   taxRate: string;
   unitCode: string;
   sellingPrice: string;
+  /** Empty when the owner does not want to be told. */
+  lowStock: string;
 }
-export const emptyProduct: ProductForm = { name: '', hsnSac: '', taxRate: '18', unitCode: 'PCS', sellingPrice: '' };
+export const emptyProduct: ProductForm = { name: '', hsnSac: '', taxRate: '18', unitCode: 'PCS', sellingPrice: '', lowStock: '' };
 
 export function readProduct(form: ProductForm):
   | { ok: false; field: keyof ProductForm; text: string }
-  | { ok: true; name: string; hsnSac: string; taxRatePercent: string; unitCode: string; sellingPricePaise: number } {
+  | { ok: true; name: string; hsnSac: string; taxRatePercent: string; unitCode: string; sellingPricePaise: number; lowStockQty: string | null } {
   const name = form.name.trim();
   const hsnSac = form.hsnSac.replace(/\s/g, '');
   const rate = form.taxRate.trim();
   const price = form.sellingPrice.trim() ? parseRupees(form.sellingPrice) : 0;
+  const lowStock = form.lowStock.trim();
   if (!name) return { ok: false, field: 'name', text: 'Enter the item name.' };
   if (hsnSac && !/^\d{4,8}$/.test(hsnSac)) return { ok: false, field: 'hsnSac', text: 'The HSN code should have 4 to 8 digits.' };
   if (!/^\d{1,2}(\.\d{1,4})?$/.test(rate)) return { ok: false, field: 'taxRate', text: 'Choose the GST rate.' };
   if (price === null) return { ok: false, field: 'sellingPrice', text: 'Enter the price in rupees, like 96.50.' };
-  return { ok: true, name, hsnSac, taxRatePercent: rate, unitCode: form.unitCode, sellingPricePaise: price };
+  if (lowStock && !/^\d{1,9}(\.\d{1,6})?$/.test(lowStock)) return { ok: false, field: 'lowStock', text: 'Enter a quantity, like 10, or leave it empty.' };
+  return { ok: true, name, hsnSac, taxRatePercent: rate, unitCode: form.unitCode, sellingPricePaise: price, lowStockQty: lowStock || null };
 }

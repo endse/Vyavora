@@ -13,6 +13,8 @@ export type Route =
   | { name: 'party'; kind: 'customer' | 'supplier'; id: string | 'new' }
   | { name: 'suppliers' }
   | { name: 'product'; id: string | 'new' }
+  | { name: 'running-low' }
+  | { name: 'search' }
   | { name: 'settings' }
   | { name: 'sale-return'; id: string }
   | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
@@ -29,7 +31,7 @@ export type Route =
   | { name: 'money' }
   | { name: 'move-money' }
   | { name: 'opening' }
-  | { name: 'day-end' }
+  | { name: 'day-end'; date?: string }
   | { name: 'reports' }
   | { name: 'report'; show: 'profit' | 'dues' | 'stock' | 'balance' | 'gst' }
   | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'accounting' | 'tests' };

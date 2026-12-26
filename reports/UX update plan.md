@@ -38,6 +38,13 @@ Each ends with all tests, a check on web and phone, an APK, and the owner's revi
 
 - **Stage 1, built on 26 December 2026, waiting for the owner's review.** The old web Accounts page showed a wrong cash figure, an empty ledger and made-up trend lines, so "For your CA" is a new page with the real trial balance and entries.
 
+- **Stage 2, built on 26 December 2026, waiting for the owner's review.** Choices made while building:
+  - "Needs you" lists paper bills to complete, the last day not closed (or changed after closing), a stock count to finish, and items running low.
+  - An item has a new optional field, "Tell me when stock falls to". Without it the item never counts as running low.
+  - Hidden amounts cover the Today screen only.
+  - Search results never show amounts.
+  - The server now keeps running when it loses its database connection.
+
 ## Not included
 
 Hindi and other languages, voice, AI, offline billing, barcode, staff logins, Tally keys, a mascot, sounds, and a native Kotlin rewrite.
