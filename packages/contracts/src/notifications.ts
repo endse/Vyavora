@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { answerTitle, type CustomerAnswer } from './answers.js';
+import { needsYou, type TodayFigures } from './today.js';
 
 /** What the owner is told, in the app and on the phone. Reading one settles nothing. */
 
@@ -25,13 +26,15 @@ export interface NotificationList { unread: number; notifications: AppNotificati
 export const NotificationSettingsSchema = z
   .object({
     pushOn: z.boolean(),
+    /** One push in the morning with everything that waits. It needs `pushOn` too. */
+    summaryOn: z.boolean(),
     /** Nothing is pushed from this hour to that one, in India. The same hour twice means push at any time. */
     quietFrom: z.number().int().min(0).max(23),
     quietTo: z.number().int().min(0).max(23),
   })
   .strict();
 export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
-export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = { pushOn: true, quietFrom: 22, quietTo: 8 };
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = { pushOn: true, summaryOn: true, quietFrom: 22, quietTo: 8 };
 
 /** `answerId` marks what was said about that answer. Neither marks all of them. */
 export const MarkReadSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(200).optional(), answerId: z.string().uuid().optional() }).strict();
@@ -49,6 +52,14 @@ export const willPayNotice = (name: string, promisedOn: string): { title: string
   title: `${name} will pay by ${promisedOn.split('-').reverse().join('/')}`, body: 'They chose this date on the payment page.',
 });
 
+/** The hour the morning summary comes, in India. `owners_due_a_summary` in the database follows the same rule. */
+export const summaryHour = ({ quietFrom, quietTo }: Pick<NotificationSettings, 'quietFrom' | 'quietTo'>): number => (quietFrom === quietTo ? 8 : quietTo);
+
+/** Counts only, no names and no totals: this can show on a locked phone. */
+export const morningNotice = (shop: string, figures: TodayFigures): { title: string; body: string } => ({
+  title: `This morning at ${shop}`, body: needsYou({ ...figures, firstAnswer: null }, 0).map((n) => n.text).join('\n'),
+});
+
 /** When a push may go: at once, or when the quiet hours end. */
 export function pushTime(now: Date, { quietFrom, quietTo }: Pick<NotificationSettings, 'quietFrom' | 'quietTo'>): Date {
   const india = new Date(now.getTime() + 19_800_000);
@@ -64,5 +75,6 @@ export function pushTime(now: Date, { quietFrom, quietTo }: Pick<NotificationSet
 export const NOTIFICATION_WORDS = {
   none: 'Nothing new. Customer answers from the payment page show here.',
   push: 'Get a notification on this phone when a customer says they paid or that an amount is wrong.',
+  summary: 'Customers to collect from, missed dates, reminders that did not arrive, a day not closed and items running low. Only when something is new.',
   quiet: 'At night they wait, and come together in the morning.',
 } as const;

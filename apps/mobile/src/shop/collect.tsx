@@ -1,4 +1,4 @@
-import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
+import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, REMINDER_FAILED, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
 import { CalendarClock, FileText, IndianRupee, MessageCircleQuestion, Phone, QrCode, Send } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -74,11 +74,12 @@ function DueCard({ row, onPromise }: { row: CollectRow; onPromise: () => void })
   const promised = row.promise !== null && row.promise.state !== 'KEPT';
   return (
     <View style={styles.card}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${row.name}, owes ${money(row.duePaise)}, ${collectNote(row)}`} android_ripple={{ color: palette.surface2 }} style={styles.top} onPress={() => go({ name: 'party', kind: 'customer', id: row.customerId })}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${row.name}, owes ${money(row.duePaise)}, ${collectNote(row)}${row.reminderFailed ? `. ${REMINDER_FAILED}` : ''}`} android_ripple={{ color: palette.surface2 }} style={styles.top} onPress={() => go({ name: 'party', kind: 'customer', id: row.customerId })}>
         <View style={ui.fill}>
           <Text style={styles.name}>{row.name}</Text>
           <Text style={ui.rowSub}>{partyLine(row)}</Text>
           <Text style={[ui.rowSub, row.group === 'LATE' && styles.late]}>{collectNote(row)}</Text>
+          {row.reminderFailed && <Text style={[ui.rowSub, styles.late]}>{REMINDER_FAILED}</Text>}
           {promised && row.promise?.note ? <Text style={ui.rowSub}>{row.promise.note}</Text> : null}
         </View>
         <View style={ui.rowRight}>

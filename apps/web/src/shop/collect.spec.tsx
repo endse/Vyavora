@@ -7,7 +7,7 @@ const party = { gstin: null, address: null, email: null, creditTermsDays: null }
 const ramesh = { ...party, id: 'c1', customerNumber: 1, displayName: 'Ramesh Kumar', phone: '+919876500001', outstandingPaise: 50000, creditTermsDays: 15 };
 const other = { ...party, id: 'c2', customerNumber: 2, displayName: 'Ramesh Kumar', phone: null, outstandingPaise: 0 };
 const row = (extra: Partial<CollectRow>): CollectRow => ({
-  customerId: 'c1', customerNumber: 1, name: 'Ramesh Kumar', phone: '+919876500001', duePaise: 50000, latePaise: 20000, daysLate: 12, nextDate: '2099-01-05', group: 'LATE', promise: null, ...extra,
+  customerId: 'c1', customerNumber: 1, name: 'Ramesh Kumar', phone: '+919876500001', duePaise: 50000, latePaise: 20000, daysLate: 12, nextDate: '2099-01-05', group: 'LATE', promise: null, reminderFailed: false, ...extra,
 });
 const settings: ContactSettings = {
   customerId: 'c1', remindersOn: false, language: 'EN',

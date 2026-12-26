@@ -73,6 +73,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Send each new bill, and say when a payment is recorded | Yes | Yes | Dues 3b | Two switches in Settings, off at first. Not really sent yet. |
 | See when a customer last opened their own page | Yes | Yes | Dues 3b | On the customer's page. The page itself is on the web only, for the customer's own phone. |
 | Bell with notifications, and quiet hours | Yes | Yes | Dues 3 | |
+| Morning summary: one push with what waits, with its own switch | Switch only | Built, not proved | Dues 5 | The push itself is for the phone. |
 | Push notification on the phone | No | Built, not proved | Dues 3 | Waits for the shop's Firebase project. Browser push is not planned yet. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 

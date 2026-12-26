@@ -16,6 +16,7 @@ Notifications.setNotificationHandler({
 async function makeChannels(): Promise<void> {
   await Notifications.setNotificationChannelAsync('answers', { name: 'Customer answers', importance: Notifications.AndroidImportance.HIGH });
   await Notifications.setNotificationChannelAsync('answers_quiet', { name: 'Changes to a customer answer', importance: Notifications.AndroidImportance.LOW });
+  await Notifications.setNotificationChannelAsync('morning', { name: 'Morning summary', importance: Notifications.AndroidImportance.DEFAULT });
 }
 
 /** Gives the phone's address for notifications to `register`, and says whether they will show. */

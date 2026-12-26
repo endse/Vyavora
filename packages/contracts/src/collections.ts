@@ -177,13 +177,19 @@ export interface CollectRow {
   nextDate: string | null;
   group: CollectGroup;
   promise: CustomerPromise | null;
+  /** The last reminder, in the past week, surely did not reach them. */
+  reminderFailed: boolean;
 }
+export const REMINDER_FAILED = 'The last reminder did not reach them';
 
 export interface CollectList {
   asOf: string;
   totalPaise: number;
   /** Customers to ask today: late or due today. */
   toCollectCount: number;
+  /** Those who let a promised date pass. They are among the late ones too. */
+  missedPromisesCount: number;
+  failedRemindersCount: number;
   rows: CollectRow[];
 }
 

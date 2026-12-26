@@ -1,5 +1,5 @@
 import { HIDDEN_AMOUNT, greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
-import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, MessageCircleQuestion, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react-native';
+import { CalendarCheck, CalendarX, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, MessageCircleQuestion, MessageCircleX, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
@@ -19,6 +19,8 @@ const NEEDS: Record<Need['id'], { icon: LucideIcon; route: Route | List }> = {
   qr: { icon: QrCode, route: { name: 'qr-payments' } },
   day: { icon: CalendarCheck, route: { name: 'day-end' } },
   count: { icon: ClipboardList, route: { name: 'counts' } },
+  missed: { icon: CalendarX, route: 'collect' },
+  failed: { icon: MessageCircleX, route: 'collect' },
   low: { icon: PackageMinus, route: { name: 'running-low' } },
 };
 

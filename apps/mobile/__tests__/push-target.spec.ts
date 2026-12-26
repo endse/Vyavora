@@ -6,15 +6,19 @@ const answerId = 'fc4ec06c-3b1f-4b57-ae4e-7c702ccce541';
 
 describe('where a tapped notification leads', () => {
   it('opens the answer in its shop', () => {
-    expect(pushTarget({ businessId, answerId, tag: 'x' })).toEqual({ businessId, answerId });
+    expect(pushTarget({ businessId, answerId, tag: 'x' })).toEqual({ businessId, answerId, today: false });
   });
 
   it('opens the list when several came as one', () => {
-    expect(pushTarget({ businessId })).toEqual({ businessId, answerId: null });
+    expect(pushTarget({ businessId })).toEqual({ businessId, answerId: null, today: false });
+  });
+
+  it('opens Today from the morning summary', () => {
+    expect(pushTarget({ businessId, open: 'today' })).toEqual({ businessId, answerId: null, today: true });
   });
 
   it('ignores anything that is not an id, as another app can send it', () => {
-    expect(pushTarget({ businessId, answerId: '../payments/received' })).toEqual({ businessId, answerId: null });
+    expect(pushTarget({ businessId, answerId: '../payments/received' })).toEqual({ businessId, answerId: null, today: false });
     for (const data of [null, undefined, {}, { answerId }, { businessId: 'x', answerId }, { businessId: [businessId] }]) expect(pushTarget(data)).toBeNull();
   });
 });

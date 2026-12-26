@@ -190,7 +190,7 @@ const COVERAGE: Record<string, Cover> = {
   'POST commerce/books/entries/:entryId/cancel': none(PERSON),
 
   // Shop
-  'GET commerce/dashboard': tool('get_sales_summary'),
+  'GET commerce/dashboard': tool('get_morning_summary'),
   'GET commerce/approvals': none(PERSON),
   'POST commerce/approvals/:kind/:entityId/resolve': none(PERSON),
   'GET commerce/preferences': none(SETUP),

@@ -4,6 +4,7 @@ import {
   MarkReadSchema,
   NotificationSettingsSchema,
   RegisterDeviceSchema,
+  morningNotice,
   pushTime,
   type NotificationKind,
   type NotificationList,
@@ -15,6 +16,7 @@ import { ErrorCodes } from '../../common/error-codes';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import { notificationSettings, notifications, pushDevices, sessions } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
+import { MorningService, type Morning } from './morning.service';
 import { PUSH_SENDER, type Push, type PushSender } from './senders';
 
 export interface Me { businessId: string; userId: string }
@@ -36,12 +38,13 @@ export class NotificationsService {
 
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(MorningService) private readonly morning: MorningService,
     @Inject(PUSH_SENDER) private readonly pusher: PushSender,
   ) {}
 
   private async settingsInTx(tx: DbTransaction, { businessId, userId }: Me): Promise<NotificationSettings> {
     const [row] = await tx
-      .select({ pushOn: notificationSettings.pushOn, quietFrom: notificationSettings.quietFrom, quietTo: notificationSettings.quietTo })
+      .select({ pushOn: notificationSettings.pushOn, summaryOn: notificationSettings.summaryOn, quietFrom: notificationSettings.quietFrom, quietTo: notificationSettings.quietTo })
       .from(notificationSettings)
       .where(and(eq(notificationSettings.businessId, businessId), eq(notificationSettings.userId, userId)));
     return row ?? DEFAULT_NOTIFICATION_SETTINGS;
@@ -156,12 +159,15 @@ export class NotificationsService {
   // --- To the phone ---
 
   /** Sends what is due. Each is marked before it goes, so two servers, or a crash, never send one twice. */
-  async pushWaiting(): Promise<number> {
-    const shops = await this.db.withSystemTx((tx) => tx.execute(sql`SELECT business_id FROM shops_with_waiting_pushes()`));
+  async pushWaiting(now = new Date()): Promise<number> {
+    const { waiting, due } = await this.db.withSystemTx(async (tx) => ({
+      waiting: (await tx.execute(sql`SELECT business_id FROM shops_with_waiting_pushes()`)).rows as Array<{ business_id: string }>,
+      due: (await tx.execute(sql`SELECT business_id, user_id FROM owners_due_a_summary(${now.toISOString()}::timestamptz)`)).rows as Array<{ business_id: string; user_id: string }>,
+    }));
     let sent = 0;
-    for (const { business_id } of shops.rows as Array<{ business_id: string }>) {
+    for (const business_id of new Set([...waiting, ...due].map((r) => r.business_id))) {
       try {
-        sent += await this.pushShop(business_id);
+        sent += await this.pushShop(business_id, due.filter((d) => d.business_id === business_id).map((d) => d.user_id), now);
       } catch (error) {
         this.logger.error(`Pushes for shop ${business_id} stopped: ${error instanceof Error ? error.name : 'error'}`);
       }
@@ -169,8 +175,22 @@ export class NotificationsService {
     return sent;
   }
 
-  private async pushShop(businessId: string): Promise<number> {
+  /** `due` are the owners whose morning summary may go now. It takes the answers of the night with it. */
+  private async pushShop(businessId: string, due: string[], now: Date): Promise<number> {
+    let morning: Morning | null = null;
+    if (due.length) {
+      try {
+        morning = await this.morning.read(businessId, new Date(now.getTime() + 19_800_000).toISOString().slice(0, 10));
+      } catch (error) {
+        // What customers said still goes. The summary is tried again in the next round.
+        this.logger.error(`Morning summary for shop ${businessId} failed: ${error instanceof Error ? error.name : 'error'}`);
+      }
+    }
     const claimed = await this.db.withTenant(businessId, async (tx) => {
+      // Another server must not send the answers of the night while this one puts them in the summary.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`push:${businessId}`}))`);
+      const told: string[] = [];
+      if (morning) for (const userId of due) if (await this.morning.takeInTx(tx, businessId, userId, morning)) told.push(userId);
       const res = await tx.execute(sql`
         UPDATE notifications n SET push_status = CASE
             WHEN (SELECT a.status FROM customer_answers a WHERE a.business_id = n.business_id AND a.id = n.answer_id) <> 'WAITING' THEN 'DROPPED'
@@ -182,12 +202,12 @@ export class NotificationsService {
               WHERE m.business_id = n.business_id AND m.user_id = n.user_id AND m.status = 'ACTIVE' AND r.is_system AND r.name = 'OWNER') THEN 'DROPPED'
             ELSE 'SENDING' END
         WHERE n.id IN (
-          SELECT id FROM notifications WHERE business_id = ${businessId} AND push_status = 'WAITING' AND push_at <= NOW()
+          SELECT id FROM notifications WHERE business_id = ${businessId} AND push_status = 'WAITING' AND push_at <= ${now.toISOString()}::timestamptz
           ORDER BY created_at LIMIT 200 FOR UPDATE SKIP LOCKED)
         RETURNING n.id, n.user_id, n.answer_id, n.title, n.body, n.push_quiet, n.push_status, n.created_at
       `);
       const rows = (res.rows as unknown as Claimed[]).filter((r) => r.push_status === 'SENDING');
-      const users = [...new Set(rows.map((r) => r.user_id))];
+      const users = [...new Set([...told, ...rows.map((r) => r.user_id)])];
       const devices = users.length
         ? await tx
             .select({ userId: pushDevices.userId, token: pushDevices.token })
@@ -200,17 +220,18 @@ export class NotificationsService {
               ),
             )
         : [];
-      return users.map((userId) => ({ rows: rows.filter((r) => r.user_id === userId), tokens: devices.filter((d) => d.userId === userId).map((d) => d.token) }));
+      return users.map((userId) => ({ userId, summary: told.includes(userId) ? morning : null, rows: rows.filter((r) => r.user_id === userId), tokens: devices.filter((d) => d.userId === userId).map((d) => d.token) }));
     });
 
     let sent = 0;
-    for (const { rows, tokens } of claimed) {
-      const push = onePush(businessId, rows);
+    for (const { userId, summary, rows, tokens } of claimed) {
+      const push = summary ? morningPush(businessId, summary) : onePush(businessId, rows);
       const results = await Promise.all(tokens.map((token) => this.pusher.send(token, push)));
       const status = results.includes('SENT') ? 'SENT' : tokens.length ? 'FAILED' : 'DROPPED';
       const gone = tokens.filter((_, i) => results[i] === 'GONE');
       await this.db.withTenant(businessId, async (tx) => {
         if (gone.length) await tx.delete(pushDevices).where(inArray(pushDevices.token, gone));
+        if (summary && status === 'SENT') await this.morning.toldInTx(tx, businessId, userId, summary);
         // One that was changed meanwhile is waiting again, and stays so.
         await tx
           .update(notifications)
@@ -232,6 +253,11 @@ interface Claimed {
   push_quiet: boolean;
   push_status: string;
 }
+
+/** Everything that waits, the answers of the night too. It opens Today, and takes the place of yesterday's. */
+const morningPush = (businessId: string, { shop, figures }: Morning): Push => ({
+  ...morningNotice(shop, figures), tag: `morning-${businessId}`, quiet: false, channel: 'morning', data: { businessId, open: 'today' },
+});
 
 /** Several that waited through the night come as one. */
 function onePush(businessId: string, rows: Claimed[]): Push {

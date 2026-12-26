@@ -296,6 +296,15 @@ export class CollectionsService {
       this.reports.openDues(businessId, 'CUSTOMERS', today),
       this.db.withTenant(businessId, async (tx) => ({
         promises: await this.promisesInTx(tx, businessId, today),
+        failed: new Set(
+          ((await tx.execute(sql`
+            SELECT customer_id FROM (
+              SELECT DISTINCT ON (customer_id) customer_id, status, day FROM customer_messages
+              WHERE business_id = ${businessId} AND kind = 'REMINDER' AND status <> 'SKIPPED'
+              ORDER BY customer_id, created_at DESC
+            ) latest WHERE status = 'FAILED' AND day > ${today}::date - 7
+          `)).rows as Array<{ customer_id: string }>).map((r) => r.customer_id),
+        ),
         numbers: new Map(
           (await tx
             .select({ id: businessCustomers.id, number: businessCustomers.customerNumber })
@@ -315,6 +324,7 @@ export class CollectionsService {
         phone: party.phone,
         ...dueDates(party, today),
         promise: extra.promises.get(party.partyId) ?? null,
+        reminderFailed: extra.failed.has(party.partyId),
       };
       rows.push({ ...row, group: collectGroup(row, today) });
     }
@@ -328,6 +338,8 @@ export class CollectionsService {
       asOf: today,
       totalPaise: rows.reduce((sum, r) => sum + r.duePaise, 0),
       toCollectCount: rows.filter((r) => r.group === 'LATE' || r.group === 'TODAY').length,
+      missedPromisesCount: rows.filter((r) => r.promise?.state === 'MISSED').length,
+      failedRemindersCount: rows.filter((r) => r.reminderFailed).length,
       rows,
     };
   }

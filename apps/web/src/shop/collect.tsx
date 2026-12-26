@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { CalendarClock, FileText, IndianRupee, MessageCircleQuestion, Phone, QrCode, Send } from 'lucide-react';
-import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
+import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, REMINDER_FAILED, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { PromiseWindow } from './promise';
@@ -79,6 +79,7 @@ function Row({ row, onPromise }: { row: CollectRow; onPromise: () => void }) {
           <Link href={`/customers/${row.customerId}`} className="focus-ring block truncate rounded text-[17px] font-semibold hover:text-lime">{row.name}</Link>
           <p className="m-0 text-[14px] text-muted">{partyLine(row)}</p>
           <p className={cn('m-0 text-[15px] font-medium', row.group === 'LATE' ? 'text-warning' : 'text-muted')}>{collectNote(row)}</p>
+          {row.reminderFailed && <p className="m-0 text-[15px] font-medium text-warning">{REMINDER_FAILED}</p>}
           {row.promise?.note && row.promise.state !== 'KEPT' && <p className="m-0 text-[14px] text-muted">{row.promise.note}</p>}
         </div>
         <div className="shrink-0 text-right">

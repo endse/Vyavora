@@ -22,6 +22,9 @@ describe('what needs the owner', () => {
     expect(texts({ kpis: { runningLowCount: 1 }, dayToClose: { date: '2026-12-22', status: 'CHANGED' } }, 1)).toEqual([
       '1 paper bill to complete', '22 Dec changed after it was closed', '1 item is running low',
     ]);
+    expect(texts({ kpis: { toCollectCount: 3, missedPromisesCount: 1, failedRemindersCount: 2, answersToSettleCount: 1 } })).toEqual([
+      '1 customer answer to settle', '3 customers to collect from', '1 customer missed the promised date', '2 reminders did not arrive',
+    ]);
   });
 });
 

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
-import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, MessageCircleQuestion, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, CalendarX, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, MessageCircleQuestion, MessageCircleX, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { BillRows, type BillSummary } from './bills';
@@ -18,6 +18,8 @@ const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
   qr: { icon: QrCode, href: '/payments/requests' },
   day: { icon: CalendarCheck, href: '/day-end' },
   count: { icon: ClipboardList, href: '/stock/count' },
+  missed: { icon: CalendarX, href: '/collect' },
+  failed: { icon: MessageCircleX, href: '/collect' },
   low: { icon: PackageMinus, href: '/products/low' },
 };
 

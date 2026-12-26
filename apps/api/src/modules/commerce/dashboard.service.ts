@@ -14,6 +14,7 @@ import { CollectionsService } from './collections.service';
 import { outstandingByPartyInTx } from './counterparties.service';
 import { DayEndService } from './day-end.service';
 import { InventoryService } from './inventory.service';
+import { runningLow } from './running-low';
 
 /** Expenses that still count: cancelling one reverses its journal. */
 const liveExpenses = sql`(SELECT x.* FROM expenses x
@@ -218,11 +219,7 @@ export class DashboardService {
           (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count,
           (SELECT COUNT(*)::int FROM payment_requests WHERE business_id = ${businessId} AND status = 'WAITING' AND link_id IS NULL) AS waiting_qr_count,
           (SELECT COUNT(*)::int FROM customer_answers WHERE business_id = ${businessId} AND status = 'WAITING') AS answer_count,
-          (SELECT COUNT(*)::int FROM product_variants v
-            JOIN products p ON p.business_id = v.business_id AND p.id = v.product_id AND p.status = 'ACTIVE'
-            WHERE v.business_id = ${businessId} AND v.is_active AND v.reorder_level >= COALESCE((
-              SELECT SUM(l.remaining_qty) FROM inventory_cost_layers l
-              WHERE l.business_id = v.business_id AND l.variant_id = v.id AND l.remaining_qty > 0), 0)) AS running_low_count
+          (SELECT COUNT(*)::int FROM (${runningLow(businessId)}) low) AS running_low_count
       `);
       const k = (kpiRes.rows[0] ?? {}) as Record<string, string | number>;
 
@@ -302,6 +299,8 @@ export class DashboardService {
           photoBillsToCompleteCount: only(seeSales, Number(k.photo_bill_count ?? 0)),
           /** Customers whose money is late or due today. */
           toCollectCount: collect?.toCollectCount ?? null,
+          missedPromisesCount: collect?.missedPromisesCount ?? null,
+          failedRemindersCount: collect?.failedRemindersCount ?? null,
           /** Payment QRs still waiting for someone to say whether the money arrived. */
           paymentsToCheckCount: only(seeFinancials, Number(k.waiting_qr_count ?? 0)),
           /** What customers said on the payment page that nobody has settled. */

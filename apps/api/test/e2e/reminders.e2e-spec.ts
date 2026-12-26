@@ -496,8 +496,8 @@ describe('Reminders, the payment page and notifications', () => {
     const device = () => `device-${crypto.randomUUID()}`;
     const register = (user: TestUser, token: string) => send('put', '/commerce/notifications/device', { token, platform: 'ANDROID' }, api.as(user, shop.id));
     const pushedTo = (token: string) => pushes.sent.filter((p) => p.deviceToken === token);
-    /** The quiet hours depend on the clock, so tests that push switch them off. */
-    const anyTime = () => send('put', '/commerce/notifications/settings', { pushOn: true, quietFrom: 0, quietTo: 0 });
+    /** The quiet hours and the summary depend on the clock, so tests that push switch them off. */
+    const anyTime = () => send('put', '/commerce/notifications/settings', { pushOn: true, summaryOn: false, quietFrom: 0, quietTo: 0 });
     const flush = async () => { await Promise.all([notifications.pushWaiting(), notifications.pushWaiting()]); };
 
     it('tells every owner once, and updates it when proof comes', async () => {
@@ -549,7 +549,7 @@ describe('Reminders, the payment page and notifications', () => {
       const token = device();
       await register(owner, token);
       const hour = new Date(Date.now() + 19_800_000).getUTCHours();
-      await send('put', '/commerce/notifications/settings', { pushOn: true, quietFrom: hour, quietTo: (hour + 2) % 24 });
+      await send('put', '/commerce/notifications/settings', { pushOn: true, summaryOn: false, quietFrom: hour, quietTo: (hour + 2) % 24 });
       const saidPaid = async (name: string) => (await pay(await linkFor(await debtor(name)), 100_000)).answerId;
       const [settled] = [await saidPaid('Night one'), await saidPaid('Night two'), await saidPaid('Night three')];
       await flush();
@@ -575,7 +575,7 @@ describe('Reminders, the payment page and notifications', () => {
       const say = async (name: string) => { await pay(await linkFor(await debtor(name)), 100_000); await flush(); };
       await say('After refresh');
       expect(pushedTo(token)).toHaveLength(1);
-      await send('put', '/commerce/notifications/settings', { pushOn: false, quietFrom: 0, quietTo: 0 });
+      await send('put', '/commerce/notifications/settings', { pushOn: false, summaryOn: false, quietFrom: 0, quietTo: 0 });
       await say('Switched off');
       expect(pushedTo(token)).toHaveLength(1);
       await anyTime();

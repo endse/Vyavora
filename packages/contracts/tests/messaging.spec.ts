@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CODE_MINUTES, DEFAULT_REMINDER_RULES, NotificationSettingsSchema, PAGE_EN, PAGE_HI, ReminderRulesSchema, SayPaidSchema, answerFacts, answerNeed, answerNotice, checkReminder, codeSubject, codeText, hideContact, isStopReply, hourText, messageText,
+  CODE_MINUTES, DEFAULT_REMINDER_RULES, NotificationSettingsSchema, PAGE_EN, PAGE_HI, ReminderRulesSchema, SayPaidSchema, answerFacts, answerNeed, answerNotice, checkReminder, morningNotice, summaryHour, codeSubject, codeText, hideContact, isStopReply, hourText, messageText,
   partProblem, paymentFrom, payWord, pushTime, readRules, rulesForm, sentSummary, settleWaysFor, skipText, type CustomerAnswer, type ReminderFacts, type ReminderRules,
 } from '../src/index.js';
 
@@ -160,7 +160,15 @@ describe('telling the owner', () => {
     expect(at('2026-12-27T02:30:00Z')).toBe('2026-12-27T02:30:00.000Z');
     expect(at('2026-12-26T20:30:00Z', 5, 5)).toBe('2026-12-26T20:30:00.000Z');
     expect(at('2026-12-26T08:30:00Z', 13, 15)).toBe('2026-12-26T09:30:00.000Z');
-    expect(NotificationSettingsSchema.safeParse({ pushOn: true, quietFrom: 24, quietTo: 8 }).success).toBe(false);
+    expect(NotificationSettingsSchema.safeParse({ pushOn: true, summaryOn: true, quietFrom: 24, quietTo: 8 }).success).toBe(false);
+  });
+
+  it('gives counts in the morning, and never a name or an amount', () => {
+    expect([summaryHour({ quietFrom: 22, quietTo: 6 }), summaryHour({ quietFrom: 0, quietTo: 0 })]).toEqual([6, 8]);
+    const kpis = { toCollectCount: 2, answersToSettleCount: 1, runningLowCount: 0 };
+    expect(morningNotice('Asha Stores', { kpis, firstAnswer: { id: 'a', customerName: 'Ramesh', kind: 'PAID', amountPaise: 200000 } })).toEqual({
+      title: 'This morning at Asha Stores', body: '1 customer answer to settle\n2 customers to collect from',
+    });
   });
 });
 

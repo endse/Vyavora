@@ -10,6 +10,7 @@ import { HooksController } from './hooks.controller';
 import { MessagesService } from './messages.service';
 import { MessagingController } from './messaging.controller';
 import { MessagingWorker } from './messaging.worker';
+import { MorningService } from './morning.service';
 import { NotificationsService } from './notifications.service';
 import { PageLimits } from './page-limits';
 import { PageLimitGuard, PayController } from './pay.controller';
@@ -22,10 +23,10 @@ import { UpdatesService } from './updates.service';
   imports: [AccountingModule, BusinessModule, CommerceModule, StorageModule],
   controllers: [MessagingController, PayController, CustomerPageController, HooksController],
   providers: [
-    AnswersService, CustomerPageService, MessagesService, NotificationsService, PayPageService, RemindersService, UpdatesService, MessagingWorker, PageLimits, PageLimitGuard,
+    AnswersService, CustomerPageService, MessagesService, MorningService, NotificationsService, PayPageService, RemindersService, UpdatesService, MessagingWorker, PageLimits, PageLimitGuard,
     { provide: SENDERS, useFactory: makeSenders },
     { provide: PUSH_SENDER, useFactory: makePushSender },
   ],
-  exports: [AnswersService, NotificationsService, RemindersService, MessagingWorker],
+  exports: [AnswersService, MorningService, NotificationsService, RemindersService, MessagingWorker],
 })
 export class MessagingModule {}

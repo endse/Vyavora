@@ -204,6 +204,8 @@ export interface Push {
   /** A later one with the same tag takes its place on the phone. */
   tag: string;
   quiet: boolean;
+  /** Its own kind in the phone's settings. Without it, it is about a customer's answer. */
+  channel?: 'morning';
   data: Record<string, string>;
 }
 export type PushResult = 'SENT' | 'GONE' | 'FAILED';
@@ -249,7 +251,7 @@ export class FirebasePushSender implements PushSender {
     return access_token;
   }
 
-  async send(deviceToken: string, { title, body, tag, quiet, data }: Push): Promise<PushResult> {
+  async send(deviceToken: string, { title, body, tag, quiet, channel, data }: Push): Promise<PushResult> {
     try {
       const res = await fetch(`https://fcm.googleapis.com/v1/projects/${this.account.project_id}/messages:send`, {
         method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -258,7 +260,7 @@ export class FirebasePushSender implements PushSender {
           message: {
             // The tag again in the data, for when the app is open and shows it itself.
             token: deviceToken, data: { ...data, tag },
-            android: { priority: 'HIGH', notification: { title, body, tag, channel_id: quiet ? 'answers_quiet' : 'answers' } },
+            android: { priority: 'HIGH', notification: { title, body, tag, channel_id: channel ?? (quiet ? 'answers_quiet' : 'answers') } },
           },
         }),
       });

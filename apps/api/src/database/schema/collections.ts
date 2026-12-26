@@ -181,8 +181,21 @@ export const notificationSettings = pgTable(
     businessId: uuid('business_id').notNull(),
     userId: uuid('user_id').notNull(),
     pushOn: boolean('push_on').notNull(),
+    summaryOn: boolean('summary_on').notNull().default(true),
     quietFrom: integer('quiet_from').notNull(),
     quietTo: integer('quiet_to').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.userId] })],
+);
+
+/** The last morning an owner was told what waits, and what that was. */
+export const morningSummaries = pgTable(
+  'morning_summaries',
+  {
+    businessId: uuid('business_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    day: date('day').notNull(),
+    told: text('told').array().notNull().default([]),
   },
   (t) => [primaryKey({ columns: [t.businessId, t.userId] })],
 );

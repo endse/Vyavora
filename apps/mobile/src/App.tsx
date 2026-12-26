@@ -232,13 +232,14 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, lock, toast, t
     };
   }, [apiBaseUrl, changed]);
 
-  // A tapped notification opens the customer's answer, in the shop it is about.
+  // A tapped notification opens Today or the customer's answer, in the shop it is about.
   useEffect(() => {
     if (!tapped) return;
     if (tapped.businessId === session.businessId) {
       onOpened(null);
       setAdding(false);
       changed();
+      if (tapped.today) return shop.goTab('today');
       return shop.go(tapped.answerId ? { name: 'answer', id: tapped.answerId } : { name: 'notifications' });
     }
     let current = true;

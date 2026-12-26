@@ -70,7 +70,7 @@ export function answerTitle(a: Pick<CustomerAnswer, 'customerName' | 'kind' | 'a
 /** The row on Today. */
 export const answerNeed = (count: number, first: Pick<CustomerAnswer, 'customerName' | 'kind' | 'amountPaise'> | null): string =>
   count !== 1 || !first
-    ? `${count} customer answers to settle`
+    ? `${count} customer ${count === 1 ? 'answer' : 'answers'} to settle`
     : first.kind === 'AMOUNT_WRONG' || first.amountPaise === null ? answerTitle(first) : `Check ${formatPaiseToInr(first.amountPaise)} from ${first.customerName}`;
 
 export const PAID_WAY_LABELS: Record<PaidWay, string> = { UPI: 'UPI', CASH: 'Cash', BANK: 'Bank transfer', OTHER: 'Another way' };

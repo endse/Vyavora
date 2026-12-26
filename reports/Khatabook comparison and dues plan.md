@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock and cash taken out of the bank are built. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock, cash taken out of the bank and the morning summary are built. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
 
 ## Context
 
@@ -278,7 +278,7 @@ The payment page gets a **See my bills and history** button.
 - A money move warns when the books show less than the amount. It does not show the balance, because every new bill would then cancel the approval.
 - A price change is for items sold in one form only. It never overwrites a price someone set after it was prepared.
 - The model service accepted at most 40 tools, and there are now 45. The limit is 80, and a test keeps both sides equal.
-- Not tested with a real model: whether it picks the right one of 45 tools.
+- Not tested with a real model: whether it picks the right one of 46 tools.
 
 ### Stage 5. Later, each needing your go-ahead
 
@@ -299,7 +299,7 @@ App lock with fingerprint or PIN; app in Hindi; cash given to a customer; cash t
 - The day end shows it on a line of its own. Days closed before this line existed do not count as changed.
 - The assistant can prepare it with `prepare_money_move`, with approval.
 
-### Notifications, second part (questions answered 26 December 2026; not built yet)
+### Notifications, second part (questions answered 26 December 2026)
 
 | Topic | Decision |
 |---|---|
@@ -310,7 +310,20 @@ App lock with fingerprint or PIN; app in Hindi; cash given to a customer; cash t
 | Locked phone | Counts only once anything besides customer answers is in it: no names, no totals |
 | Browser push | Later: it needs the https server |
 
-Proposed: its own switch in Settings, on at first; a tap opens Today; not in the bell; the assistant can read it and cannot send it. The order after this is the business card, then the app in Hindi.
+The order after this is the business card, then the app in Hindi.
+
+### As built, morning summary (26 December 2026)
+
+- One push for each owner and shop, such as "This morning at Asha Stores: 3 customers to collect from, 1 reminder did not arrive". It has its own switch under the notification settings, on at first, and its own kind in the phone's settings. A tap opens Today. It is not in the bell.
+- It goes when the quiet hours end, or at 8 am without any. If the server was off then, it still goes within four hours, and after that not at all that day.
+- "New" means a customer, promise, day or item that was not open when the owner was last told. Something that was cleared and comes back is new again. A push that failed does not count as told, so it is said the next morning.
+- When something is new, the answers of the night go inside it as a count. When nothing is, they come by themselves with name and amount, as before.
+- Today now also shows missed promises and reminders that did not arrive. Both open Collect dues, where the customer has a line about it. Someone who missed a promise is also among those to collect from, so they are counted in both lines.
+- A reminder counts as not arrived when the last one to that customer surely failed, in the past 7 days, and they still owe. One whose result is unclear does not count.
+- An owner who never closes a day hears about the last one every working morning, because each day is a new one.
+- Assistant: `get_morning_summary` reads the same counts. It cannot send.
+- Code: `morning.service.ts`, `notifications.service.ts`, migration `0024_morning_summary.sql`. Tests: `morning.e2e-spec.ts`.
+- **Not proved yet:** a real push through Firebase. It needs the second Android app in the Firebase project and a full build.
 
 ## 4. What you need to do
 

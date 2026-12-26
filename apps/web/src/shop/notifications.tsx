@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bell } from 'lucide-react';
-import { NOTIFICATION_WORDS, latestNews, whenAsked, type AppNotification, type NotificationList, type NotificationSettings } from '@vyavora/contracts';
+import { NOTIFICATION_WORDS, hourText, latestNews, summaryHour, whenAsked, type AppNotification, type NotificationList, type NotificationSettings } from '@vyavora/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { HourChoice, Tick } from './reminders';
@@ -138,6 +138,7 @@ function Form({ saved, onSaved }: { saved: NotificationSettings; onSaved: () => 
   return (
     <div className="grid gap-4">
       <Tick label="Notify me on my phone" note="When a customer says they paid or that an amount is wrong. The Vyavora app must be signed in there." checked={form.pushOn} onChange={(pushOn) => setForm({ ...form, pushOn })} />
+      {form.pushOn && <Tick label={`Morning summary at ${hourText(summaryHour(form))}`} note={NOTIFICATION_WORDS.summary} checked={form.summaryOn} onChange={(summaryOn) => setForm({ ...form, summaryOn })} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <HourChoice label="Quiet from" value={form.quietFrom} onChange={(quietFrom) => setForm({ ...form, quietFrom })} />
         <HourChoice label="Quiet until" value={form.quietTo} onChange={(quietTo) => setForm({ ...form, quietTo })} />

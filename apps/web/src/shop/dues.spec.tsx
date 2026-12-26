@@ -33,7 +33,7 @@ const review = (extra: Partial<ReminderReview>): ReminderReview => ({
   customerId: 'c1', customerNumber: 1, name: 'Ramesh Kumar', duePaise: 500000, check: { send: true }, channel: 'EMAIL', contact: 'r@x.test', text: 'Namaste Ramesh, ₹5,000.00 is due.', ...extra,
 });
 const row = (extra: Partial<CollectRow>): CollectRow => ({
-  customerId: 'c1', customerNumber: 1, name: 'Ramesh Kumar', phone: null, duePaise: 500000, latePaise: 500000, daysLate: 12, nextDate: null, group: 'LATE', promise: null, ...extra,
+  customerId: 'c1', customerNumber: 1, name: 'Ramesh Kumar', phone: null, duePaise: 500000, latePaise: 500000, daysLate: 12, nextDate: null, group: 'LATE', promise: null, reminderFailed: false, ...extra,
 });
 
 const server = fakeServer(() => ({
@@ -252,11 +252,13 @@ describe('reminders', () => {
   });
 
   it('goes to several only after a list where some can be left out', async () => {
-    server.replies['GET /commerce/books/collect'] = () => ({ asOf: '2026-12-26', totalPaise: 1, toCollectCount: 3, rows: [row({}), row({ customerId: 'c2', name: 'Asha' }), row({ customerId: 'c3', name: 'Bina' }), row({ customerId: 'c4', name: 'Later', group: 'LATER' })] });
+    server.replies['GET /commerce/books/collect'] = () => ({ asOf: '2026-12-26', totalPaise: 1, toCollectCount: 3, rows: [row({}), row({ customerId: 'c2', name: 'Asha', reminderFailed: true }), row({ customerId: 'c3', name: 'Bina' }), row({ customerId: 'c4', name: 'Later', group: 'LATER' })] });
     server.replies['POST /commerce/reminders/review'] = () => ({ reminders: [review({}), review({ customerId: 'c2', name: 'Asha' }), review({ customerId: 'c3', name: 'Bina', check: { send: false, reason: 'ANSWER_WAITING', on: null }, channel: null, contact: null })] });
     server.replies['POST /commerce/reminders/send'] = () => ({ sent: [{ customerId: 'c2', name: 'Asha', status: 'SKIPPED', channel: null, why: 'They owe nothing now.' }] });
     open('/collect');
     fireEvent.click(await screen.findByRole('button', { name: 'Send reminders' }));
+    expect(within(screen.getByRole('listitem', { name: 'Asha' })).getByText('The last reminder did not reach them')).toBeTruthy();
+    expect(screen.getAllByText('The last reminder did not reach them')).toHaveLength(1);
     const box = await screen.findByRole('dialog', { name: 'Send reminders' });
     const bina = (await within(box).findByLabelText(/^Bina/)) as HTMLInputElement;
     expect([bina.disabled, bina.checked]).toEqual([true, false]);
@@ -274,7 +276,7 @@ describe('reminders', () => {
     server.replies['GET /commerce/upi'] = () => ({ upi: null });
     server.replies['GET /commerce/reminders/rules'] = () => ({ rules: DEFAULT_REMINDER_RULES, senders: { WHATSAPP: 'OFF', SMS: 'OFF', EMAIL: 'LOG' } });
     server.replies['PUT /commerce/reminders/rules'] = () => ({});
-    server.replies['GET /commerce/notifications/settings'] = () => ({ pushOn: true, quietFrom: 22, quietTo: 8 });
+    server.replies['GET /commerce/notifications/settings'] = () => ({ pushOn: true, summaryOn: true, quietFrom: 22, quietTo: 8 });
     server.replies['PUT /commerce/notifications/settings'] = () => ({});
     open('/settings');
     fireEvent.click(await screen.findByLabelText(/^Send reminders by themselves/));
@@ -287,8 +289,10 @@ describe('reminders', () => {
     press('Save reminder rules');
     const put = (p: string) => server.calls.filter((c) => c.method === 'PUT' && c.path === p).map((c) => c.body);
     await waitFor(() => expect(put('/commerce/reminders/rules')).toEqual([{ ...DEFAULT_REMINDER_RULES, on: true, gapDays: 5, testContacts: ['+919876543210'] }]));
+    expect(screen.getByLabelText(/^Morning summary at 8 am/)).toBeTruthy();
     type('Quiet until', '7');
+    fireEvent.click(screen.getByLabelText(/^Morning summary at 7 am/));
     press('Save notification settings');
-    await waitFor(() => expect(put('/commerce/notifications/settings')).toEqual([{ pushOn: true, quietFrom: 22, quietTo: 7 }]));
+    await waitFor(() => expect(put('/commerce/notifications/settings')).toEqual([{ pushOn: true, summaryOn: false, quietFrom: 22, quietTo: 7 }]));
   });
 });

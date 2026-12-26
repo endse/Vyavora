@@ -16,6 +16,10 @@ export interface TodayFigures {
     runningLowCount?: number | null;
     /** Customers whose money is late or due today. */
     toCollectCount?: number | null;
+    /** Customers who let the date they promised pass. */
+    missedPromisesCount?: number | null;
+    /** Customers whom the last reminder did not reach. */
+    failedRemindersCount?: number | null;
     /** Payment QRs nobody has said about yet whether the money arrived. */
     paymentsToCheckCount?: number | null;
     /** What customers said on the payment page that nobody has settled. */
@@ -32,7 +36,7 @@ export interface TodayFigures {
 }
 
 export type Need =
-  | { id: 'paper' | 'collect' | 'qr' | 'count' | 'low'; text: string }
+  | { id: 'paper' | 'collect' | 'missed' | 'failed' | 'qr' | 'count' | 'low'; text: string }
   | { id: 'day'; text: string; date: string }
   /** `answerId` when there is just one. */
   | { id: 'answers'; text: string; answerId: string | null };
@@ -50,6 +54,10 @@ export function needsYou(figures: TodayFigures, paperBills: number): Need[] {
   if (qr > 0) needs.push({ id: 'qr', text: `${qr} QR ${qr === 1 ? 'payment' : 'payments'} to check` });
   const collect = kpis.toCollectCount ?? 0;
   if (collect > 0) needs.push({ id: 'collect', text: `${collect} ${collect === 1 ? 'customer' : 'customers'} to collect from` });
+  const missed = kpis.missedPromisesCount ?? 0;
+  if (missed > 0) needs.push({ id: 'missed', text: `${missed} ${missed === 1 ? 'customer' : 'customers'} missed the promised date` });
+  const failed = kpis.failedRemindersCount ?? 0;
+  if (failed > 0) needs.push({ id: 'failed', text: `${failed} ${failed === 1 ? 'reminder' : 'reminders'} did not arrive` });
   if (dayToClose) {
     const day = today && dayToClose.date === dayBefore(today.date) ? 'Yesterday' : showDay(dayToClose.date);
     needs.push({ id: 'day', date: dayToClose.date, text: dayToClose.status === 'OPEN' ? `${day} is not closed yet` : `${day} changed after it was closed` });

@@ -49,6 +49,7 @@ import { SalesService } from '../commerce/sales.service';
 import { ShopReportsService } from '../commerce/shop-reports.service';
 import { StatementService } from '../commerce/statement.service';
 import { AnswersService } from '../messaging/answers.service';
+import { MorningService } from '../messaging/morning.service';
 import { NotificationsService } from '../messaging/notifications.service';
 import { RemindersService } from '../messaging/reminders.service';
 import { AgentActionsService, WRITE_TOOL_ACTIONS } from './actions.service';
@@ -83,6 +84,7 @@ export class AgentToolsService {
     @Inject(ReportsService) private readonly reports: ReportsService,
     @Inject(RemindersService) private readonly reminders: RemindersService,
     @Inject(AnswersService) private readonly answers: AnswersService,
+    @Inject(MorningService) private readonly morning: MorningService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(SalesService) private readonly sales: SalesService,
     @Inject(PhotoBillsService) private readonly photoBills: PhotoBillsService,
@@ -337,6 +339,15 @@ export class AgentToolsService {
           componentId: 'CustomerLedger',
           payload: { status, answers: shown },
           refs: shown.map((a): RecordRef => ({ type: 'customer', id: a.customerId, label: named(a.customerName, a.customerNumber) })),
+        };
+      }
+      case 'get_morning_summary': {
+        const lines = await this.morning.lines(businessId);
+        return {
+          summary: lines.length ? `Waiting for you now: ${lines.join('; ')}.` : 'Nothing waits for you now.',
+          componentId: 'BusinessKPI',
+          payload: { lines },
+          refs: [],
         };
       }
       case 'list_notifications': {

@@ -1,4 +1,4 @@
-import { NOTIFICATION_WORDS, latestNews, whenAsked, type AppNotification, type NotificationList, type NotificationSettings } from '@vyavora/contracts';
+import { NOTIFICATION_WORDS, hourText, latestNews, summaryHour, whenAsked, type AppNotification, type NotificationList, type NotificationSettings } from '@vyavora/contracts';
 import { Bell } from 'lucide-react-native';
 import { useContext, useEffect, useRef, useState, type ReactElement } from 'react';
 import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -112,6 +112,7 @@ function Form({ saved }: { saved: NotificationSettings }): ReactElement {
   return (
     <>
       <SwitchRow label="Notify me on my phone" hint="When a customer says they paid or that an amount is wrong." value={form.pushOn} onChange={(pushOn) => setForm({ ...form, pushOn })} />
+      {form.pushOn && <SwitchRow label={`Morning summary at ${hourText(summaryHour(form))}`} hint={NOTIFICATION_WORDS.summary} value={form.summaryOn} onChange={(summaryOn) => setForm({ ...form, summaryOn })} />}
       {form.pushOn && push === 'BLOCKED' && (
         <Notice look="careful">
           <Text style={ui.warnText}>This phone does not let Vyavora show notifications.</Text>
