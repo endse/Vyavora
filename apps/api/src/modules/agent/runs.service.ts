@@ -9,7 +9,7 @@ import { isUuid, parseWithZod } from '../accounting/accounting.types';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { AssistantService } from '../assistant/assistant.service';
 import { AuthService } from '../identity/auth.service';
-import { AgentActionsService } from './actions.service';
+import { AgentActionsService, mayOffer } from './actions.service';
 import { guardAnswer, type RecordRef } from './agent-util';
 import { AGENT_PLANNER, type AgentPlanner, type PlannerMessage } from './planner';
 import { AgentToolsService, type ToolResult } from './tools.service';
@@ -150,7 +150,7 @@ export class AgentRunsService {
         await this.assertStillRunning(businessId, runId);
         const permissions = await this.currentPermissions(actor);
         const { policy } = await this.actions.getPolicy(businessId);
-        const offered = agentToolsFor(permissions).filter((t) => policy.enabled || t.mode === 'READ');
+        const offered = agentToolsFor(permissions).filter((t) => mayOffer(policy, t));
         const next = await this.model.use(() =>
           this.planner.next({
             messages,

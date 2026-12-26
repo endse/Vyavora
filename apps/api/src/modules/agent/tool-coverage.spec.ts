@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import { RequestMethod } from '@nestjs/common';
-import { AGENT_TOOLS } from '@vyavora/contracts';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { AGENT_TOOLS, MAX_AGENT_TOOLS } from '@vyavora/contracts';
 import { describe, expect, it } from 'vitest';
 import { BooksController } from '../commerce/books.controller';
 import { CommerceController } from '../commerce/commerce.controller';
@@ -12,7 +14,6 @@ import { PayController } from '../messaging/pay.controller';
 
 // Every shop feature is either open to the assistant through a tool, or says here why it is not.
 // Adding a route without a line below fails this test.
-const STAGE_4 = 'No tool yet: planned for stage 4 of the dues plan';
 const LATER = 'No tool yet, and none planned so far';
 const SETUP = 'Set up once by the owner on screen';
 const PERSON = 'Corrects or decides something, so a person does it on screen';
@@ -125,15 +126,15 @@ const COVERAGE: Record<string, Cover> = {
   // Sales
   'POST commerce/sales': tool('create_sale_draft'),
   'POST commerce/sales/quote': none(PART),
-  'GET commerce/sales': tool('get_sales_summary'),
-  'GET commerce/sales/:saleId': none(LATER),
-  'POST commerce/sales/:saleId/returns': none(STAGE_4),
+  'GET commerce/sales': tool('find_bills'),
+  'GET commerce/sales/:saleId': tool('get_bill'),
+  'POST commerce/sales/:saleId/returns': tool('prepare_sales_return'),
   'POST commerce/sales/:id/returns/preview': none(PART),
   'POST commerce/sales/:saleId/customer': none(PERSON),
   'PATCH commerce/sales/:saleId/notes': none(LATER),
   'GET commerce/sales/:saleId/bill.pdf': none(PAPER),
   'POST commerce/photo-bills': none(PAPER),
-  'GET commerce/photo-bills': none(STAGE_4),
+  'GET commerce/photo-bills': tool('list_paper_bills'),
   'GET commerce/photo-bills/:photoBillId': none(PAPER),
   'PATCH commerce/photo-bills/:photoBillId': none(PAPER),
   'POST commerce/photo-bills/:photoBillId/discard': none(PERSON),
@@ -144,7 +145,7 @@ const COVERAGE: Record<string, Cover> = {
   'GET commerce/products/:productId': tool('search_products'),
   'GET commerce/variants/by-barcode/:barcode': tool('search_products'),
   'POST commerce/products': none(LATER),
-  'PATCH commerce/products/:productId': none(STAGE_4),
+  'PATCH commerce/products/:productId': tool('prepare_price_change'),
   'POST commerce/products/import': none(SETUP),
   'POST commerce/uoms': none(SETUP),
   'GET commerce/uoms': none(PART),
@@ -155,7 +156,7 @@ const COVERAGE: Record<string, Cover> = {
   'PUT commerce/price-lists/:priceListId/items': none(SETUP),
   'GET commerce/inventory/valuation': tool('get_inventory_position'),
   'GET commerce/books/stock': tool('get_inventory_position'),
-  'GET commerce/inventory/shortages': none(STAGE_4),
+  'GET commerce/inventory/shortages': tool('list_low_stock'),
   'GET commerce/inventory/batches': none(LATER),
   'POST commerce/inventory/opening-stock': none(SETUP),
   'POST commerce/inventory/repack': none(PERSON),
@@ -177,14 +178,14 @@ const COVERAGE: Record<string, Cover> = {
   'POST commerce/books/expense-types': none(SETUP),
   'GET commerce/books/expenses': tool('get_expense_summary'),
   'POST commerce/books/expenses': tool('stage_expense_draft'),
-  'GET commerce/books/money': none(STAGE_4),
-  'POST commerce/books/money/moves': none(STAGE_4),
+  'GET commerce/books/money': tool('get_money_book'),
+  'POST commerce/books/money/moves': tool('prepare_money_move'),
   'GET commerce/books/opening': none(SETUP),
   'POST commerce/books/opening': none(SETUP),
-  'GET commerce/books/day-end': none(STAGE_4),
-  'GET commerce/books/day-ends': none(STAGE_4),
+  'GET commerce/books/day-end': tool('get_day_end'),
+  'GET commerce/books/day-ends': tool('list_day_ends'),
   'POST commerce/books/day-end': none('The person who counted the cash enters it'),
-  'GET commerce/books/gst': none(STAGE_4),
+  'GET commerce/books/gst': tool('get_gst_summary'),
   'GET commerce/books/books.xlsx': none(PAPER),
   'POST commerce/books/entries/:entryId/cancel': none(PERSON),
 
@@ -214,6 +215,12 @@ describe('what the assistant can reach', () => {
     const all = routes();
     expect(all.length).toBeGreaterThan(80);
     expect(all.filter((r) => !COVERAGE[r])).toEqual([]);
+  });
+
+  it('stays within what the model service accepts in one request', () => {
+    const planner = readFileSync(path.resolve(__dirname, '../../../../agent/src/vyavora_agent/planner.py'), 'utf8');
+    expect(planner).toContain(`tools: list[Tool] = Field(max_length=${MAX_AGENT_TOOLS})`);
+    expect(AGENT_TOOLS.length).toBeLessThanOrEqual(MAX_AGENT_TOOLS);
   });
 
   it('lists nothing that no longer exists', () => {

@@ -1,14 +1,17 @@
 import { z } from 'zod';
 import { ANSWER_STATUSES, SETTLE_WAYS } from './answers.js';
 import { COLLECT_GROUPS } from './collections.js';
+import { PHOTO_BILL_STATUSES } from './commerce.js';
 import { IsoDateSchema } from './dates.js';
+import { MONEY_MOVE_KINDS } from './shop-money.js';
+import { REFUND_MODES } from './shop-purchasing.js';
 import { PAYMENT_REQUEST_STATUSES } from './upi.js';
 
 // --- M3 Agent MVP: the single list of things the agent may do ---
 
 export const AGENT_POLICY_KEY = 'agent.autonomy';
 
-export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE', 'PAYMENT_REQUEST', 'CUSTOMER_REMINDER', 'REMINDER_PAUSE', 'ANSWER_SETTLEMENT', 'LINKS_OFF']);
+export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE', 'PAYMENT_REQUEST', 'CUSTOMER_REMINDER', 'REMINDER_PAUSE', 'ANSWER_SETTLEMENT', 'LINKS_OFF', 'SALES_RETURN', 'MONEY_MOVE', 'PRICE_CHANGE']);
 export type AgentActionType = z.infer<typeof AgentActionTypeSchema>;
 
 export const AgentActionStatusSchema = z.enum([
@@ -53,6 +56,9 @@ export const AgentPolicySchema = z
         REMINDER_PAUSE: AgentActionPolicySchema.default({}),
         ANSWER_SETTLEMENT: AgentActionPolicySchema.default({}),
         LINKS_OFF: AgentActionPolicySchema.default({}),
+        SALES_RETURN: AgentActionPolicySchema.default({}),
+        MONEY_MOVE: AgentActionPolicySchema.default({}),
+        PRICE_CHANGE: AgentActionPolicySchema.default({}),
       })
       .strict()
       .default({}),
@@ -63,6 +69,8 @@ export type AgentPolicy = z.infer<typeof AgentPolicySchema>;
 // Tool inputs. Strict: a model cannot smuggle in a business, user, role, price override or approval flag.
 const id = z.string().uuid();
 const isoDate = IsoDateSchema;
+/** Of the shop's day in India; omitted ones get a default from the server. */
+const period = { from: isoDate.optional(), to: isoDate.optional() };
 /** Rupees as written by a person ("1250" or "1250.50"); the server converts to paise. */
 const rupees = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
 const quantity = z.string().regex(/^\d{1,9}(\.\d{1,6})?$/);
@@ -88,6 +96,9 @@ function tool(
 ): AgentToolDefinition {
   return { id, version: 'v1', mode, permissions, description, input: z.object(shape).strict() };
 }
+
+/** The Python service refuses a longer list (planner.py), and then the assistant only answers by keyword. */
+export const MAX_AGENT_TOOLS = 80;
 
 export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   tool('search_customers', 'READ', ['commerce.catalog.read'], 'Find customers by name, phone or customer number such as C-0042.', {
@@ -175,6 +186,26 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     from: isoDate.optional(),
     to: isoDate.optional(),
   }),
+  tool('find_bills', 'READ', ['commerce.sales.read'], 'Find sales bills by bill number or customer, newest first. Omit both for the latest.', {
+    billNumber: z.string().trim().min(1).max(40).optional(),
+    customerId: id.optional(),
+  }),
+  tool('get_bill', 'READ', ['commerce.sales.read'], 'One sales bill: its items with their ids, what can still be returned, and what is unpaid.', {
+    saleId: id,
+  }),
+  tool('list_paper_bills', 'READ', ['commerce.sales.read'], 'Photographed paper bills. Omit status for those still waiting to be typed in.', {
+    status: z.enum(PHOTO_BILL_STATUSES).optional(),
+  }),
+  tool('list_low_stock', 'READ', ['commerce.catalog.read', 'commerce.inventory.read'], 'Items at or below the limit the owner set, and items sold without enough stock in the books.', {}),
+  tool('get_money_book', 'READ', ['accounting.reports.read'], 'Cash and bank book: money in, money out and what is left in each. UPI is bank money. Omit dates for today.', period),
+  tool('get_day_end', 'READ', ['accounting.reports.read'], 'One day: bills, cash that should be in the drawer, and whether the day was closed. Omit the date for today.', {
+    date: isoDate.optional(),
+  }),
+  tool('list_day_ends', 'READ', ['accounting.reports.read'], 'Which days are closed, still open, or changed after closing, with cash short or extra. Omit dates for this month.', period),
+  tool('get_gst_summary', 'READ', ['accounting.reports.read'], 'GST on sales and on purchases by rate. Omit dates for this month. The CA decides what is payable.', period),
+  tool('get_balance_sheet', 'READ', ['accounting.reports.read'], 'What the business has, what it owes and the owner’s part, on a day. Omit the date for today.', {
+    asOf: isoDate.optional(),
+  }),
   tool('create_sale_draft', 'WRITE', ['commerce.sales.write'], 'Prepare a sale for a person to approve.', {
     customerId: id.optional(),
     lines: z
@@ -232,6 +263,22 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   tool('settle_customer_answer', 'WRITE', ['accounting.reports.read', 'accounting.subledger.write'], 'Prepare closing what a customer said on the payment page. It records no money: when money arrived, use stage_customer_receipt.', {
     answerId: id,
     as: z.enum(SETTLE_WAYS),
+  }),
+  tool('prepare_sales_return', 'WRITE', ['commerce.sales.read', 'commerce.sales.return'], 'Prepare goods coming back from a customer against their bill. Get the item ids from get_bill. Goods are RESTOCK when they can be sold again, WRITE_OFF when damaged. Omit refundMode to give money back the way it was paid.', {
+    saleId: id,
+    lines: z.array(z.object({ saleLineId: id, quantity, goods: z.enum(['RESTOCK', 'WRITE_OFF']) }).strict()).min(1).max(20),
+    reason: z.string().trim().min(1).max(500),
+    refundMode: z.enum(REFUND_MODES).optional(),
+  }),
+  tool('prepare_money_move', 'WRITE', ['accounting.reports.read', 'accounting.journals.write'], 'Prepare a move of the shop’s own money: cash put in the bank, or money the owner took or added. For the owner’s money also say whether it was cash or bank. Never for paying suppliers.', {
+    kind: z.enum(MONEY_MOVE_KINDS),
+    place: z.enum(['CASH', 'BANK']).optional(),
+    amountRupees: rupees,
+    note: z.string().trim().min(1).max(300).optional(),
+  }),
+  tool('prepare_price_change', 'WRITE', ['commerce.catalog.read', 'commerce.catalog.write'], 'Prepare a new selling price for one item. Whether the price includes GST stays as it is.', {
+    variantId: id,
+    priceRupees: rupees,
   }),
   tool('prepare_customer_reminder', 'READ', ['accounting.reports.read'], 'Draft payment reminder text to copy. Nothing is sent.', {
     customerId: id,

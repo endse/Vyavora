@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3 and 3b are built on web and Android. Stage 3b awaits the owner's review. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b. The rest of stage 4, and stage 5, have not started.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 4 awaits the owner's review. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b. Stage 5 has not started.
 
 ## Context
 
@@ -41,7 +41,7 @@ You asked for every Khatabook feature compared with Vyavora, and a plan to add t
 | Statement as PDF | **No** | Stage 1 |
 | WhatsApp and SMS reminders, automatic | **No.** The assistant only writes text to copy | Stage 3 |
 | Reminder to many customers at once | **No** | Stage 3 |
-| Message to the customer on every entry | **No** | Stage 4 |
+| Message to the customer on every entry | **No** | Stage 3b |
 | Call the customer from the app | **No** | Stage 1 |
 | Automated reminder calls† | No | Not planned: telecom rules (`Docs/18` O-034) |
 | **Payments** | | |
@@ -268,6 +268,17 @@ The payment page gets a **See my bills and history** button.
 - Read tools for features that have none: cash and bank book, day end, GST summary, stock running low, stock value, balance sheet, paper bills waiting.
 - Prepare tools: sales return, money move, product price change. **Supplier payments stay out**, as Phase 3 decided.
 - Fix first: in `actions.service.ts`, setting one action to "prohibited" switches off **all** agent actions.
+
+**As built, stage 4**
+- Prohibiting one kind of action now stops only that kind: the assistant is not offered it, cannot prepare it, and one already waiting cannot be approved. A policy that asks for acting without approval still stops everything, because that is not built.
+- **Read:** `get_money_book`, `get_day_end`, `list_day_ends`, `get_gst_summary`, `list_low_stock` (also items sold without stock), `get_balance_sheet`, `list_paper_bills`. Stock value was already in `get_inventory_position`.
+- **Added to the plan:** `find_bills` and `get_bill`, because a return needs the bill and its items.
+- **Prepare, with approval:** `prepare_sales_return`, `prepare_money_move`, `prepare_price_change`. Each uses the same service and permission as its screen.
+- A return is worked out by the server without saving, and the approval shows what comes off the due and what is given back. If the bill is paid in between, the approval is refused.
+- A money move warns when the books show less than the amount. It does not show the balance, because every new bill would then cancel the approval.
+- A price change is for items sold in one form only. It never overwrites a price someone set after it was prepared.
+- The model service accepted at most 40 tools, and there are now 45. The limit is 80, and a test keeps both sides equal.
+- Not tested with a real model: whether it picks the right one of 45 tools.
 
 ### Stage 5. Later, each needing your go-ahead
 

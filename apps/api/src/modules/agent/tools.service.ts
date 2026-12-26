@@ -10,15 +10,25 @@ import {
   answerTitle,
   collectNote,
   customerNumberText,
+  drawerDifference,
+  gstOf,
+  gstRateLabel,
+  gstRates,
+  isRunningLow,
   MESSAGE_KIND_LABELS,
   messageLine,
+  qtyText,
+  shopItems,
   signInText,
   reminderStatusText,
   skipText,
   type AnswerStatus,
   type AssistantComponentId,
   type CollectGroup,
+  type DayStatus,
+  type MoneySide,
   type PaymentRequestStatus,
+  type PhotoBillStatus,
 } from '@vyavora/contracts';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
@@ -28,16 +38,28 @@ import { CatalogService } from '../commerce/catalog.service';
 import { CollectionsService } from '../commerce/collections.service';
 import { CounterpartiesService } from '../commerce/counterparties.service';
 import { DashboardService } from '../commerce/dashboard.service';
+import { DayEndService } from '../commerce/day-end.service';
 import { ExpensesService } from '../commerce/expenses.service';
 import { InventoryService } from '../commerce/inventory.service';
+import { MoneyService } from '../commerce/money.service';
 import { ParityService } from '../commerce/parity.service';
 import { PaymentRequestsService } from '../commerce/payment-requests.service';
+import { PhotoBillsService } from '../commerce/photo-bills.service';
+import { SalesService } from '../commerce/sales.service';
+import { ShopReportsService } from '../commerce/shop-reports.service';
 import { StatementService } from '../commerce/statement.service';
 import { AnswersService } from '../messaging/answers.service';
 import { NotificationsService } from '../messaging/notifications.service';
 import { RemindersService } from '../messaging/reminders.service';
 import { AgentActionsService, WRITE_TOOL_ACTIONS } from './actions.service';
 import { rupees, type AgentContext, type RecordRef } from './agent-util';
+
+const DAY_STATUS_TEXT: Record<DayStatus, string> = {
+  OPEN: 'not closed yet', DONE: 'closed', CHANGED: 'changed after it was closed',
+};
+const PAPER_BILL_TEXT: Record<PhotoBillStatus, string> = {
+  PENDING: 'waiting to be typed in', COMPLETED: 'typed in', DISCARDED: 'taken off the list',
+};
 
 export interface ToolResult {
   summary: string;
@@ -62,6 +84,11 @@ export class AgentToolsService {
     @Inject(RemindersService) private readonly reminders: RemindersService,
     @Inject(AnswersService) private readonly answers: AnswersService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(SalesService) private readonly sales: SalesService,
+    @Inject(PhotoBillsService) private readonly photoBills: PhotoBillsService,
+    @Inject(MoneyService) private readonly money: MoneyService,
+    @Inject(DayEndService) private readonly dayEnd: DayEndService,
+    @Inject(ShopReportsService) private readonly shopReports: ShopReportsService,
     @Inject(AgentActionsService) private readonly actions: AgentActionsService,
   ) {}
 
@@ -101,6 +128,16 @@ export class AgentToolsService {
     const report = (id: string, label: string): RecordRef => ({ type: 'report', id, label });
     const matches = (query: string, ...fields: Array<string | null | undefined>) =>
       fields.some((f) => f?.toLowerCase().includes(query.toLowerCase()));
+
+    const range = (from: string): { from: string; to: string } => {
+      const to: string = args['to'] ?? today;
+      const start: string = args['from'] ?? (args['to'] ? `${to.slice(0, 7)}-01` : from);
+      if (start > to) throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'The first date must not be after the last');
+      return { from: start, to };
+    };
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const between = ({ from, to }: { from: string; to: string }) => (from === to ? `on ${from}` : `from ${from} to ${to}`);
+    const more = (total: number, shown: number) => (total > shown ? `; and ${total - shown} more` : '');
 
     /** Two people may share a name, so the number always goes with it. */
     const named = (name: string, number: number) => `${name} (${customerNumberText(number)})`;
@@ -398,6 +435,154 @@ export class AgentToolsService {
           componentId: 'ExpenseSummary',
           payload: { expensesPaise: totals.expensesPaise, expenseCount: totals.expenseCount, from, to },
           refs: [report('expenses', `Expenses ${from} to ${to}`)],
+        };
+      }
+      case 'find_bills': {
+        const { sales } = await this.sales.listSales(businessId);
+        const hits = sales.filter(
+          (s) => (!args['customerId'] || s.customerId === args['customerId']) && (!args['billNumber'] || matches(args['billNumber'], s.invoiceNumber, s.paperBillNumber)),
+        );
+        const shown = hits.slice(0, 10).map(({ id, invoiceNumber, paperBillNumber, customerId, customerName, buyerName, saleDate, totalPaise, status }) => ({
+          id, invoiceNumber, paperBillNumber, customerId, customerName: customerName ?? buyerName ?? 'Walk-in', saleDate, totalPaise, status,
+        }));
+        return {
+          summary: shown.length
+            ? `${hits.length} ${hits.length === 1 ? 'bill' : 'bills'}, newest first: ${shown
+                .map((s) => `${s.invoiceNumber} on ${s.saleDate}, ${s.customerName}, ${rupees(s.totalPaise)}`)
+                .join('; ')}${more(hits.length, shown.length)}.`
+            : 'No matching bill found.',
+          componentId: 'InvoiceReview',
+          payload: { bills: shown },
+          refs: shown.map((s): RecordRef => ({ type: 'bill', id: s.id, label: s.invoiceNumber })),
+        };
+      }
+      case 'get_bill': {
+        const s = await this.parity.getSaleDetail(businessId, args['saleId']);
+        const items = s.lines.map((l) => ({
+          id: l.id, name: l.description, quantity: qtyText(l.quantity), returned: qtyText(l.returnedBaseQty),
+          unitCode: l.unitCode, unitPricePaise: l.unitPricePaise, totalPaise: l.lineTotalPaise,
+        }));
+        const customerName = s.customerName ?? s.buyerName ?? 'Walk-in';
+        return {
+          summary: `Bill ${s.invoiceNumber} on ${s.saleDate} for ${customerName}: ${rupees(s.totalPaise)}, ${s.duePaise > 0 ? `${rupees(s.duePaise)} still unpaid` : 'nothing unpaid'}. Items: ${items
+            .map((i) => `${i.name} × ${i.quantity}, ${rupees(i.totalPaise)}${Number(i.returned) ? ` (${i.returned} already returned)` : ''}`)
+            .join('; ')}.`,
+          componentId: 'InvoiceReview',
+          payload: { saleId: s.id, invoiceNumber: s.invoiceNumber, saleDate: s.saleDate, customerName, totalPaise: s.totalPaise, duePaise: s.duePaise, items },
+          refs: [
+            { type: 'bill', id: s.id, label: s.invoiceNumber },
+            ...items.map((i): RecordRef => ({ type: 'bill_item', id: i.id, label: `${i.name} × ${i.quantity}` })),
+          ],
+        };
+      }
+      case 'list_paper_bills': {
+        const status = (args['status'] ?? 'PENDING') as PhotoBillStatus;
+        const { items, pagination } = await this.photoBills.list(businessId, { status, limit: '10' });
+        const what = PAPER_BILL_TEXT[status];
+        return {
+          summary: items.length
+            ? `${items.length}${pagination.hasMore ? ' or more' : ''} paper ${items.length === 1 ? 'bill' : 'bills'} ${what}, newest first: ${items
+                .map((b) => [b.paperBillNumber ? `number ${b.paperBillNumber}` : 'no number', b.customerName, b.billDate ? `dated ${b.billDate}` : `photo from ${b.createdAt.slice(0, 10)}`].filter(Boolean).join(', '))
+                .join('; ')}.`
+            : `No paper bills ${what}.`,
+          componentId: 'InvoiceReview',
+          payload: { status, bills: items },
+          refs: [report('paper-bills', 'Paper bills')],
+        };
+      }
+      case 'list_low_stock': {
+        const [{ products }, { shortages }] = await Promise.all([this.catalog.listProducts(businessId), this.inventory.listShortages(businessId)]);
+        const items = shopItems(products);
+        const low = items.filter(isRunningLow).map((i) => ({ variantId: i.variantId, name: i.name, onHand: qtyText(i.onHandQty), limit: qtyText(i.lowStockQty!), unitCode: i.unitCode }));
+        const names = new Map(products.flatMap((p) => p.variants.map((v) => [v.id, `${p.name} - ${v.name}`] as const)));
+        const missing = new Map<string, number>();
+        for (const s of shortages.filter((x) => x.status === 'OPEN')) {
+          missing.set(s.variantId, (missing.get(s.variantId) ?? 0) + Number(s.shortageQty) - Number(s.settledQty));
+        }
+        const oversold = [...missing].map(([variantId, qty]) => ({ variantId, name: names.get(variantId) ?? variantId, missing: qtyText(qty.toFixed(6)) }));
+        const [showLow, showOversold] = [low.slice(0, 15), oversold.slice(0, 10)];
+        return {
+          summary: [
+            low.length
+              ? `${low.length} ${low.length === 1 ? 'item is' : 'items are'} running low: ${showLow.map((i) => `${i.name}, ${i.onHand} left (limit ${i.limit})`).join('; ')}${more(low.length, showLow.length)}.`
+              : 'No item is at or below its limit. Only items with a limit are checked.',
+            ...(oversold.length
+              ? [`Sold without enough stock in the books: ${showOversold.map((i) => `${i.name}, ${i.missing} missing`).join('; ')}${more(oversold.length, showOversold.length)}.`]
+              : []),
+          ].join(' '),
+          componentId: 'StockAlert',
+          payload: { low: showLow, oversold: showOversold, asOf: today },
+          refs: [...showLow, ...showOversold].map((i): RecordRef => ({ type: 'product', id: i.variantId, label: i.name })),
+        };
+      }
+      case 'get_money_book': {
+        const dates = range(today);
+        const book = await this.money.book(businessId, dates.from, dates.to);
+        const side = (name: string, s: MoneySide) => `${name}: ${rupees(s.startPaise)} at the start, ${rupees(s.inPaise)} in, ${rupees(s.outPaise)} out, ${rupees(s.endPaise)} at the end`;
+        return {
+          summary: `Money ${between(book)}. ${side('Cash', book.cash)}. ${side('Bank and UPI', book.bank)}.`,
+          componentId: 'BusinessKPI',
+          payload: { ...book, entries: book.entries.slice(0, 20), entryCount: book.entries.length },
+          refs: [report('money-book', `Cash and bank book ${between(book)}`)],
+        };
+      }
+      case 'get_day_end': {
+        const day = await this.dayEnd.read(businessId, args['date'] ?? today);
+        const { bills, cash } = day.figures;
+        const difference = day.saved && drawerDifference(day.saved.countedPaise, day.saved.expectedPaise);
+        return {
+          summary: [
+            `${day.date} is ${DAY_STATUS_TEXT[day.status]}. ${bills.count} ${bills.count === 1 ? 'bill' : 'bills'} for ${rupees(bills.totalPaise)}.`,
+            `The drawer should hold ${rupees(cash.end)}.`,
+            ...(day.saved ? [`${rupees(day.saved.countedPaise)} was counted${difference ? `, ${rupees(Math.abs(day.saved.differencePaise))} ${day.saved.differencePaise < 0 ? 'short' : 'extra'}` : ', which was exact'}.`] : []),
+          ].join(' '),
+          componentId: 'BusinessKPI',
+          payload: { ...day },
+          refs: [report('day-end', `Day end ${day.date}`)],
+        };
+      }
+      case 'list_day_ends': {
+        const dates = range(monthStart);
+        const { days } = await this.dayEnd.list(businessId, dates.from, dates.to);
+        const of = (status: DayStatus) => days.filter((d) => d.status === status);
+        const named = (status: DayStatus) => (of(status).length ? `: ${of(status).slice(0, 10).map((d) => d.date).join(', ')}${more(of(status).length, 10)}` : '');
+        const off = days.filter((d) => d.differencePaise);
+        return {
+          summary: days.length
+            ? [
+                `Days with entries ${between(dates)}: ${of('DONE').length} closed, ${of('OPEN').length} not closed${named('OPEN')}, ${of('CHANGED').length} changed after closing${named('CHANGED')}.`,
+                ...(off.length ? [`Cash did not match on ${off.slice(0, 10).map((d) => `${d.date}, ${rupees(Math.abs(d.differencePaise!))} ${d.differencePaise! < 0 ? 'short' : 'extra'}`).join('; ')}${more(off.length, 10)}.`] : []),
+              ].join(' ')
+            : `Nothing was entered ${between(dates)}.`,
+          componentId: 'BusinessKPI',
+          payload: { ...dates, days: days.slice(0, 31) },
+          refs: [report('day-ends', `Day ends ${between(dates)}`)],
+        };
+      }
+      case 'get_gst_summary': {
+        const dates = range(monthStart);
+        const gst = await this.shopReports.gst(businessId, dates.from, dates.to);
+        const side = (what: string, s: typeof gst.sales) => {
+          const rates = gstRates(s.byRate).filter((r) => gstOf(r) !== 0);
+          return `GST on ${what} ${rupees(gstOf(s.total))}${rates.length ? ` (${rates.map((r) => `${gstRateLabel(r.ratePercent)}: ${rupees(gstOf(r))}`).join(', ')})` : ''}`;
+        };
+        return {
+          summary: `${between(dates).replace(/^./, (c) => c.toUpperCase())}: ${side('sales', gst.sales)}; ${side('purchases', gst.purchases)}. The difference is ${rupees(gst.differencePaise)}. The CA decides what is payable.`,
+          componentId: 'BusinessKPI',
+          payload: { ...dates, salesTotal: gst.sales.total, purchasesTotal: gst.purchases.total, salesByRate: gstRates(gst.sales.byRate), purchasesByRate: gstRates(gst.purchases.byRate), differencePaise: gst.differencePaise },
+          refs: [report('gst-summary', `GST ${between(dates)}`)],
+        };
+      }
+      case 'get_balance_sheet': {
+        const asOf = args['asOf'] ?? today;
+        const sheet = await this.reports.getBalanceSheet(businessId, asOf);
+        const { assets, liabilities, equity, totalAssetsPaise, totalLiabilitiesPaise, totalEquityWithNetProfitPaise, currentPeriodNetProfitPaise, isBalanced } = sheet;
+        const list = (rows: typeof assets) => (rows.length ? ` (${rows.map((r) => `${r.name} ${rupees(r.balancePaise)}`).join(', ')})` : '');
+        return {
+          summary: `On ${asOf} the business has ${rupees(totalAssetsPaise)}${list(assets)} and owes ${rupees(totalLiabilitiesPaise)}${list(liabilities)}. The owner’s part is ${rupees(totalEquityWithNetProfitPaise)}.${isBalanced ? '' : ' The books do not balance. Tell your accountant.'}`,
+          componentId: 'BusinessKPI',
+          payload: { asOf, assets, liabilities, equity, totalAssetsPaise, totalLiabilitiesPaise, totalEquityPaise: totalEquityWithNetProfitPaise, profitPaise: currentPeriodNetProfitPaise, isBalanced },
+          refs: [report('balance-sheet', `Balance sheet on ${asOf}`)],
         };
       }
       default:

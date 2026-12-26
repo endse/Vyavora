@@ -59,6 +59,9 @@ import { UnpaidBillsService } from './unpaid-bills.service';
     ParityService,
   ],
   exports: [
+    MoneyService,
+    DayEndService,
+    PhotoBillsService,
     BillService,
     CustomerHistoryService,
     UnpaidBillsService,

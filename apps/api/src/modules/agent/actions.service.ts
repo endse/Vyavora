@@ -5,14 +5,20 @@ import {
   ANSWER_STATUS_LABELS,
   AgentPolicySchema,
   CHANNEL_LABELS,
+  MOVE_LABELS,
+  MoneyMoveSchema,
   PAYMENT_LABELS,
+  REFUND_LABELS,
   SETTLE_NOTES,
   answerTitle,
   canStillArrive,
   customerNumberText,
+  qtyText,
   skipText,
   type AgentActionType,
   type AgentPolicy,
+  type AgentToolDefinition,
+  type MoneyMoveKind,
   type PaymentMode,
   type SettleWay,
 } from '@vyavora/contracts';
@@ -30,6 +36,7 @@ import { CollectionsService } from '../commerce/collections.service';
 import { CounterpartiesService } from '../commerce/counterparties.service';
 import { ExpensesService } from '../commerce/expenses.service';
 import { InventoryService } from '../commerce/inventory.service';
+import { MoneyService } from '../commerce/money.service';
 import { ParityService } from '../commerce/parity.service';
 import { ProcurementService } from '../commerce/procurement.service';
 import { PaymentRequestsService } from '../commerce/payment-requests.service';
@@ -52,7 +59,18 @@ export const WRITE_TOOL_ACTIONS: Record<string, AgentActionType> = {
   pause_customer_reminders: 'REMINDER_PAUSE',
   settle_customer_answer: 'ANSWER_SETTLEMENT',
   switch_off_customer_links: 'LINKS_OFF',
+  prepare_sales_return: 'SALES_RETURN',
+  prepare_money_move: 'MONEY_MOVE',
+  prepare_price_change: 'PRICE_CHANGE',
 };
+
+const allowed = (policy: AgentPolicy, type: AgentActionType) => policy.enabled && policy.actions[type].mode !== 'PROHIBITED';
+
+/** Reading is always possible; a write only while the owner allows that kind of action. */
+export function mayOffer(policy: AgentPolicy, tool: AgentToolDefinition): boolean {
+  const type = WRITE_TOOL_ACTIONS[tool.id];
+  return !type || allowed(policy, type);
+}
 
 /** Whoever approves must hold the permission needed to do the same thing by hand. */
 export function permissionsFor(type: AgentActionType): readonly string[] {
@@ -105,6 +123,7 @@ export class AgentActionsService {
     @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
     @Inject(PurchasesService) private readonly purchases: PurchasesService,
+    @Inject(MoneyService) private readonly money: MoneyService,
     @Inject(RemindersService) private readonly reminders: RemindersService,
     @Inject(AnswersService) private readonly answers: AnswersService,
     @Inject(TotpService) private readonly totp: TotpService,
@@ -126,7 +145,7 @@ export class AgentActionsService {
         .limit(1),
     );
     const parsed = AgentPolicySchema.safeParse(row?.configJson ?? {});
-    const autonomous = parsed.success && Object.values(parsed.data.actions).some((a) => a.mode !== 'APPROVAL_REQUIRED');
+    const autonomous = parsed.success && Object.values(parsed.data.actions).some((a) => a.mode === 'AUTONOMOUS_WITHIN_POLICY');
     return {
       // Autonomous posting is not built, so a policy asking for it is treated as broken.
       policy: parsed.success && !autonomous ? parsed.data : AgentPolicySchema.parse({ enabled: false }),
@@ -210,6 +229,28 @@ export class AgentActionsService {
       return { customerId: args['customerId'], paused: true, ...(args['until'] ? { until: args['until'] } : {}), ...(args['reason'] ? { reason: args['reason'] } : {}) };
     }
     if (type === 'LINKS_OFF') return { customerId: args['customerId'] };
+    if (type === 'SALES_RETURN') {
+      return {
+        saleId: args['saleId'],
+        returnDate: today,
+        reason: args['reason'],
+        ...(args['refundMode'] ? { refundMode: args['refundMode'] } : {}),
+        lines: (args['lines'] as Input[]).map((l) => ({ saleLineId: l['saleLineId'], quantity: l['quantity'], disposition: l['goods'] })),
+      };
+    }
+    if (type === 'MONEY_MOVE') {
+      return parseWithZod(MoneyMoveSchema, {
+        kind: args['kind'], date: today, amountPaise: rupeesToPaise(args['amountRupees']),
+        ...(args['place'] ? { place: args['place'] } : {}), ...(args['note'] ? { note: args['note'] } : {}),
+      });
+    }
+    if (type === 'PRICE_CHANGE') {
+      const { product, variant } = await this.pricedItem(ctx.businessId, args['variantId']);
+      return {
+        productId: product.id, variantId: variant.id,
+        fromPricePaise: variant.sellingPricePaise, sellingPricePaise: rupeesToPaise(args['priceRupees']),
+      };
+    }
     if (type === 'ANSWER_SETTLEMENT') return { answerId: args['answerId'], as: args['as'] };
     return {
       stocktakeDate: today,
@@ -221,6 +262,15 @@ export class AgentActionsService {
 
   private caller({ businessId, userId, permissions }: ActionActor, correlationId = 'assistant') {
     return { businessId, actorId: userId, permissions, correlationId };
+  }
+
+  /** An item sold in several variants has a price for each, and those are changed on screen. */
+  private async pricedItem(businessId: string, variantId: string) {
+    const { products } = await this.catalog.listProducts(businessId);
+    const product = products.find((p) => p.variants.some((v) => v.id === variantId));
+    if (!product) throw notFound('Item');
+    if (product.variants.length > 1) throw invalid(`${product.name} is sold in several variants. Change its prices on the item's own screen`);
+    return { product, variant: product.variants[0]! };
   }
 
   private async purchaseCosts(businessId: string): Promise<Map<string, number>> {
@@ -394,6 +444,61 @@ export class AgentActionsService {
         warnings: ['It records no money', SETTLE_NOTES[payload['as'] as SettleWay]],
       };
     }
+    if (type === 'SALES_RETURN') {
+      const { saleId, ...body } = payload;
+      const sale = await this.parity.getSaleDetail(businessId, saleId);
+      const result = await this.sales.createReturn(businessId, saleId, actor.userId, 'assistant', body, undefined, true);
+      const lines = new Map(sale.lines.map((l) => [l.id, l]));
+      return {
+        title: 'Take goods back',
+        amountPaise: result.totalPaise,
+        rows: [
+          row('Bill', `${sale.invoiceNumber}, ${sale.saleDate}`),
+          row('Customer', sale.customerName ?? sale.buyerName ?? 'Walk-in'),
+          ...(payload['lines'] as Input[]).map((l) =>
+            row(`${lines.get(l['saleLineId'])!.description} × ${qtyText(l['quantity'])}`, l['disposition'] === 'RESTOCK' ? 'Back to stock' : 'Damaged, not back to stock')),
+          row('Worth, with GST', rupees(result.totalPaise)),
+          ...(result.arAppliedPaise ? [row('Taken off what they owe', rupees(result.arAppliedPaise))] : []),
+          ...(result.refundMode === 'STORE_CREDIT' ? [row('Kept as their advance', rupees(result.refundPaise))] : []),
+          ...(result.refundMode && result.refundMode !== 'STORE_CREDIT' ? [row(`Give back by ${REFUND_LABELS[result.refundMode]}`, rupees(result.refundPaise))] : []),
+          row('Why', payload['reason']),
+          row('Date', payload['returnDate']),
+        ],
+        warnings: ['Approve only after you have the goods', ...result.warnings],
+      };
+    }
+    if (type === 'MONEY_MOVE') {
+      const today = getCurrentIstDateString();
+      const from = payload['place'] === 'BANK' ? 'bank' : 'cash';
+      // The balance itself is not shown: it moves with every bill, and would cancel the approval each time.
+      const short = payload['kind'] !== 'OWNER_ADDED' && (await this.money.book(businessId, today, today))[from].endPaise < payload['amountPaise'];
+      return {
+        title: MOVE_LABELS[payload['kind'] as MoneyMoveKind],
+        amountPaise: payload['amountPaise'],
+        rows: [
+          row('Amount', rupees(payload['amountPaise'])),
+          ...(payload['place'] ? [row(payload['kind'] === 'OWNER_ADDED' ? 'Goes into' : 'Comes from', from === 'bank' ? 'Bank' : 'Cash drawer')] : []),
+          ...(payload['note'] ? [row('Note', payload['note'])] : []),
+          row('Date', payload['date']),
+        ],
+        warnings: short ? [`This is more than the books show in the ${from === 'bank' ? 'bank' : 'cash drawer'}`] : [],
+      };
+    }
+    if (type === 'PRICE_CHANGE') {
+      const { product, variant } = await this.pricedItem(businessId, payload['variantId']);
+      if (payload['sellingPricePaise'] <= 0) throw invalid('The price has to be more than zero');
+      if (payload['sellingPricePaise'] === variant.sellingPricePaise) throw conflict(`${product.name} already sells for ${rupees(variant.sellingPricePaise)}`);
+      return {
+        title: 'Change a selling price',
+        // No money moves, so the limit for a second approver does not apply.
+        amountPaise: null,
+        rows: [
+          row('Item', product.name), row('Price now', rupees(variant.sellingPricePaise)), row('New price', rupees(payload['sellingPricePaise'])),
+          row('GST', variant.priceIncludesTax ? 'Included in the price' : 'Added to the price'),
+        ],
+        warnings: ['Bills already made do not change'],
+      };
+    }
     const names = await this.variantNames(businessId);
     const nameOf = (id: string) => {
       const name = names.get(id);
@@ -428,6 +533,7 @@ export class AgentActionsService {
   async prepare(ctx: AgentContext & { email: string }, type: AgentActionType, args: Input) {
     const { policy, version } = await this.getPolicy(ctx.businessId);
     if (!policy.enabled) throw forbidden('Preparing actions is switched off for this business');
+    if (!allowed(policy, type)) throw forbidden('The owner does not allow the assistant to prepare this. Enter it from the usual screen.');
     const payload = await this.toPayload(ctx, type, args);
     const preview = await this.describe(ctx, type, payload);
     const [row] = await this.db.withTenant(ctx.businessId, async (tx) => {
@@ -576,7 +682,7 @@ export class AgentActionsService {
         await this.close(actor, row, row.status, 'EXPIRED', 'TTL');
         throw conflict('This action has expired. Ask the assistant to prepare it again.');
       }
-      if (!policy.enabled || version !== row.policyVersion) {
+      if (!allowed(policy, type) || version !== row.policyVersion) {
         await this.close(actor, row, row.status, 'EXPIRED', 'POLICY_CHANGED');
         throw conflict('The agent policy changed. Ask the assistant to prepare this again.');
       }
@@ -699,6 +805,25 @@ export class AgentActionsService {
       case 'LINKS_OFF': {
         await this.reminders.switchOffLinks({ businessId, actorId: userId, correlationId: row.runId }, payload['customerId']);
         return done('business_customer', payload['customerId'], null);
+      }
+      case 'SALES_RETURN': {
+        const { saleId, ...body } = payload;
+        const r = await this.sales.createReturn(businessId, saleId, userId, row.runId, body, key);
+        return done('sales_return', r.id, r.creditNoteNumber);
+      }
+      case 'MONEY_MOVE': {
+        const r = await this.money.move({ businessId, actorId: userId, correlationId: row.runId }, payload, key);
+        return done('money_move', r.id, r.number);
+      }
+      case 'PRICE_CHANGE': {
+        const { productId, variantId, fromPricePaise, sellingPricePaise } = payload;
+        // A retry after an unknown outcome must not undo a price someone set in the meantime.
+        const now = (await this.pricedItem(businessId, variantId)).variant.sellingPricePaise;
+        if (now !== sellingPricePaise) {
+          if (now !== fromPricePaise) throw conflict('The price changed since this was prepared');
+          await this.parity.updateProduct(businessId, productId, userId, row.runId, { sellingPricePaise });
+        }
+        return done('product_variant', variantId, null);
       }
       case 'ANSWER_SETTLEMENT': {
         const { answerId, as } = payload;
