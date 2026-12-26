@@ -310,7 +310,7 @@ App lock with fingerprint or PIN; app in Hindi; cash given to a customer; cash t
 | Locked phone | Counts only once anything besides customer answers is in it: no names, no totals |
 | Browser push | Later: it needs the https server |
 
-The order after this is the business card, then the app in Hindi.
+The order after this was the business card, then the app in Hindi. On 26 December 2026 Hindi was put off to its own branch, until somebody needs it.
 
 ### As built, morning summary (26 December 2026)
 
@@ -335,6 +335,13 @@ The order after this is the business card, then the app in Hindi.
 - It can be written in English and Hindi letters. Small pictures (emoji) are left out. With other letters the page says which detail has them, and makes no card.
 - Assistant: `get_business_card` tells what is on the card, what is missing and where to share it. It cannot send it.
 - Code: `shop-card.ts` in the API, routes `commerce/business-card` and `commerce/business-card.png`. New packages: `@resvg/resvg-js` makes the picture, `fontkit` places the letters (already used by the bill PDFs). No migration.
+
+### As built, help guides (26 December 2026)
+
+- Main, with the help guides and walkthroughs, is joined into `feat/collect-dues`.
+- Eleven new guides: collecting dues, promised dates, statements, UPI QR payments, reminding a customer, customer answers, adding the shop's QR, automatic reminders, the morning summary, app lock and the business card. The credit sale guide now mentions the pay-by date.
+- They open from `?` on each new screen, from Help and from quick search. They have no walkthrough on the real screen yet.
+- App lock is only on the phone, and its guide on web says so.
 
 ## 4. What you need to do
 

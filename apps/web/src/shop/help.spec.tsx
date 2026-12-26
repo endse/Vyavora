@@ -70,7 +70,7 @@ describe('help', () => {
   it('lists every guide in groups, and finds one by another word for it', () => {
     open('/help');
     expect(screen.getAllByRole('link').filter((l) => l.getAttribute('href')?.startsWith('/help/'))).toHaveLength(GUIDES.length);
-    fireEvent.change(screen.getByRole('searchbox', { name: HELP_WORDS.search }), { target: { value: 'whatsapp' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: HELP_WORDS.search }), { target: { value: 'printer' } });
     const found = screen.getAllByRole('link').filter((l) => l.getAttribute('href')?.startsWith('/help/'));
     expect(found.map((l) => l.textContent)).toEqual([guideOf('share-bill')!.title]);
     fireEvent.click(found[0]!);

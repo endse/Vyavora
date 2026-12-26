@@ -27,6 +27,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Read how to do each job, with drawn pictures | Yes | Yes | Help 1 | `?` on every screen, the Help page, and quick search. |
 | Be shown a job step by step on the real screen | Yes | Yes | Help 2 | New bill, receive payment, add purchase, paper bills, add item, add expense and day end. |
 | Take a short tour of the app | Yes | Yes | Help 2 | Offered once on Today, then always in Help. |
+| Help for collecting dues, promised dates, statements, UPI QR, reminders, customer answers, morning summary, app lock and the business card | Yes | Yes | Dues 5 | App lock is only on the phone; on web its guide says so. |
 
 ## Products, customers and suppliers
 
