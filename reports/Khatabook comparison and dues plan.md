@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock, cash taken out of the bank and the morning summary are built. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock, cash taken out of the bank and the morning summary are built. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **Pushes to the owner's phone work through Firebase. No message to a customer has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
 
 ## Context
 
@@ -323,7 +323,7 @@ The order after this is the business card, then the app in Hindi.
 - An owner who never closes a day hears about the last one every working morning, because each day is a new one.
 - Assistant: `get_morning_summary` reads the same counts. It cannot send.
 - Code: `morning.service.ts`, `notifications.service.ts`, migration `0024_morning_summary.sql`. Tests: `morning.e2e-spec.ts`.
-- **Not proved yet:** a real push through Firebase. It needs the second Android app in the Firebase project and a full build.
+- **Real pushes work:** on 26 December 2026 the server sent a customer answer and a morning summary through Firebase to the owner's phone (Android 15), with the app open, in the background and closed, and with the phone locked. Each opened the right page.
 
 ## 4. What you need to do
 
