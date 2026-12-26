@@ -6,6 +6,7 @@ import { BooksController } from '../commerce/books.controller';
 import { CommerceController } from '../commerce/commerce.controller';
 import { PaymentRequestsController } from '../commerce/payment-requests.controller';
 import { PurchasesController } from '../commerce/purchases.controller';
+import { CustomerPageController } from '../messaging/customer-page.controller';
 import { MessagingController } from '../messaging/messaging.controller';
 import { PayController } from '../messaging/pay.controller';
 
@@ -62,7 +63,7 @@ const COVERAGE: Record<string, Cover> = {
   'POST commerce/reminders/send': tool('send_customer_reminder'),
   'GET commerce/customers/:customerId/messages': tool('list_customer_messages'),
   'PUT commerce/customers/:customerId/reminder-pause': tool('pause_customer_reminders'),
-  'POST commerce/customers/:customerId/links/switch-off': none('Planned with the customer page (stage 3b)'),
+  'POST commerce/customers/:customerId/links/switch-off': tool('switch_off_customer_links'),
   'GET commerce/customers/:customerId/unpaid-bills.pdf': none(PAPER),
   'GET commerce/answers': tool('list_customer_answers'),
   'GET commerce/answers/:id': tool('list_customer_answers'),
@@ -81,6 +82,15 @@ const COVERAGE: Record<string, Cover> = {
   'POST pay/:token/later': none(CUSTOMER_PAGE),
   'POST pay/:token/answers/:answerId/number': none(CUSTOMER_PAGE),
   'POST pay/:token/answers/:answerId/photo': none(CUSTOMER_PAGE),
+  'POST pay/:token/my/code': none(CUSTOMER_PAGE),
+  'POST pay/:token/my/open': none(CUSTOMER_PAGE),
+  'GET pay/:token/my/page': none(CUSTOMER_PAGE),
+  'GET pay/:token/my/history': none(CUSTOMER_PAGE),
+  'GET pay/:token/my/bills/:saleId.pdf': none(CUSTOMER_PAGE),
+  'GET pay/:token/my/unpaid-bills.pdf': none(CUSTOMER_PAGE),
+  'GET pay/:token/my/statement.pdf': none(CUSTOMER_PAGE),
+  'PUT pay/:token/my/settings': none(CUSTOMER_PAGE),
+  'POST pay/:token/my/leave': none(CUSTOMER_PAGE),
 
   // Suppliers and purchases
   'GET commerce/suppliers': tool('search_suppliers'),
@@ -187,7 +197,7 @@ const COVERAGE: Record<string, Cover> = {
 };
 
 function routes(): string[] {
-  return [CommerceController, PurchasesController, BooksController, PaymentRequestsController, MessagingController, PayController].flatMap((controller) => {
+  return [CommerceController, PurchasesController, BooksController, PaymentRequestsController, MessagingController, PayController, CustomerPageController].flatMap((controller) => {
     const base = Reflect.getMetadata('path', controller) as string;
     return Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
       if (name === 'constructor') return [];

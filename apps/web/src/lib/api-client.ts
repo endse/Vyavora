@@ -1,3 +1,5 @@
+import { PAGE_SESSION_HEADER } from '@vyavora/contracts';
+
 export interface ResponseMeta {
   correlationId: string;
   timestamp: string;
@@ -84,6 +86,8 @@ interface ApiRequestOptions {
   businessId?: string;
   body?: unknown;
   idempotencyKey?: string;
+  /** A customer's own page. Never sent together with `token`, so it can never use the owner's sign-in. */
+  pageSession?: string;
   baseUrl?: string;
   fetchImpl?: typeof fetch;
 }
@@ -175,6 +179,7 @@ async function sendRaw(path: string, options: ApiRequestOptions): Promise<Respon
   const headers: Record<string, string> = { accept: 'application/json' };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.businessId) headers['x-business-id'] = options.businessId;
+  if (options.pageSession) headers[PAGE_SESSION_HEADER] = options.pageSession;
   if (options.idempotencyKey) headers['idempotency-key'] = options.idempotencyKey;
   // The browser itself writes the content type of a form with files.
   const isForm = options.body instanceof FormData;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CHANNEL_LABELS, payByDate, type CustomerPromise, type MessageLanguage, type ReminderChannel } from './collections.js';
+import { CHANNEL_LABELS, MESSAGE_LANGUAGES, payByDate, type CustomerPromise, type MessageLanguage, type ReminderChannel } from './collections.js';
 import { normalizePhone } from './commerce.js';
 import { IsoDateSchema } from './dates.js';
 import { formatPaiseToInr, PositivePaiseSchema } from './money.js';
@@ -37,6 +37,9 @@ export const ReminderRulesSchema = z
     toHour: z.number().int().min(1).max(24).default(19),
     /** The least a customer may pay on the payment page when not paying everything. */
     minPartPaise: PositivePaiseSchema.default(10_000),
+    /** Send each new bill to the customer, and tell them when a payment is recorded. */
+    sendBills: z.boolean().default(false),
+    sendPayments: z.boolean().default(false),
     /** Until this is on, only the contacts on the test list receive anything. */
     live: z.boolean().default(false),
     testContacts: z.array(testContact).max(20).default([]),
@@ -50,6 +53,8 @@ export const DEFAULT_REMINDER_RULES: ReminderRules = ReminderRulesSchema.parse({
 export interface RulesForm {
   on: boolean;
   live: boolean;
+  sendBills: boolean;
+  sendPayments: boolean;
   /** Empty for no reminder before the date. */
   daysBefore: string;
   daysAfter: string;
@@ -63,7 +68,7 @@ export interface RulesForm {
   testContacts: string;
 }
 export const rulesForm = (r: ReminderRules): RulesForm => ({
-  on: r.on, live: r.live, daysBefore: r.daysBefore === null ? '' : String(r.daysBefore), daysAfter: String(r.daysAfter), gapDays: String(r.gapDays),
+  on: r.on, live: r.live, sendBills: r.sendBills, sendPayments: r.sendPayments, daysBefore: r.daysBefore === null ? '' : String(r.daysBefore), daysAfter: String(r.daysAfter), gapDays: String(r.gapDays),
   maxCount: String(r.maxCount), minDue: rupeesText(r.minDuePaise), minPart: rupeesText(r.minPartPaise), fromHour: r.fromHour, toHour: r.toHour,
   testContacts: r.testContacts.join('\n'),
 });
@@ -81,7 +86,7 @@ export function readRules(form: RulesForm): { ok: true; rules: ReminderRules } |
   };
   try {
     const read = ReminderRulesSchema.safeParse({
-      on: form.on, live: form.live, daysBefore: form.daysBefore.trim() ? days(form.daysBefore, 'Days before', 0, 30) : null,
+      on: form.on, live: form.live, sendBills: form.sendBills, sendPayments: form.sendPayments, daysBefore: form.daysBefore.trim() ? days(form.daysBefore, 'Days before', 0, 30) : null,
       daysAfter: days(form.daysAfter, 'Days late', 1, 90), gapDays: days(form.gapDays, 'Days between', 1, 60), maxCount: days(form.maxCount, 'Most reminders', 1, 20),
       minDuePaise: rupees(form.minDue, 'Smallest due'), minPartPaise: rupees(form.minPart, 'Smallest part payment'), fromHour: form.fromHour, toHour: form.toHour,
       testContacts: form.testContacts.split(/[\n,]/).map((c) => c.trim()).filter(Boolean),
@@ -115,7 +120,7 @@ export type SkipReason = (typeof SKIP_REASONS)[number];
 export const SKIP_WORDS: Record<SkipReason, string> = {
   NOTHING_DUE: 'They owe nothing now',
   RULES_OFF: 'Automatic reminders are off for the shop',
-  NO_PERMISSION: 'They have not agreed to WhatsApp, SMS or email',
+  NO_PERMISSION: 'They have not agreed to WhatsApp or email',
   REMINDERS_OFF: 'Reminders are off for this customer',
   PAUSED: 'You paused their reminders',
   ANSWER_WAITING: 'They answered, and you have not settled it yet',
@@ -208,9 +213,9 @@ export function skipText(check: { reason: SkipReason; on: string | null }): stri
 
 // --- Messages ---
 
-export const MESSAGE_KINDS = ['REMINDER', 'NOT_RECEIVED'] as const;
+export const MESSAGE_KINDS = ['REMINDER', 'NOT_RECEIVED', 'BILL', 'PAYMENT'] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
-export const MESSAGE_KIND_LABELS: Record<MessageKind, string> = { REMINDER: 'Reminder', NOT_RECEIVED: 'Payment not received' };
+export const MESSAGE_KIND_LABELS: Record<MessageKind, string> = { REMINDER: 'Reminder', NOT_RECEIVED: 'Payment not received', BILL: 'Bill', PAYMENT: 'Payment recorded' };
 
 export const MESSAGE_STATUSES = ['SENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'UNKNOWN', 'SKIPPED'] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
@@ -252,8 +257,13 @@ export interface ReminderStatus {
   pause: { until: string | null; reason: string | null } | null;
   /** Payment links that still open. */
   openLinks: number;
+  /** When they last opened their own page with a code, and whether they are on it now. */
+  lastSignIn: { at: string; channel: ReminderChannel; now: boolean } | null;
 }
 export interface CustomerMessages { status: ReminderStatus; messages: CustomerMessage[] }
+
+export const signInText = (last: ReminderStatus['lastSignIn'], when: (at: string) => string): string =>
+  !last ? 'They have not opened their own page yet.' : last.now ? 'They are on their own page now.' : `They last opened their own page ${when(last.at)}, with a code by ${CHANNEL_LABELS[last.channel]}.`;
 
 /** One plain line on what happens next. */
 export function reminderStatusText({ auto, byHand }: Pick<ReminderStatus, 'auto' | 'byHand'>): string {
@@ -269,7 +279,7 @@ export const ReviewRemindersSchema = z.object({ customerIds: z.array(z.string().
 export const SendRemindersSchema = z
   .object({
     customerIds: z.array(z.string().uuid()).min(1).max(100),
-    /** Adds the PDF of unpaid bills even when they had it before. Not possible by SMS. */
+    /** Adds the PDF of unpaid bills even when they had it before. */
     withPdf: z.boolean().optional(),
   })
   .strict();
@@ -295,30 +305,79 @@ export const PauseRemindersSchema = z
   })
   .strict();
 
-export interface MessageFacts { customer: string; shop: string; amountPaise: number; link: string; withPdf: boolean }
+export interface MessageFacts {
+  customer: string;
+  shop: string;
+  /** What is due, was billed or was paid, by the kind of message. */
+  amountPaise: number;
+  link: string;
+  withPdf: boolean;
+  /** Everything they owe now. Only a bill or a payment says it. */
+  duePaise?: number;
+}
+type Words = Record<'customer' | 'shop' | 'amount' | 'link' | 'due', string>;
 
-/** The fixed wording. Meta and the SMS operators approve exactly this, so a change here needs their approval again. */
-export function messageText(kind: MessageKind, language: MessageLanguage, channel: ReminderChannel, f: MessageFacts): string {
-  const amount = formatPaiseToInr(f.amountPaise);
-  const lines =
-    language === 'HI'
-      ? kind === 'REMINDER'
-        ? [`नमस्ते ${f.customer}, ${f.shop} में आपके ${amount} बाकी हैं।`, f.withPdf && 'बाकी बिल साथ में हैं।', `भुगतान करने या जवाब देने के लिए: ${f.link}`]
-        : [`नमस्ते ${f.customer}, ${f.shop} को ${amount} अभी तक नहीं मिले हैं। कृपया अपने बैंक से पता करें।`, `जवाब देने के लिए: ${f.link}`]
-      : kind === 'REMINDER'
-        ? [`Namaste ${f.customer}, ${amount} is due at ${f.shop}.`, f.withPdf && 'Your unpaid bills are attached.', `To pay or reply: ${f.link}`]
-        : [`Namaste ${f.customer}, ${f.shop} has not received ${amount} yet. Please check with your bank.`, `To reply: ${f.link}`];
+/** The fixed wording. Meta approves exactly this, so a change here needs its approval again. */
+function messageLines(kind: MessageKind, language: MessageLanguage, channel: ReminderChannel, w: Words, withPdf: boolean): string {
+  const lines: Record<MessageKind, Record<MessageLanguage, Array<string | false>>> = {
+    REMINDER: {
+      EN: [`Namaste ${w.customer}, ${w.amount} is due at ${w.shop}.`, withPdf && 'Your unpaid bills are attached.', `To pay or reply: ${w.link}`],
+      HI: [`नमस्ते ${w.customer}, ${w.shop} में आपके ${w.amount} बाकी हैं।`, withPdf && 'बाकी बिल साथ में हैं।', `भुगतान करने या जवाब देने के लिए: ${w.link}`],
+    },
+    NOT_RECEIVED: {
+      EN: [`Namaste ${w.customer}, ${w.shop} has not received ${w.amount} yet. Please check with your bank.`, `To reply: ${w.link}`],
+      HI: [`नमस्ते ${w.customer}, ${w.shop} को ${w.amount} अभी तक नहीं मिले हैं। कृपया अपने बैंक से पता करें।`, `जवाब देने के लिए: ${w.link}`],
+    },
+    BILL: {
+      EN: [`Namaste ${w.customer}, your bill of ${w.amount} from ${w.shop} is attached.`, `Total due now: ${w.due}.`, `To see your bills or pay: ${w.link}`],
+      HI: [`नमस्ते ${w.customer}, ${w.shop} से आपका ${w.amount} का बिल साथ में है।`, `अभी कुल बाकी: ${w.due}।`, `बिल देखने या भुगतान करने के लिए: ${w.link}`],
+    },
+    PAYMENT: {
+      EN: [`Namaste ${w.customer}, ${w.shop} has recorded your payment of ${w.amount}. Thank you.`, `Total due now: ${w.due}.`, `To see your bills: ${w.link}`],
+      HI: [`नमस्ते ${w.customer}, ${w.shop} ने आपका ${w.amount} का भुगतान दर्ज कर लिया है। धन्यवाद।`, `अभी कुल बाकी: ${w.due}।`, `बिल देखने के लिए: ${w.link}`],
+    },
+  };
   const stop =
     channel === 'EMAIL'
       ? language === 'HI' ? 'ये ईमेल बंद करने के लिए दुकान को बताएँ।' : 'To stop these emails, tell the shop.'
       : language === 'HI' ? 'बंद करने के लिए STOP लिखकर भेजें।' : 'Reply STOP to stop.';
-  return [...lines, stop].filter(Boolean).join('\n');
+  return [...lines[kind][language], stop].filter(Boolean).join('\n');
 }
 
-export const messageSubject = (kind: MessageKind, language: MessageLanguage, shop: string): string =>
-  language === 'HI'
-    ? kind === 'REMINDER' ? `${shop}: बाकी रकम` : `${shop}: भुगतान नहीं मिला`
-    : kind === 'REMINDER' ? `${shop}: amount due` : `${shop}: payment not received`;
+export const messageText = (kind: MessageKind, language: MessageLanguage, channel: ReminderChannel, { customer, shop, amountPaise, link, withPdf, duePaise = 0 }: MessageFacts): string =>
+  messageLines(kind, language, channel, { customer, shop, link, amount: formatPaiseToInr(amountPaise), due: formatPaiseToInr(Math.max(0, duePaise)) }, withPdf);
+
+const SUBJECTS: Record<MessageKind, Record<MessageLanguage, string>> = {
+  REMINDER: { EN: 'amount due', HI: 'बाकी रकम' },
+  NOT_RECEIVED: { EN: 'payment not received', HI: 'भुगतान नहीं मिला' },
+  BILL: { EN: 'your bill', HI: 'आपका बिल' },
+  PAYMENT: { EN: 'payment recorded', HI: 'भुगतान दर्ज हुआ' },
+};
+export const messageSubject = (kind: MessageKind, language: MessageLanguage, shop: string): string => `${shop}: ${SUBJECTS[kind][language]}`;
+
+// --- WhatsApp templates ---
+
+/** Meta approves each name once per language. The server sends by these names, with the values in this order. */
+export const whatsAppTemplateName = (kind: MessageKind, withPdf: boolean): string =>
+  ({ REMINDER: withPdf ? 'payment_reminder_bills' : 'payment_reminder', NOT_RECEIVED: 'payment_not_received', BILL: 'new_bill', PAYMENT: 'payment_recorded' })[kind];
+export const WHATSAPP_CODE_TEMPLATE = 'page_code';
+export const whatsAppLanguage = (language: MessageLanguage): string => (language === 'HI' ? 'hi' : 'en');
+const saysDue = (kind: MessageKind): boolean => kind === 'BILL' || kind === 'PAYMENT';
+export const whatsAppValues = (kind: MessageKind, w: Words): string[] => [w.customer, w.amount, w.shop, w.link, ...(saysDue(kind) ? [w.due] : [])];
+
+export interface WhatsAppTemplate { name: string; language: string; withPdf: boolean; body: string; example: string[] }
+/** Every template to submit, made from the same words as the messages, so the two cannot differ. */
+export function whatsAppTemplates(): WhatsAppTemplate[] {
+  const place: Words = { customer: '{{1}}', amount: '{{2}}', shop: '{{3}}', link: '{{4}}', due: '{{5}}' };
+  const example: Words = { customer: 'Ramesh Kumar', amount: '₹500.00', shop: 'Test Kirana', link: 'https://example.com/pay/abc123', due: '₹1,200.00' };
+  const kinds: Array<[MessageKind, boolean]> = [['REMINDER', false], ['REMINDER', true], ['NOT_RECEIVED', false], ['BILL', true], ['PAYMENT', false]];
+  return kinds.flatMap(([kind, withPdf]) =>
+    MESSAGE_LANGUAGES.map((language) => ({
+      name: whatsAppTemplateName(kind, withPdf), language: whatsAppLanguage(language), withPdf,
+      body: messageLines(kind, language, 'WHATSAPP', place, withPdf), example: whatsAppValues(kind, example),
+    })),
+  );
+}
 
 /** Whether a reply asks to stop, in either language. */
 export const isStopReply = (text: string): boolean => /^\W*(stop|unsubscribe|band karo|बंद|बंद करो|रोको)\W*$/iu.test(text.trim());
@@ -327,7 +386,9 @@ export const REMINDER_WORDS = {
   hours: 'Reminders go only between these hours, Indian time.',
   live: 'Until this is on, only the people on the test list below get anything. Switch it on when these books are the ones you really use.',
   part: 'The least a customer may pay on the payment page when not paying everything.',
+  bills: 'Goes with the PDF, only to customers who agreed to WhatsApp or email. Bills made at night go at 8 am.',
+  payments: 'Says how much was recorded and what is still due.',
   one: 'A customer gets at most one reminder a day, however it is sent.',
   unknown: 'The answer from the sending service was not clear, so it is not sent again.',
-  linksOff: 'Their old payment links stop working at once. The next reminder has a new one.',
+  linksOff: 'Their old payment links stop working at once, and their own page closes. The next message has a new link.',
 } as const;

@@ -1,6 +1,6 @@
 import {
-  CHANNEL_LABELS, MESSAGE_KIND_LABELS, MESSAGE_STATUS_LABELS, REMINDER_CHANNELS, REMINDER_WORDS, SENDER_LABELS, hourText, messageLine, payByDate, readRules, reminderStatusText, rulesForm,
-  sentSummary, skipText, whenAsked,
+  CHANNEL_LABELS, MESSAGE_KIND_LABELS, MESSAGE_STATUS_LABELS, OFFERED_CHANNELS, REMINDER_WORDS, SENDER_LABELS, hourText, messageLine, payByDate, readRules, reminderStatusText, rulesForm,
+  sentSummary, signInText, skipText, whenAsked,
   type CustomerMessage, type CustomerMessages, type ReminderReview, type ReminderRulesView, type RulesForm, type SentReminder,
 } from '@vyavora/contracts';
 import { ChevronDown, FileText, Pause, Play, Send } from 'lucide-react-native';
@@ -59,6 +59,7 @@ export function MessagesCard({ customerId, name, owedPaise }: { customerId: stri
             )}
           </View>
           {owedPaise > 0 && <Btn label="Unpaid bills PDF" icon={FileText} onPress={() => setOpen('PDF')} />}
+          <Text style={ui.muted}>{signInText(status.lastSignIn, whenAsked)}</Text>
           {status.openLinks > 0 && (
             <View style={styles.tight}>
               <Btn label={`Switch off ${status.openLinks} payment ${status.openLinks === 1 ? 'link' : 'links'}`} look="quiet" disabled={busy} onPress={() => void change('POST', '/links/switch-off', {}, 'Payment links switched off')} />
@@ -215,7 +216,7 @@ export function SendScreen({ customerIds, onClose }: { customerIds: string[]; on
               );
             })}
           </View>
-          {chosen.length > 0 && <SwitchRow label="Add the PDF of unpaid bills" hint="The first reminder has it anyway. SMS cannot carry it." value={withPdf} onChange={setWithPdf} />}
+          {chosen.length > 0 && <SwitchRow label="Add the PDF of unpaid bills" hint="The first reminder has it anyway." value={withPdf} onChange={setWithPdf} />}
           {error !== '' && <Notice look="problem">{`${error} Nobody gets two reminders on one day, so you can try again.`}</Notice>}
           <SubmitButton label={one ? 'Send' : `Send ${chosen.length}`} busyLabel="Sending…" busy={sending} disabled={chosen.length === 0} onPress={() => void send()} />
         </>
@@ -229,13 +230,14 @@ export function ReminderRulesCard(): ReactElement {
   const { data, error, reload } = useLoad<ReminderRulesView>('/commerce/reminders/rules');
   const [open, setOpen] = useState(false);
   return (
-    <Card title="Reminders to customers">
+    <Card title="Messages to customers">
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : (
         <>
           <Text style={ui.muted}>
-            {data.rules.on ? `On, from ${hourText(data.rules.fromHour)} to ${hourText(data.rules.toHour)}.` : 'Off. You can still send one by hand.'}
+            {data.rules.on ? `Reminders are on, from ${hourText(data.rules.fromHour)} to ${hourText(data.rules.toHour)}.` : 'Reminders are off. You can still send one by hand.'}
+            {` New bills: ${data.rules.sendBills ? 'sent' : 'not sent'}. Payments: ${data.rules.sendPayments ? 'sent' : 'not sent'}.`}
             {!data.rules.live && ' Only the test list gets anything.'}
           </Text>
           <Btn label="Change reminder rules" onPress={() => setOpen(true)} />
@@ -307,10 +309,12 @@ function Rules({ view, onClose }: { view: ReminderRulesView; onClose: () => void
       <HourChoice label="Send from" value={form.fromHour} onChange={(fromHour) => put({ fromHour })} />
       <HourChoice label="Send until" value={form.toHour} from={1} to={24} onChange={(toHour) => put({ toHour })} />
       <Text style={ui.rowSub}>{REMINDER_WORDS.hours}</Text>
+      <SwitchRow label="Send each new bill" hint={REMINDER_WORDS.bills} value={form.sendBills} onChange={(sendBills) => put({ sendBills })} />
+      <SwitchRow label="Say when a payment is recorded" hint={REMINDER_WORDS.payments} value={form.sendPayments} onChange={(sendPayments) => put({ sendPayments })} />
       <SwitchRow label="Send to real customers" hint={REMINDER_WORDS.live} value={form.live} onChange={(live) => put({ live })} />
       {!form.live && <Field label="Test list" multiline autoCapitalize="none" autoCorrect={false} hint="Phone number or email, one on each line." value={form.testContacts} onChangeText={(testContacts) => put({ testContacts })} />}
       <View style={styles.tight}>
-        {REMINDER_CHANNELS.map((c) => (
+        {OFFERED_CHANNELS.map((c) => (
           <View key={c} accessible style={ui.sumRow}>
             <Text style={ui.muted}>{CHANNEL_LABELS[c]}</Text>
             <Text style={ui.sumText}>{SENDER_LABELS[view.senders[c]]}</Text>

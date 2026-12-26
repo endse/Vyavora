@@ -15,6 +15,7 @@ import {
   type CustomerPromise,
   type MessageLanguage,
   type ReminderChannel,
+  type SetContactSettingsDto,
   type SetPromiseDto,
   type SimilarCustomer,
 } from '@vyavora/contracts';
@@ -133,9 +134,18 @@ export class CollectionsService {
 
   async setContactSettings(actor: Actor, customerId: string, rawBody: unknown): Promise<ContactSettings> {
     const dto = parseWithZod(SetContactSettingsSchema, rawBody);
-    const { businessId, actorId, correlationId } = actor;
-    return this.db.withTenant(businessId, async (tx) => {
-      const customer = await this.customerInTx(tx, businessId, customerId, true);
+    return this.db.withTenant(actor.businessId, async (tx) => {
+      const customer = await this.customerInTx(tx, actor.businessId, customerId, true);
+      return this.saveContactInTx(tx, customer, dto, { ...actor, ...(dto.how ? { how: dto.how } : {}) });
+    });
+  }
+
+  /** `actorId` is null when the customer did it on their own page. */
+  async saveContactInTx(
+    tx: DbTransaction, customer: Customer, dto: Omit<SetContactSettingsDto, 'how'>, by: { actorId: string | null; correlationId: string; how?: ConsentWay },
+  ): Promise<ContactSettings> {
+      const { businessId, id: customerId } = customer;
+      const { actorId, correlationId, how } = by;
       const before = await this.contactInTx(tx, customer);
       const changed = before.channels.filter((c) => c.allowed !== dto.allowed[c.channel] || (c.askAgain && !dto.allowed[c.channel]));
       for (const { channel, contact } of changed) {
@@ -143,13 +153,13 @@ export class CollectionsService {
         if (given && !contact) {
           throw invalid(`Add ${channel === 'EMAIL' ? 'an email address' : 'a phone number'} before allowing ${CHANNEL_LABELS[channel]}`);
         }
-        if (given && !dto.how) throw invalid('Say how the customer agreed');
+        if (given && !how) throw invalid('Say how the customer agreed');
         await tx.insert(customerConsents).values({
-          businessId, customerId, channel, given, contact, how: given ? dto.how! : null, recordedByActorId: actorId,
+          businessId, customerId, channel, given, contact, how: given ? how! : null, recordedByActorId: actorId,
         });
       }
       if (dto.remindersOn && !REMINDER_CHANNELS.some((c) => dto.allowed[c])) {
-        throw invalid('Reminders need the customer’s permission for at least one of WhatsApp, SMS or email');
+        throw invalid('Reminders need the customer’s permission for at least one of WhatsApp and email');
       }
       const values = {
         remindersOn: dto.remindersOn, channelOrder: dto.channelOrder, language: dto.language, updatedByActorId: actorId, updatedAt: new Date(),
@@ -162,12 +172,11 @@ export class CollectionsService {
           set: values,
         });
       await this.audit.record(tx, {
-        businessId, actorType: 'USER', actorId, action: 'CUSTOMER_CONTACT_SETTINGS_CHANGED', entityType: 'business_customer',
+        businessId, ...(actorId ? { actorType: 'USER' as const, actorId } : { actorType: 'SYSTEM' as const, source: 'customer_page' }), action: 'CUSTOMER_CONTACT_SETTINGS_CHANGED', entityType: 'business_customer',
         entityId: customerId, correlationId,
         metadata: { remindersOn: dto.remindersOn, language: dto.language, allowed: dto.allowed },
       });
       return this.contactInTx(tx, customer);
-    });
   }
 
   // --- Promises ---

@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1, 2 and 3 are built on web and Android. Stage 3 awaits the owner's review. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. Stages 3b, 4 and 5 have not started.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3 and 3b are built on web and Android. Stage 3b awaits the owner's review. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b. The rest of stage 4, and stage 5, have not started.
 
 ## Context
 
@@ -211,13 +211,25 @@ When a customer answers on the payment page, the owner hears about it at once, i
 - On Android a tapped notification opens the answer also when the app was closed, or belongs to another of the person's shops. Taps were checked on a real phone by imitating them; a real push waits for Firebase.
 - The Android app needs a new full build, because notifications add native code.
 
-**WhatsApp templates to submit.** The server fills the values by position: {{1}} customer, {{2}} amount, {{3}} shop, {{4}} link. Make each in English (`en`) and Hindi (`hi`).
+**WhatsApp templates to submit.** The server fills the values by position: {{1}} customer, {{2}} amount, {{3}} shop, {{4}} link, {{5}} total due now. Each is needed in English (`en`) and Hindi (`hi`). Do not type them by hand: `pnpm whatsapp:templates` in `apps/api` prints them from the same words the server uses, and with `--create` it submits the missing ones to Meta.
 
 | Name | English | Hindi |
 |---|---|---|
 | `payment_reminder` | Namaste {{1}}, {{2}} is due at {{3}}. To pay or reply: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} में आपके {{2}} बाकी हैं। भुगतान करने या जवाब देने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
 | `payment_reminder_bills`, with a document header | Namaste {{1}}, {{2}} is due at {{3}}. Your unpaid bills are attached. To pay or reply: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} में आपके {{2}} बाकी हैं। बाकी बिल साथ में हैं। भुगतान करने या जवाब देने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
 | `payment_not_received` | Namaste {{1}}, {{3}} has not received {{2}} yet. Please check with your bank. To reply: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} को {{2}} अभी तक नहीं मिले हैं। कृपया अपने बैंक से पता करें। जवाब देने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
+| `new_bill`, with a document header | Namaste {{1}}, your bill of {{2}} from {{3}} is attached. Total due now: {{5}}. To see your bills or pay: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} से आपका {{2}} का बिल साथ में है। अभी कुल बाकी: {{5}}। बिल देखने या भुगतान करने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
+| `payment_recorded` | Namaste {{1}}, {{3}} has recorded your payment of {{2}}. Thank you. Total due now: {{5}}. To see your bills: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} ने आपका {{2}} का भुगतान दर्ज कर लिया है। धन्यवाद। अभी कुल बाकी: {{5}}। बिल देखने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
+| `page_code`, an authentication template with a copy button | Written by Meta | Written by Meta |
+
+**WhatsApp, for real messages**
+1. Put the server on a public address that starts with https. Real messages stay off without it.
+2. At developers.facebook.com, create an app with WhatsApp, and add the shop's number. Ask Meta whether business verification is needed for the number of messages planned.
+3. Make a lasting access token for the app, not the one-day test token.
+4. On the server only, set `MESSAGES_MODE=real`, `PAY_PAGE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCOUNT_ID` and `WHATSAPP_APP_ID`. Never paste them in a chat.
+5. In Meta's webhook settings, enter `https://<server>/api/v1/hooks/whatsapp` and the same verify token, and subscribe to `messages`.
+6. Run `pnpm whatsapp:templates --create`, and wait until Meta approves them. Run it without `--create` to see how they stand.
+7. Put your own number on the test list and try a reminder, a bill, a payment and a code. Only then switch on "Send to real customers".
 
 **Firebase, for real pushes**
 1. At console.firebase.google.com, create a project. Google Analytics is not needed.
@@ -240,9 +252,19 @@ The payment page gets a **See my bills and history** button.
 
 **Agent tools:** `get_customer_page_access` (read: last sign-in, links still working); `switch_off_customer_links` (approval). The assistant never sees or sends an OTP.
 
+**As built, stage 3b**
+- The code goes by WhatsApp or email. It needs no permission for reminders, because the customer asks for it at that moment. While live sending is off, it goes only to the test list.
+- Limits: one code a minute and 5 an hour for each customer, 20 an hour for each network address, and 10 an hour for one phone or email over all shops. A new code ends the older one.
+- The page also closes after 12 hours, when the shop switches the links off, and when the shop changes the contact the code went to.
+- Every request checks the link and the sign-in again. The browser keeps the sign-in for that tab only.
+- What the customer chooses there is recorded as "Chose it on their page". The shop cannot record that way itself.
+- **Messages after a bill or a payment** are two switches in Settings, both off at first. The server looks every minute for bills and payments of the last day that nothing was sent about. It sends only between 8 am and 10 pm, once, to people who agreed. One that failed is not tried again. Nothing from before the switch, and no bill dated earlier than yesterday, is sent.
+- A payment message has no PDF, because the app makes no receipt PDF yet.
+- WhatsApp was tested against made-up answers from Meta, never against Meta itself.
+
 ### Stage 4. Bill messages and the rest of the agent's tools
 
-- Optional message with the PDF after a bill or payment, through the same sender and permissions.
+- Optional message with the PDF after a bill or payment: done in stage 3b.
 - Read tools for features that have none: cash and bank book, day end, GST summary, stock running low, stock value, balance sheet, paper bills waiting.
 - Prepare tools: sales return, money move, product price change. **Supplier payments stay out**, as Phase 3 decided.
 - Fix first: in `actions.service.ts`, setting one action to "prohibited" switches off **all** agent actions.
@@ -259,14 +281,14 @@ Start these early, because approval times are outside our control.
 |---|---|---|
 | Send me the shop's existing merchant QR, and be ready for a ₹1 test payment | UPI QR | Needed at stage 2 |
 | Meta business verification, a WhatsApp number, template approval | WhatsApp | Secondary sources quote about ₹0.115 per utility message plus GST and any provider fee. Meta decides the category. Check its current rates |
-| Register the shop on a DLT portal: business, sender name, exact message text | SMS | In the shop's legal name. One source quotes about ₹5,900 + GST; others differ |
-| Choose an SMS provider; give a sending email address | SMS, email | Confirm how DLT classes payment reminders |
-| Approve separate OTP message templates for WhatsApp and SMS | Customer sign-in | Needed at stage 3b. Each code sent may cost money; check current rates. Email can go first |
+| Later: register the shop on a DLT portal: business, sender name, exact message text | SMS | In the shop's legal name. One source quotes about ₹5,900 + GST; others differ |
+| Give a sending email address. An SMS provider later | Email, SMS | Confirm how DLT classes payment reminders |
+| Get the `page_code` template approved | Customer sign-in | Submitted with the others. Each code sent may cost money; check current rates |
 | Public HTTPS server (pilot step 7) | Delivery updates, payment page, customer sign-in | Stages 1 and 2 do not need it |
 | Ask customers for permission | All channels | Record it in their profile |
 | CA: how to enter cash given to a customer without a bill | Stage 5 | |
 
-Suggested order for stage 3: email first to prove the system, then WhatsApp, then SMS.
+Suggested order: email first to prove the system, then WhatsApp. SMS only if it is still needed.
 
 ## 5. Technical notes
 

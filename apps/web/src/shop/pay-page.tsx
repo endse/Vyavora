@@ -1,10 +1,11 @@
-import { CheckCircle2, ImageUp } from 'lucide-react';
+import { CheckCircle2, ImageUp, ReceiptText } from 'lucide-react';
 import {
   MAX_ATTACHMENT_BYTES, MAX_PROOFS, PAID_WAYS, PROOF_MIME_TYPES, parseRupees, partProblem, payByDate, payWord,
   type PaidWay, type PayPage, type PayQr, type PayWord,
 } from '@vyavora/contracts';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { MyPageScreen, savedPageSession } from './my-page';
 import { Pills } from './pickers';
 import { Btn, Card, Field, Notice, money } from './ui';
 import { smaller } from './uploads';
@@ -12,7 +13,7 @@ import { smaller } from './uploads';
 /** `answerId` is the payment proof is for. */
 type Step =
   | { at: 'HOME'; told?: PayWord }
-  | { at: 'AMOUNT' | 'EARLIER' | 'WRONG' }
+  | { at: 'AMOUNT' | 'EARLIER' | 'WRONG' | 'MINE' }
   | { at: 'QR'; qr: PayQr }
   | { at: 'PROOF'; answerId: string }
   | { at: 'DATE'; rest: boolean };
@@ -22,11 +23,12 @@ const showDate = (iso: string) => iso.split('-').reverse().join('/');
 
 /**
  * What a customer sees from a reminder. No sign-in: the private link in the address is all it needs. It
- * shows the shop and the amount, and can only ask for a QR or tell the shop something.
+ * shows the shop and the amount, and can only ask for a QR or tell the shop something. Bills and history
+ * are on their own page, behind a code.
  */
 export function PayPageScreen({ token }: { token: string }) {
   const [page, setPage] = useState<PayPage | null>(null);
-  const [step, setStep] = useState<Step>({ at: 'HOME' });
+  const [step, setStep] = useState<Step>(() => (savedPageSession(token) ? { at: 'MINE' } : { at: 'HOME' }));
   const [problem, setProblem] = useState<PayWord | null>(null);
   const [busy, setBusy] = useState(false);
   const language = page?.language ?? 'EN';
@@ -114,6 +116,19 @@ export function PayPageScreen({ token }: { token: string }) {
     <Frame shop={page.shopName} language={language}>
       {problem && <Notice look="problem" className="mb-4">{say(problem)}</Notice>}
       {step.at === 'HOME' && <Home page={page} told={step.told} busy={busy} say={say} onPay={() => void showQr()} onGo={go} />}
+      {step.at === 'MINE' && (
+        <MyPageScreen
+          token={token}
+          ways={page.signIn}
+          say={say}
+          failed={failed}
+          onLanguage={() => void load().catch(() => {})}
+          onBack={() => {
+            void load().catch(() => {});
+            home();
+          }}
+        />
+      )}
       {step.at === 'AMOUNT' && <Amount page={page} busy={busy} say={say} onNext={(paise) => void showQr(paise)} onBack={home} />}
       {step.at === 'QR' && (
         <Card>
@@ -159,7 +174,7 @@ export function PayPageScreen({ token }: { token: string }) {
       )}
       {step.at === 'EARLIER' && <Earlier page={page} busy={busy} say={say} onSend={(body) => void tell('/paid-earlier', body, (r) => ({ at: 'PROOF', answerId: r.answerId! }))} onBack={home} />}
       {step.at === 'WRONG' && <Wrong busy={busy} say={say} onSend={(body) => void tell('/wrong', body, () => ({ at: 'HOME', told: 'toldWrong' }))} onBack={home} />}
-      <p className="m-0 mt-5 text-center text-[14px] text-muted">{say('notes')}</p>
+      {step.at !== 'MINE' && <p className="m-0 mt-5 text-center text-[14px] text-muted">{say('notes')}</p>}
     </Frame>
   );
 }
@@ -215,6 +230,7 @@ function Home({ page, told, busy, say, onPay, onGo }: { page: PayPage; told?: Pa
         </div>
       )}
       {page.payablePaise > 0 && !page.canSetDate && !page.promisedOn && <p className="m-0 text-center text-[14px] text-muted">{say('dateUsed')}</p>}
+      {page.signIn.length > 0 && <Btn big disabled={busy} onClick={() => onGo({ at: 'MINE' })}><ReceiptText size={20} /> {say('mine')}</Btn>}
     </div>
   );
 }

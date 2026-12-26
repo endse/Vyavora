@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_REMINDER_RULES, NotificationSettingsSchema, ReminderRulesSchema, SayPaidSchema, answerFacts, answerNeed, answerNotice, checkReminder, isStopReply, hourText, messageText,
+  CODE_MINUTES, DEFAULT_REMINDER_RULES, NotificationSettingsSchema, PAGE_EN, PAGE_HI, ReminderRulesSchema, SayPaidSchema, answerFacts, answerNeed, answerNotice, checkReminder, codeSubject, codeText, hideContact, isStopReply, hourText, messageText,
   partProblem, paymentFrom, payWord, pushTime, readRules, rulesForm, sentSummary, settleWaysFor, skipText, type CustomerAnswer, type ReminderFacts, type ReminderRules,
 } from '../src/index.js';
 
@@ -161,5 +161,26 @@ describe('telling the owner', () => {
     expect(at('2026-12-26T20:30:00Z', 5, 5)).toBe('2026-12-26T20:30:00.000Z');
     expect(at('2026-12-26T08:30:00Z', 13, 15)).toBe('2026-12-26T09:30:00.000Z');
     expect(NotificationSettingsSchema.safeParse({ pushOn: true, quietFrom: 24, quietTo: 8 }).success).toBe(false);
+  });
+});
+
+describe('a customer’s own page', () => {
+  it('shows a contact so that only its owner knows it', () => {
+    expect(hideContact('+919876543210')).toBe('•••••••210');
+    expect(hideContact('ramesh@shop.test')).toBe('r•••@shop.test');
+  });
+
+  it('has the same words in both languages, with the same places to fill', () => {
+    const places = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+    for (const key of Object.keys(PAGE_EN) as Array<keyof typeof PAGE_EN>) expect(places(PAGE_HI[key]), key).toEqual(places(PAGE_EN[key]));
+  });
+
+  it('writes the code and the limits into the message, and nothing else private', () => {
+    for (const language of ['EN', 'HI'] as const) {
+      const text = codeText(language, 'Test Kirana', '012345');
+      expect(text).toContain('012345');
+      expect(text).toContain(String(CODE_MINUTES));
+      expect(codeSubject(language, 'Test Kirana')).not.toContain('012345');
+    }
   });
 });

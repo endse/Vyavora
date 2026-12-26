@@ -62,6 +62,10 @@ export interface SimilarCustomer {
 export const REMINDER_CHANNELS = ['WHATSAPP', 'SMS', 'EMAIL'] as const;
 export const ReminderChannelSchema = z.enum(REMINDER_CHANNELS);
 export type ReminderChannel = z.infer<typeof ReminderChannelSchema>;
+/** What the apps offer now. SMS waits until the shop registers for it, so nothing shows it. */
+export const OFFERED_CHANNELS = ['WHATSAPP', 'EMAIL'] as const;
+export type OfferedChannel = (typeof OFFERED_CHANNELS)[number];
+export const isOffered = (channel: ReminderChannel): channel is OfferedChannel => (OFFERED_CHANNELS as readonly string[]).includes(channel);
 export const CHANNEL_LABELS: Record<ReminderChannel, string> = { WHATSAPP: 'WhatsApp', SMS: 'SMS', EMAIL: 'Email' };
 
 export const MESSAGE_LANGUAGES = ['EN', 'HI'] as const;
@@ -69,9 +73,10 @@ export type MessageLanguage = (typeof MESSAGE_LANGUAGES)[number];
 export const LANGUAGE_LABELS: Record<MessageLanguage, string> = { EN: 'English', HI: 'Hindi' };
 
 export const CONSENT_WAYS = ['IN_PERSON', 'ON_PHONE', 'IN_WRITING'] as const;
-export type ConsentWay = (typeof CONSENT_WAYS)[number];
+/** ON_PAGE: the customer switched it on themselves, after signing in to their page. The shop cannot choose it. */
+export type ConsentWay = (typeof CONSENT_WAYS)[number] | 'ON_PAGE';
 export const CONSENT_WAY_LABELS: Record<ConsentWay, string> = {
-  IN_PERSON: 'Told me in the shop', ON_PHONE: 'Told me on the phone', IN_WRITING: 'Wrote it in a message',
+  IN_PERSON: 'Told me in the shop', ON_PHONE: 'Told me on the phone', IN_WRITING: 'Wrote it in a message', ON_PAGE: 'Chose it on their page',
 };
 
 export const SetContactSettingsSchema = z

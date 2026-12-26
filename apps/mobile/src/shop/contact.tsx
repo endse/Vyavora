@@ -1,5 +1,5 @@
 import {
-  CHANNEL_LABELS, CONSENT_WAYS, CONSENT_WAY_LABELS, LANGUAGE_LABELS, MESSAGE_LANGUAGES, channelNote, type ConsentWay, type ContactSettings, type ReminderChannel,
+  CHANNEL_LABELS, CONSENT_WAYS, CONSENT_WAY_LABELS, LANGUAGE_LABELS, MESSAGE_LANGUAGES, REMINDER_CHANNELS, channelNote, isOffered, type ConsentWay, type ContactSettings, type ReminderChannel,
 } from '@vyavora/contracts';
 import { ArrowUp } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
@@ -14,7 +14,7 @@ export function ContactCard({ customerId }: { customerId: string }): ReactElemen
   const path = `/commerce/customers/${customerId}/contact-settings`;
   const { data, error, reload } = useLoad<ContactSettings>(path);
   const [editing, setEditing] = useState(false);
-  const agreed = data?.channels.filter((c) => c.allowed).map((c) => CHANNEL_LABELS[c.channel]) ?? [];
+  const agreed = data?.channels.filter((c) => c.allowed && isOffered(c.channel)).map((c) => CHANNEL_LABELS[c.channel]) ?? [];
   return (
     <Card title="Reminders">
       {!data ? (
@@ -34,7 +34,8 @@ export function ContactCard({ customerId }: { customerId: string }): ReactElemen
 
 function ContactForm({ path, saved, onClose }: { path: string; saved: ContactSettings; onClose: () => void }): ReactElement {
   const { api, toast, changed } = useShop();
-  const [order, setOrder] = useState(saved.channels.map((c) => c.channel));
+  // SMS is not offered yet. What was saved for it stays as it is.
+  const [order, setOrder] = useState(() => saved.channels.map((c) => c.channel).filter(isOffered));
   const [allowed, setAllowed] = useState(() => Object.fromEntries(saved.channels.map((c) => [c.channel, c.allowed])) as Record<ReminderChannel, boolean>);
   const [remindersOn, setRemindersOn] = useState(saved.remindersOn);
   const [language, setLanguage] = useState(saved.language);
@@ -49,7 +50,7 @@ function ContactForm({ path, saved, onClose }: { path: string; saved: ContactSet
     setSaving(true);
     setError('');
     try {
-      await api(path, { method: 'PUT', body: { remindersOn: remindersOn && anyYes, channelOrder: order, language, allowed, ...(newYes ? { how } : {}) } });
+      await api(path, { method: 'PUT', body: { remindersOn: remindersOn && anyYes, channelOrder: [...order, ...REMINDER_CHANNELS.filter((c) => !isOffered(c))], language, allowed, ...(newYes ? { how } : {}) } });
       toast('Reminder settings saved');
       changed();
       onClose();

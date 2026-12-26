@@ -10,7 +10,9 @@ import {
   answerTitle,
   collectNote,
   customerNumberText,
+  MESSAGE_KIND_LABELS,
   messageLine,
+  signInText,
   reminderStatusText,
   skipText,
   type AnswerStatus,
@@ -256,7 +258,7 @@ export class AgentToolsService {
         const shown = messages.slice(0, 10);
         return {
           summary: shown.length
-            ? `Messages to ${label}, newest first: ${shown.map((m) => `${m.createdAt.slice(0, 10)} ${messageLine(m)}, ${rupees(m.amountPaise)}${m.why ? ` (${m.why})` : ''}`).join('; ')}.`
+            ? `Messages to ${label}, newest first: ${shown.map((m) => `${m.createdAt.slice(0, 10)} ${MESSAGE_KIND_LABELS[m.kind]}, ${messageLine(m)}, ${rupees(m.amountPaise)}${m.why ? ` (${m.why})` : ''}`).join('; ')}.`
             : `No messages to ${label} yet.`,
           componentId: 'CustomerLedger',
           payload: { messages: shown },
@@ -271,6 +273,17 @@ export class AgentToolsService {
           summary: `${label} owes ${rupees(status.duePaise)}. ${reminderStatusText(status)} By hand: ${status.byHand.send ? `can go now by ${CHANNEL_LABELS[status.channel!]}.` : skipText(status.byHand)} ${status.sentCount} of at most ${status.maxCount} reminders sent for this due.`,
           componentId: 'CustomerLedger',
           payload: { ...status },
+          refs: [{ type: 'customer', id: customer.id, label }],
+        };
+      }
+      case 'get_customer_page_access': {
+        const { customer } = await this.parity.getCustomerDetail(businessId, args['customerId']);
+        const { openLinks, lastSignIn } = (await this.reminders.messages(businessId, customer.id)).status;
+        const label = named(customer.displayName, customer.customerNumber);
+        return {
+          summary: `${label}: ${signInText(lastSignIn, (at) => `on ${at.slice(0, 10)}`)} ${openLinks} payment ${openLinks === 1 ? 'link still works' : 'links still work'}.`,
+          componentId: 'CustomerLedger',
+          payload: { openLinks, lastSignIn },
           refs: [{ type: 'customer', id: customer.id, label }],
         };
       }

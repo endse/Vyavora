@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import type { MessageLanguage } from './collections.js';
+import type { MessageLanguage, OfferedChannel } from './collections.js';
 import { IsoDateSchema } from './dates.js';
 import { formatPaiseToInr, PositivePaiseSchema } from './money.js';
+import { PAGE_EN, PAGE_HI } from './customer-page.js';
 import { rupeesText } from './shop-billing.js';
 import type { PaymentForm } from './shop-purchasing.js';
 
@@ -150,6 +151,8 @@ export interface PayPage {
   promisedOn: string | null;
   /** The last day they may choose. */
   latestDate: string;
+  /** Where a code for their own page can go: contacts the shop already holds, mostly hidden. */
+  signIn: Array<{ channel: OfferedChannel; shown: string }>;
   waiting: Array<{ id: string; kind: AnswerKind; amountPaise: number | null; proofCount: number; hasNumber: boolean }>;
 }
 export interface PayQr { paymentRequestId: string; amountPaise: number; qr: string; payText: string }
@@ -175,6 +178,7 @@ const EN = {
   note: 'What is wrong? (if you like)', paidWhen: 'When did you pay? (if you know)', paidHow: 'How did you pay?', UPI: 'UPI', CASH: 'Cash', BANK: 'Bank transfer', OTHER: 'Another way',
   rest: 'When will you pay the remaining {amount}?', when: 'When will you pay?', date: 'Date', dateOnce: 'You can choose a date once. After that, speak to the shop.', save: 'Save date',
   dateUsed: 'You have already chosen a date once. Please speak to the shop.', notes: 'The shop sees what you send here. It does not change your bill by itself.',
+  ...PAGE_EN,
 };
 export type PayWord = keyof typeof EN;
 const HI: Record<PayWord, string> = {
@@ -191,6 +195,7 @@ const HI: Record<PayWord, string> = {
   note: 'क्या गलत है? (चाहें तो लिखें)', paidWhen: 'कब दिए थे? (याद हो तो)', paidHow: 'कैसे दिए थे?', UPI: 'UPI', CASH: 'नकद', BANK: 'बैंक ट्रांसफ़र', OTHER: 'किसी और तरह',
   rest: 'बाकी {amount} कब देंगे?', when: 'कब देंगे?', date: 'तारीख', dateOnce: 'तारीख एक ही बार चुन सकते हैं। उसके बाद दुकान से बात करें।', save: 'तारीख सेव करें',
   dateUsed: 'आप एक बार तारीख चुन चुके हैं। कृपया दुकान से बात करें।', notes: 'आप जो भेजते हैं वह दुकान देखती है। इससे बिल अपने आप नहीं बदलता।',
+  ...PAGE_HI,
 };
 
 export function payWord(language: MessageLanguage, word: PayWord, values: Record<string, string> = {}): string {

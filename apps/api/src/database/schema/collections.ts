@@ -12,7 +12,8 @@ export const customerNotificationPreferences = pgTable(
     paused: boolean('paused').notNull().default(false),
     pausedUntil: date('paused_until'),
     pauseReason: text('pause_reason'),
-    updatedByActorId: uuid('updated_by_actor_id').notNull(),
+    /** Null when the customer changed it on their own page. */
+    updatedByActorId: uuid('updated_by_actor_id'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.businessId, t.customerId] })],
@@ -26,7 +27,7 @@ export const customerConsents = pgTable('customer_consents', {
   given: boolean('given').notNull(),
   contact: text('contact'),
   how: text('how'),
-  /** Null when the customer replied STOP. */
+  /** Null when the customer replied STOP, or chose it on their own page. */
   recordedByActorId: uuid('recorded_by_actor_id'),
   seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -91,6 +92,8 @@ export const customerMessages = pgTable('customer_messages', {
   text: text('text'),
   linkId: uuid('link_id'),
   answerId: uuid('answer_id'),
+  saleId: uuid('sale_id'),
+  receiptDocumentId: uuid('receipt_document_id'),
   /** What the attached PDF listed, so the next one is attached only when that changed. */
   billsHash: text('bills_hash'),
   status: text('status').notNull(),
@@ -99,6 +102,37 @@ export const customerMessages = pgTable('customer_messages', {
   providerId: text('provider_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A code sent to a customer to open their own page. Only a keyed hash of it is kept. */
+export const customerOtps = pgTable('customer_otps', {
+  id: uuid('id').primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  linkId: uuid('link_id').notNull(),
+  channel: text('channel').notNull(),
+  contact: text('contact').notNull(),
+  codeHash: text('code_hash').notNull(),
+  tries: integer('tries').notNull().default(0),
+  status: text('status').notNull().default('SENDING'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A customer on their own page. It opens nothing else. */
+export const customerSessions = pgTable('customer_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  linkId: uuid('link_id').notNull(),
+  otpId: uuid('otp_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  channel: text('channel').notNull(),
+  contact: text('contact').notNull(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** What a customer said on the payment page. It never changes the books by itself. */

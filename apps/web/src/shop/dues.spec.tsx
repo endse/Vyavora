@@ -10,7 +10,7 @@ import { Refusal, button, fakeServer, open, press, type } from './testing';
 const PIC = 'data:image/png;base64,AAAA';
 const page: PayPage = {
   shopName: 'Test Hardware', language: 'EN', today: '2026-12-26', duePaise: 500000, checkingPaise: 0, payablePaise: 500000, minPartPaise: 10000,
-  canPay: true, canSetDate: true, promisedOn: null, latestDate: '2027-01-25', waiting: [],
+  canPay: true, canSetDate: true, promisedOn: null, latestDate: '2027-01-25', waiting: [], signIn: [],
 };
 const claim = { id: 'a1', kind: 'PAID' as const, amountPaise: 200000, proofCount: 0, hasNumber: false };
 const afterPart: PayPage = { ...page, checkingPaise: 200000, payablePaise: 300000, waiting: [claim] };
@@ -26,7 +26,7 @@ const note = (extra: Partial<AppNotification>): AppNotification => ({
 });
 const ramesh = { id: 'c1', customerNumber: 1, displayName: 'Ramesh Kumar', phone: null, gstin: null, address: null, email: null, creditTermsDays: null, outstandingPaise: 500000 };
 const messages: CustomerMessages = {
-  status: { duePaise: 500000, auto: { send: false, reason: 'GAP', on: '2027-01-02' }, byHand: { send: true }, channel: 'EMAIL', sentCount: 1, maxCount: 5, pause: null, openLinks: 1 },
+  status: { duePaise: 500000, auto: { send: false, reason: 'GAP', on: '2027-01-02' }, byHand: { send: true }, channel: 'EMAIL', sentCount: 1, maxCount: 5, pause: null, openLinks: 1, lastSignIn: { at: '2026-12-26T06:30:00.000Z', channel: 'WHATSAPP', now: false } },
   messages: [{ id: 'm1', kind: 'REMINDER', startedBy: 'RULE', channel: 'EMAIL', contact: 'r@x.test', amountPaise: 500000, text: 'Namaste Ramesh', withPdf: true, status: 'DELIVERED', why: null, createdAt: '2026-12-26T06:00:00.000Z' }],
 };
 const review = (extra: Partial<ReminderReview>): ReminderReview => ({

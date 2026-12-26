@@ -34,10 +34,12 @@ import { PaymentRequestsService, type PageCaller } from '../commerce/payment-req
 import { unpaidBillsInTx } from '../commerce/unpaid-bills.service';
 import { StorageService } from '../storage/storage.service';
 import { NotificationsService } from './notifications.service';
-import { hashToken, reminderRulesInTx } from './reminders.service';
+import { CustomerPageService, type LinkOwner } from './customer-page.service';
+import { hashToken } from './messages.service';
+import { reminderRulesInTx } from './reminders.service';
 
 type Answer = typeof customerAnswers.$inferSelect;
-type Opened = PageCaller & { customerId: string };
+type Opened = PageCaller & LinkOwner;
 /** Every action gives back the page as it is after it, and the answer that proof can be added to. */
 export interface PayReply { page: PayPage; answerId: string | null }
 
@@ -53,11 +55,12 @@ export class PayPageService {
     @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(PaymentRequestsService) private readonly requests: PaymentRequestsService,
     @Inject(StorageService) private readonly storage: StorageService,
+    @Inject(CustomerPageService) private readonly customerPage: CustomerPageService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
   /** Wrong, expired and switched-off links all get the same answer. */
-  private async open(token: string, correlationId: string): Promise<Opened> {
+  async open(token: string, correlationId: string): Promise<Opened> {
     const gone = () => new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'This link does not work any more');
     if (!/^[\w-]{20,64}$/.test(token)) throw gone();
     const res = await this.db.withSystemTx((tx) => tx.execute(sql`SELECT * FROM find_payment_link(${hashToken(token)})`));
@@ -113,6 +116,7 @@ export class PayPageService {
       canSetDate: payablePaise > 0 && used.length === 0,
       promisedOn: promise?.state === 'WAITING' ? promise.promisedOn : null,
       latestDate: payByDate(today, PROMISE_DAYS_AHEAD),
+      signIn: await this.customerPage.signInWaysInTx(tx, businessId, customerId),
       waiting: waiting.map((a) => ({
         id: a.id, kind: a.kind as AnswerKind, amountPaise: a.amountPaise === null ? null : bigintToPaise(a.amountPaise),
         proofCount: proofs.find((p) => p.id === a.id)?.count ?? 0, hasNumber: a.upiReference !== null,

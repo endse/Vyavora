@@ -14,7 +14,7 @@ const settings: ContactSettings = {
   channels: [
     { channel: 'WHATSAPP', contact: '+919876500001', allowed: false, changedAt: null, how: null, askAgain: false },
     { channel: 'SMS', contact: '+919876500001', allowed: false, changedAt: null, how: null, askAgain: false },
-    { channel: 'EMAIL', contact: null, allowed: false, changedAt: null, how: null, askAgain: false },
+    { channel: 'EMAIL', contact: 'r@x.test', allowed: false, changedAt: null, how: null, askAgain: false },
   ],
 };
 const statement: Statement = {
@@ -101,9 +101,9 @@ describe('a customer', () => {
     open('/customers/c1');
     const remind = (await screen.findByLabelText(/^Remind this customer/)) as HTMLInputElement;
     expect(remind.disabled).toBe(true);
-    expect((screen.getByLabelText(/^Email Add|^Email.*first/) as HTMLInputElement).disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(/^SMS/));
-    press('Try SMS earlier');
+    expect(screen.queryByLabelText(/^SMS/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(/^Email.*r@x/));
+    press('Try Email earlier');
     fireEvent.click(remind);
     press('Save reminder settings');
     expect(await screen.findByText('Choose how they agreed.')).toBeTruthy();
@@ -111,7 +111,7 @@ describe('a customer', () => {
     press('Save reminder settings');
     await waitFor(() =>
       expect(put('/commerce/customers/c1/contact-settings')).toEqual([
-        { remindersOn: true, channelOrder: ['SMS', 'WHATSAPP', 'EMAIL'], language: 'EN', allowed: { WHATSAPP: false, SMS: true, EMAIL: false }, how: 'IN_PERSON' },
+        { remindersOn: true, channelOrder: ['EMAIL', 'WHATSAPP', 'SMS'], language: 'EN', allowed: { WHATSAPP: false, SMS: false, EMAIL: true }, how: 'IN_PERSON' },
       ]),
     );
   });

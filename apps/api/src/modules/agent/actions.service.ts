@@ -51,6 +51,7 @@ export const WRITE_TOOL_ACTIONS: Record<string, AgentActionType> = {
   send_customer_reminder: 'CUSTOMER_REMINDER',
   pause_customer_reminders: 'REMINDER_PAUSE',
   settle_customer_answer: 'ANSWER_SETTLEMENT',
+  switch_off_customer_links: 'LINKS_OFF',
 };
 
 /** Whoever approves must hold the permission needed to do the same thing by hand. */
@@ -208,6 +209,7 @@ export class AgentActionsService {
     if (type === 'REMINDER_PAUSE') {
       return { customerId: args['customerId'], paused: true, ...(args['until'] ? { until: args['until'] } : {}), ...(args['reason'] ? { reason: args['reason'] } : {}) };
     }
+    if (type === 'LINKS_OFF') return { customerId: args['customerId'] };
     if (type === 'ANSWER_SETTLEMENT') return { answerId: args['answerId'], as: args['as'] };
     return {
       stocktakeDate: today,
@@ -366,6 +368,17 @@ export class AgentActionsService {
           ...(payload['reason'] ? [row('Why', payload['reason'])] : []),
         ],
         warnings: ['What they owe does not change'],
+      };
+    }
+    if (type === 'LINKS_OFF') {
+      const { customer } = await this.parity.getCustomerDetail(businessId, payload['customerId']);
+      const { status } = await this.reminders.messages(businessId, customer.id);
+      if (!status.openLinks) throw conflict(`${customer.displayName} has no payment link that still works`);
+      return {
+        title: 'Switch off a customer’s payment links',
+        amountPaise: null,
+        rows: [row('Customer', `${customer.displayName} (${customerNumberText(customer.customerNumber)})`), row('Links that stop', String(status.openLinks))],
+        warnings: ['Every link sent to them stops working, and their own page closes', 'What they owe does not change'],
       };
     }
     if (type === 'ANSWER_SETTLEMENT') {
@@ -682,6 +695,10 @@ export class AgentActionsService {
         const { customerId, ...pause } = payload;
         await this.reminders.pause({ businessId, actorId: userId, correlationId: row.runId }, customerId, pause);
         return done('business_customer', customerId, null);
+      }
+      case 'LINKS_OFF': {
+        await this.reminders.switchOffLinks({ businessId, actorId: userId, correlationId: row.runId }, payload['customerId']);
+        return done('business_customer', payload['customerId'], null);
       }
       case 'ANSWER_SETTLEMENT': {
         const { answerId, as } = payload;

@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import { Logger } from '@nestjs/common';
-import type { MessageKind, MessageLanguage, ReminderChannel, SenderState } from '@vyavora/contracts';
+import {
+  WHATSAPP_CODE_TEMPLATE, codeSubject, codeText, whatsAppLanguage, whatsAppTemplateName, whatsAppValues,
+  type MessageKind, type MessageLanguage, type ReminderChannel, type SenderState,
+} from '@vyavora/contracts';
 import jwt from 'jsonwebtoken';
 import { createTransport } from 'nodemailer';
 
@@ -16,6 +19,8 @@ export interface OutMessage {
   shop: string;
   /** Written out, with the ₹ sign. */
   amount: string;
+  /** What they owe in all, for the kinds that say it. */
+  due: string;
   /** The whole address of the payment page, and its secret part. */
   link: string;
   token: string;
@@ -24,12 +29,16 @@ export interface OutMessage {
   pdf: { bytes: Buffer; fileName: string } | null;
 }
 
+/** A code for the customer's own page. It is never saved, only sent. */
+export interface OutCode { id: string; to: string; language: MessageLanguage; shop: string; code: string }
+
 /** FAILED only when it surely did not go, because then another way is tried. Anything unclear is UNKNOWN. */
 export type SendResult = { status: 'SENT'; providerId?: string } | { status: 'FAILED' | 'UNKNOWN'; why: string };
 
 export interface Sender {
   state(): SenderState;
   send(message: OutMessage): Promise<SendResult>;
+  sendCode(code: OutCode): Promise<SendResult>;
 }
 export type Senders = Record<ReminderChannel, Sender>;
 export const SENDERS = Symbol('SENDERS');
@@ -41,6 +50,7 @@ const TIMEOUT_MS = 20_000;
 /** Sends nothing. It keeps the last few, for tests and for trying the pages on one's own computer. */
 export class LogSender implements Sender {
   readonly sent: OutMessage[] = [];
+  readonly codes: OutCode[] = [];
   private readonly logger = new Logger('PracticeMessages');
   constructor(private readonly channel: ReminderChannel) {}
 
@@ -54,9 +64,17 @@ export class LogSender implements Sender {
     this.logger.log(`${this.channel}, not really sent${message.pdf ? `, with ${message.pdf.fileName}` : ''}:\n${message.text}`);
     return { status: 'SENT', providerId: `log-${message.id}` };
   }
+
+  async sendCode(code: OutCode): Promise<SendResult> {
+    this.codes.push(code);
+    if (this.codes.length > 200) this.codes.shift();
+    this.logger.log(`${this.channel}, not really sent:\n${codeText(code.language, code.shop, code.code)}`);
+    return { status: 'SENT' };
+  }
 }
 
-const NOT_SET_UP: Sender = { state: () => 'OFF', send: async () => ({ status: 'FAILED', why: 'Not set up on the server' }) };
+const notSetUp = async (): Promise<SendResult> => ({ status: 'FAILED', why: 'Not set up on the server' });
+const NOT_SET_UP: Sender = { state: () => 'OFF', send: notSetUp, sendCode: notSetUp };
 
 export class EmailSender implements Sender {
   private readonly mail = createTransport({
@@ -67,7 +85,15 @@ export class EmailSender implements Sender {
     return 'READY';
   }
 
-  async send({ to, shop, subject, text, pdf }: OutMessage): Promise<SendResult> {
+  sendCode({ to, language, shop, code }: OutCode): Promise<SendResult> {
+    return this.mailTo({ to, shop, subject: codeSubject(language, shop), text: codeText(language, shop, code), pdf: null });
+  }
+
+  send(message: OutMessage): Promise<SendResult> {
+    return this.mailTo(message);
+  }
+
+  private async mailTo({ to, shop, subject, text, pdf }: Pick<OutMessage, 'to' | 'shop' | 'subject' | 'text' | 'pdf'>): Promise<SendResult> {
     try {
       const sent = await this.mail.sendMail({
         from: { name: shop, address: env('MAIL_FROM') }, to, subject, text,
@@ -96,7 +122,7 @@ export class WhatsAppSender implements Sender {
   }
 
   private call(path: string, body: string | FormData): Promise<Response> {
-    return fetch(`https://graph.facebook.com/${env('WHATSAPP_API_VERSION') || 'v21.0'}/${env('WHATSAPP_PHONE_ID')}/${path}`, {
+    return fetch(`https://graph.facebook.com/${env('WHATSAPP_API_VERSION') || 'v27.0'}/${env('WHATSAPP_PHONE_ID')}/${path}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}) },
       body,
@@ -122,15 +148,29 @@ export class WhatsAppSender implements Sender {
     // WhatsApp refuses line breaks inside a value.
     const value = (text: string) => ({ type: 'text', text: text.replace(/\s+/g, ' ').trim() });
     const template = {
-      name: m.kind === 'NOT_RECEIVED' ? 'payment_not_received' : mediaId ? 'payment_reminder_bills' : 'payment_reminder',
-      language: { code: m.language === 'HI' ? 'hi' : 'en' },
+      name: whatsAppTemplateName(m.kind, mediaId !== null),
+      language: { code: whatsAppLanguage(m.language) },
       components: [
         ...(mediaId ? [{ type: 'header', parameters: [{ type: 'document', document: { id: mediaId, filename: m.pdf!.fileName } }] }] : []),
-        { type: 'body', parameters: [value(m.customer), value(m.amount), value(m.shop), value(m.link)] },
+        { type: 'body', parameters: whatsAppValues(m.kind, m).map(value) },
       ],
     };
+    return this.sendTemplate(m.to, template);
+  }
+
+  /** Meta writes the words of a code message itself. The code goes in twice: to read, and for the copy button. */
+  sendCode({ to, language, code }: OutCode): Promise<SendResult> {
+    const parameters = [{ type: 'text', text: code }];
+    return this.sendTemplate(to, {
+      name: WHATSAPP_CODE_TEMPLATE,
+      language: { code: whatsAppLanguage(language) },
+      components: [{ type: 'body', parameters }, { type: 'button', sub_type: 'url', index: '0', parameters }],
+    });
+  }
+
+  private async sendTemplate(to: string, template: object): Promise<SendResult> {
     try {
-      const res = await this.call('messages', JSON.stringify({ messaging_product: 'whatsapp', to: m.to.replace(/^\+/, ''), type: 'template', template }));
+      const res = await this.call('messages', JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: to.replace(/^\+/, ''), type: 'template', template }));
       if (res.status >= 400 && res.status < 500) return { status: 'FAILED', why: `WhatsApp refused it (${res.status})` };
       if (!res.ok) return { status: 'UNKNOWN', why: `WhatsApp gave no clear answer (${res.status})` };
       const id = ((await res.json()) as { messages?: Array<{ id: string }> }).messages?.[0]?.id;

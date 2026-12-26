@@ -12,6 +12,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "db:migrate": "ts-node src/database/migrate.ts",
     "db:reset": "ts-node src/database/reset.ts",
+    "whatsapp:templates": "ts-node src/whatsapp-templates.ts",
     "openapi:export": "ts-node --files src/openapi-export.ts"
   },
   "dependencies": {

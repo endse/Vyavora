@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowUp } from 'lucide-react';
 import {
-  CHANNEL_LABELS, CONSENT_WAYS, CONSENT_WAY_LABELS, LANGUAGE_LABELS, MESSAGE_LANGUAGES, channelNote,
+  CHANNEL_LABELS, CONSENT_WAYS, CONSENT_WAY_LABELS, LANGUAGE_LABELS, MESSAGE_LANGUAGES, REMINDER_CHANNELS, channelNote, isOffered,
   type ConsentWay, type ContactSettings, type ReminderChannel,
 } from '@vyavora/contracts';
 import { useState } from 'react';
@@ -22,7 +22,8 @@ export function ContactCard({ customerId }: { customerId: string }) {
 
 function ContactForm({ path, saved, onSaved }: { path: string; saved: ContactSettings; onSaved: () => void }) {
   const { api, pushToast } = useShop();
-  const [order, setOrder] = useState(saved.channels.map((c) => c.channel));
+  // SMS is not offered yet. What was saved for it stays as it is.
+  const [order, setOrder] = useState(() => saved.channels.map((c) => c.channel).filter(isOffered));
   const [allowed, setAllowed] = useState(() => Object.fromEntries(saved.channels.map((c) => [c.channel, c.allowed])) as Record<ReminderChannel, boolean>);
   const [remindersOn, setRemindersOn] = useState(saved.remindersOn);
   const [language, setLanguage] = useState(saved.language);
@@ -37,7 +38,7 @@ function ContactForm({ path, saved, onSaved }: { path: string; saved: ContactSet
     setSaving(true);
     setError('');
     try {
-      await api(path, { method: 'PUT', body: { remindersOn: remindersOn && anyYes, channelOrder: order, language, allowed, ...(newYes ? { how } : {}) } });
+      await api(path, { method: 'PUT', body: { remindersOn: remindersOn && anyYes, channelOrder: [...order, ...REMINDER_CHANNELS.filter((c) => !isOffered(c))], language, allowed, ...(newYes ? { how } : {}) } });
       pushToast('Reminder settings saved', undefined, 'success');
       onSaved();
     } catch (e) {

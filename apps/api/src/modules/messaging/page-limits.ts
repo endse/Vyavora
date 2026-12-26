@@ -37,6 +37,13 @@ export class PageLimits implements OnModuleDestroy {
     if (n > most) throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorCodes.TOO_MANY_REQUESTS, 'Too many tries. Wait a little and try again', { retryable: true });
   }
 
+  /** Codes to one contact are counted over all shops, so nobody's phone can be flooded through several of them. */
+  async allowCode(ip: string, contact: string): Promise<void> {
+    const perHour = Number(process.env['PAGE_CODES_PER_HOUR'] ?? 20);
+    await this.count('code-ip', ip, perHour, 3_600);
+    await this.count('code-to', contact, Math.ceil(perHour / 2), 3_600);
+  }
+
   async allow(ip: string, token: string, how: 'read' | 'write'): Promise<void> {
     const perMinute = Number(process.env['PAY_PAGE_PER_MINUTE'] ?? 60);
     await this.count('ip', ip, perMinute, 60);

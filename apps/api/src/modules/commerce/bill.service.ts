@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { BillPaperSchema, customerNumberText } from '@vyavora/contracts';
+import { BillPaperSchema, customerNumberText, type BillPaper } from '@vyavora/contracts';
 import { and, asc, eq } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
@@ -41,7 +41,11 @@ export class BillService {
 
   async renderSaleBill(businessId: string, saleId: string, rawPaper?: string) {
     const paper = parseWithZod(BillPaperSchema, rawPaper ?? 'A4');
-    const bill = await this.db.withTenant(businessId, (tx) => this.loadSaleBillInTx(tx, businessId, saleId, true));
+    return this.db.withTenant(businessId, (tx) => this.renderInTx(tx, businessId, saleId, paper));
+  }
+
+  async renderInTx(tx: DbTransaction, businessId: string, saleId: string, paper: BillPaper = 'A4') {
+    const bill = await this.loadSaleBillInTx(tx, businessId, saleId, true);
     return {
       pdf: await renderBillPdf(bill, paper),
       fileName: `${bill.trialCopy ? 'Trial-copy-' : ''}${bill.invoiceNumber.replace(/[^A-Za-z0-9-]+/g, '-')}.pdf`,

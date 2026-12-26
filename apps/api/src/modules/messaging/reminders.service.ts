@@ -1,9 +1,9 @@
-import crypto from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   DEFAULT_REMINDER_RULES,
-  LINK_DAYS,
   NOTED_SKIPS,
+  PAGE_IDLE_MINUTES,
+  PAGE_MAX_HOURS,
   PauseRemindersSchema,
   REMINDER_CHANNELS,
   REMINDERS_POLICY_KEY,
@@ -13,17 +13,14 @@ import {
   SKIP_WORDS,
   SendRemindersSchema,
   checkReminder,
-  formatPaiseToInr,
   isPaused,
   isStopReply,
-  messageSubject,
   messageText,
   payByDate,
   skipText,
   type CustomerMessage,
   type CustomerMessages,
   type MessageKind,
-  type MessageLanguage,
   type MessageStatus,
   type ReminderChannel,
   type ReminderCheck,
@@ -40,7 +37,7 @@ import { AuditService } from '../../common/audit.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
-  businessPolicies, businesses, customerAnswers, customerConsents, customerMessages, customerNotificationPreferences, paymentLinks,
+  businessPolicies, customerAnswers, customerConsents, customerMessages, customerNotificationPreferences, customerSessions, paymentLinks,
 } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
@@ -50,9 +47,9 @@ import { conflict, invalid, notFound } from '../commerce/commerce-errors';
 import { owingSinceInTx, type ShopActor } from '../commerce/customer-answers';
 import { ShopReportsService } from '../commerce/shop-reports.service';
 import { UnpaidBillsService, unpaidBillsInTx, unpaidHash, type UnpaidBills } from '../commerce/unpaid-bills.service';
-import { SENDERS, payPageUrl, type SendResult, type Senders } from './senders';
+import { MessagesService, hiddenLink, india, type Starter } from './messages.service';
+import { SENDERS, type Senders } from './senders';
 
-type Starter = { by: 'RULE' } | { by: 'PERSON'; actorId: string; correlationId: string };
 type Answer = typeof customerAnswers.$inferSelect;
 interface SendOptions {
   /** Sending again with the same id sends nothing more. */
@@ -63,11 +60,6 @@ interface SendOptions {
   /** What the person who approved it saw. */
   expectPaise?: number;
 }
-
-const HIDDEN = '…';
-const hiddenLink = () => `${payPageUrl()}/${HIDDEN}`;
-export const hashToken = (token: string): string => crypto.createHash('sha256').update(token).digest('hex');
-const india = (now: Date) => ({ today: getCurrentIstDateString(now), hour: new Date(now.getTime() + 19_800_000).getUTCHours() });
 
 export async function reminderRulesInTx(tx: DbTransaction, businessId: string): Promise<ReminderRules> {
   const [row] = await tx
@@ -91,6 +83,7 @@ export class RemindersService {
     @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(ShopReportsService) private readonly reports: ShopReportsService,
     @Inject(UnpaidBillsService) private readonly unpaidBills: UnpaidBillsService,
+    @Inject(MessagesService) private readonly messageService: MessagesService,
     @Inject(SENDERS) private readonly senders: Senders,
   ) {}
 
@@ -137,7 +130,7 @@ export class RemindersService {
     const failed = await tx
       .select({ channel: customerMessages.channel })
       .from(customerMessages)
-      .where(and(mine, eq(customerMessages.day, today), eq(customerMessages.status, 'FAILED')));
+      .where(and(mine, eq(customerMessages.kind, 'REMINDER'), eq(customerMessages.day, today), eq(customerMessages.status, 'FAILED')));
     const answers = await tx.execute(sql`
       SELECT COALESCE(BOOL_OR(status = 'WAITING'), FALSE) AS waiting,
         MAX((settled_at AT TIME ZONE 'Asia/Kolkata')::date) FILTER (WHERE status = 'NOT_RECEIVED')::text AS not_received_on
@@ -174,11 +167,6 @@ export class RemindersService {
     return channel !== 'SMS' && unpaid.lines.some((l) => l.saleId) && (forced || lastHash !== unpaidHash(unpaid));
   }
 
-  private async shopNameInTx(tx: DbTransaction, businessId: string): Promise<string> {
-    const [shop] = await tx.select({ name: businesses.displayName }).from(businesses).where(eq(businesses.id, businessId));
-    return shop!.name;
-  }
-
   async messages(businessId: string, customerId: string, now = new Date()): Promise<CustomerMessages> {
     return this.db.withTenant(businessId, async (tx) => {
       const customer = await this.collections.customerInTx(tx, businessId, customerId);
@@ -196,9 +184,20 @@ export class RemindersService {
         .where(and(eq(customerMessages.businessId, businessId), eq(customerMessages.customerId, customerId)))
         .orderBy(desc(customerMessages.createdAt), desc(customerMessages.id))
         .limit(50);
+      const [visit] = await tx
+        .select({
+          at: customerSessions.createdAt, channel: customerSessions.channel,
+          now: sql<boolean>`${customerSessions.endedAt} IS NULL AND ${customerSessions.lastUsedAt} > NOW() - make_interval(mins => ${PAGE_IDLE_MINUTES})
+            AND ${customerSessions.createdAt} > NOW() - make_interval(hours => ${PAGE_MAX_HOURS})`,
+        })
+        .from(customerSessions)
+        .where(and(eq(customerSessions.businessId, businessId), eq(customerSessions.customerId, customerId)))
+        .orderBy(desc(customerSessions.createdAt))
+        .limit(1);
       const status: ReminderStatus = {
         duePaise: facts.duePaise, auto: auto.check, byHand: byHand.check, channel: (byHand.way ?? auto.way)?.channel ?? null,
         sentCount: facts.sentCount, maxCount: rules.maxCount, pause: isPaused(pause, day.today) ? pause : null, openLinks: links!.open,
+        lastSignIn: visit ? { at: visit.at.toISOString(), channel: visit.channel as ReminderChannel, now: visit.now } : null,
       };
       return { status, messages: rows.map(serializeMessage) };
     });
@@ -219,7 +218,7 @@ export class RemindersService {
             customerId, customerNumber: customer.customerNumber, name: customer.displayName, duePaise: facts.duePaise, check: result,
             channel: way?.channel ?? null, contact: way?.contact ?? null,
             text: messageText('REMINDER', contact.language, channel, {
-              customer: customer.displayName, shop: await this.shopNameInTx(tx, businessId), amountPaise: facts.duePaise, link: hiddenLink(),
+              customer: customer.displayName, shop: await this.messageService.shopNameInTx(tx, businessId), amountPaise: facts.duePaise, link: hiddenLink(),
               withPdf: this.attaches(unpaid, lastHash, channel),
             }),
           };
@@ -276,18 +275,11 @@ export class RemindersService {
     for (;;) {
       const next = await this.db.withTenant(businessId, (tx) => this.startInTx(tx, businessId, customerId, starter, options, tried, last === null, now));
       if ('done' in next) return last ?? next.done;
-      const { message, row, name } = next;
-      const result = await this.senders[row.channel].send(message).catch((): SendResult => ({ status: 'UNKNOWN', why: 'The answer was not clear' }));
-      const why = result.status === 'SENT' ? null : result.why;
-      await this.db.withTenant(businessId, (tx) =>
-        tx
-          .update(customerMessages)
-          .set({ status: result.status, reason: why, providerId: result.status === 'SENT' ? (result.providerId ?? null) : null, updatedAt: new Date() })
-          .where(and(eq(customerMessages.businessId, businessId), eq(customerMessages.id, row.id), inArray(customerMessages.status, ['SENDING', 'UNKNOWN']))),
-      );
-      last = { customerId, name, status: result.status, channel: row.channel, why };
+      const { written, name } = next;
+      const result = await this.messageService.deliver(businessId, written);
+      last = { customerId, name, status: result.status, channel: written.channel, why: result.why };
       if (result.status !== 'FAILED') return last;
-      tried.add(row.channel);
+      tried.add(written.channel);
     }
   }
 
@@ -320,7 +312,7 @@ export class RemindersService {
     if (!result.send || !way) {
       const { reason, on } = result as Extract<ReminderCheck, { send: false }>;
       if (starter.by === 'RULE' && first && NOTED_SKIPS.includes(reason)) {
-        const [latest] = await tx.select().from(customerMessages).where(mine).orderBy(desc(customerMessages.createdAt)).limit(1);
+        const [latest] = await tx.select().from(customerMessages).where(and(mine, eq(customerMessages.kind, 'REMINDER'))).orderBy(desc(customerMessages.createdAt)).limit(1);
         // Written down once, not at every look.
         if (!(latest?.status === 'SKIPPED' && latest.reason === reason)) {
           await tx.insert(customerMessages).values({
@@ -333,40 +325,16 @@ export class RemindersService {
     }
 
     const { channel } = way;
-    const to = way.contact!;
-    const { language } = contact;
-    const amountPaise = answer?.amountPaise ? bigintToPaise(answer.amountPaise) : facts.duePaise;
     const attach = !answer && this.attaches(unpaid, lastHash, channel, withPdf);
-    const pdf = attach ? await this.unpaidBills.renderInTx(tx, businessId, customerId, unpaid) : null;
-    const shop = await this.shopNameInTx(tx, businessId);
-    const token = crypto.randomBytes(24).toString('base64url');
-    const [link] = await tx
-      .insert(paymentLinks)
-      .values({ businessId, customerId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + LINK_DAYS * 86_400_000) })
-      .returning({ id: paymentLinks.id });
-    const say = (address: string) => messageText(kind, language, channel, { customer: name, shop, amountPaise, link: address, withPdf: attach });
-    const [row] = await tx
-      .insert(customerMessages)
-      .values({
-        ...(first && options.id ? { id: options.id } : {}),
-        businessId, customerId, kind, startedBy: starter.by, startedByActorId: starter.by === 'PERSON' ? starter.actorId : null, day: today,
-        channel, contact: to, language, amountPaise: paiseToBigint(amountPaise), text: say(hiddenLink()), linkId: link!.id, answerId: answer?.id ?? null,
-        billsHash: attach ? unpaidHash(unpaid) : null, status: 'SENDING',
-      })
-      .returning({ id: customerMessages.id });
-    await this.audit.record(tx, {
-      businessId, ...(starter.by === 'PERSON' ? { actorType: 'USER' as const, actorId: starter.actorId } : { actorType: 'SYSTEM' as const, source: 'reminder_rules' }),
-      action: 'CUSTOMER_MESSAGE_STARTED', entityType: 'customer_message', entityId: row!.id,
-      correlationId: starter.by === 'PERSON' ? starter.correlationId : row!.id, metadata: { customerId, kind, channel, amountPaise, withPdf: attach },
-    });
-    const address = `${payPageUrl()}/${token}`;
     return {
       name,
-      row: { id: row!.id, channel },
-      message: {
-        id: row!.id, kind, to, language, customer: name, shop, amount: formatPaiseToInr(amountPaise), link: address, token,
-        subject: messageSubject(kind, language, shop), text: say(address), pdf: pdf && { bytes: pdf.pdf, fileName: pdf.fileName },
-      },
+      written: await this.messageService.writeInTx(tx, {
+        ...(first && options.id ? { id: options.id } : {}),
+        customer, kind, starter, way: { channel, contact: way.contact! }, language: contact.language, now,
+        amountPaise: answer?.amountPaise ? bigintToPaise(answer.amountPaise) : facts.duePaise,
+        pdf: attach ? await this.unpaidBills.renderInTx(tx, businessId, customerId, unpaid) : null,
+        ...(attach ? { billsHash: unpaidHash(unpaid) } : {}), ...(answer ? { answerId: answer.id } : {}),
+      }),
     };
   }
 
@@ -437,6 +405,10 @@ export class RemindersService {
         .set({ switchedOffAt: new Date() })
         .where(and(eq(paymentLinks.businessId, businessId), eq(paymentLinks.customerId, customerId), isNull(paymentLinks.switchedOffAt)))
         .returning({ id: paymentLinks.id });
+      await tx
+        .update(customerSessions)
+        .set({ endedAt: new Date() })
+        .where(and(eq(customerSessions.businessId, businessId), eq(customerSessions.customerId, customerId), isNull(customerSessions.endedAt)));
       await this.audit.record(tx, {
         businessId, actorType: 'USER', actorId, action: 'PAYMENT_LINKS_SWITCHED_OFF', entityType: 'business_customer', entityId: customerId,
         correlationId, metadata: { count: off.length },
@@ -484,7 +456,7 @@ function serializeMessage(row: typeof customerMessages.$inferSelect): CustomerMe
   const skip = row.status === 'SKIPPED' && (SKIP_REASONS as readonly string[]).includes(row.reason ?? '');
   return {
     id: row.id, kind: row.kind as MessageKind, startedBy: row.startedBy as 'RULE' | 'PERSON', channel: row.channel as ReminderChannel | null,
-    contact: row.contact, amountPaise: bigintToPaise(row.amountPaise), text: row.text, withPdf: row.billsHash !== null,
+    contact: row.contact, amountPaise: bigintToPaise(row.amountPaise), text: row.text, withPdf: row.billsHash !== null || row.kind === 'BILL',
     status: row.status as MessageStatus, why: skip ? SKIP_WORDS[row.reason as SkipReason] : row.reason, createdAt: row.createdAt.toISOString(),
   };
 }

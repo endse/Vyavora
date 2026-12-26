@@ -1,7 +1,7 @@
 import { FileText, PauseCircle, PlayCircle, Send } from 'lucide-react';
 import {
-  CHANNEL_LABELS, MESSAGE_KIND_LABELS, MESSAGE_STATUS_LABELS, REMINDER_CHANNELS, REMINDER_WORDS, SENDER_LABELS, hourText, messageLine, payByDate, readRules, reminderStatusText, rulesForm,
-  sentSummary, skipText, whenAsked,
+  CHANNEL_LABELS, MESSAGE_KIND_LABELS, MESSAGE_STATUS_LABELS, OFFERED_CHANNELS, REMINDER_WORDS, SENDER_LABELS, hourText, messageLine, payByDate, readRules, reminderStatusText, rulesForm,
+  sentSummary, signInText, skipText, whenAsked,
   type CustomerMessage, type CustomerMessages, type ReminderReview, type ReminderRulesView, type RulesForm, type SentReminder,
 } from '@vyavora/contracts';
 import { useEffect, useId, useState } from 'react';
@@ -54,6 +54,7 @@ export function MessagesCard({ customerId, name, owedPaise }: { customerId: stri
             )}
             {owedPaise > 0 && <Btn onClick={() => setOpen('PDF')}><FileText size={18} /> Unpaid bills PDF</Btn>}
           </div>
+          <p className="m-0 text-[15px] text-muted">{signInText(status.lastSignIn, whenAsked)}</p>
           {status.openLinks > 0 && (
             <div>
               <Btn look="quiet" disabled={busy} onClick={() => void change('POST', '/links/switch-off', {}, 'Payment links switched off')}>
@@ -215,7 +216,7 @@ export function SendWindow({ customerIds, onClose, onSent }: { customerIds: stri
             {chosen.size > 0 && (
               <label className="flex min-h-11 items-center gap-3 text-[16px]">
                 <input type="checkbox" checked={withPdf} onChange={(e) => setWithPdf(e.target.checked)} className="h-5 w-5 shrink-0 accent-lime" />
-                <span>Add the PDF of unpaid bills<span className="block text-[14px] text-muted">The first reminder has it anyway. SMS cannot carry it.</span></span>
+                <span>Add the PDF of unpaid bills<span className="block text-[14px] text-muted">The first reminder has it anyway.</span></span>
               </label>
             )}
             {error && <Notice look="problem">{error} Nobody gets two reminders on one day, so you can try again.</Notice>}
@@ -233,7 +234,7 @@ export function SendWindow({ customerIds, onClose, onSent }: { customerIds: stri
 /** Settings: when reminders go, and to whom while testing. */
 export function ReminderRulesCard() {
   const { data, error, reload } = useLoad<ReminderRulesView>('/commerce/reminders/rules');
-  return <Card title="Reminders to customers">{data ? <Rules key={JSON.stringify(data.rules)} view={data} onSaved={reload} /> : <Loading error={error} onRetry={reload} />}</Card>;
+  return <Card title="Messages to customers">{data ? <Rules key={JSON.stringify(data.rules)} view={data} onSaved={reload} /> : <Loading error={error} onRetry={reload} />}</Card>;
 }
 
 const HOURS = Array.from({ length: 25 }, (_, hour) => hour);
@@ -290,6 +291,8 @@ function Rules({ view, onSaved }: { view: ReminderRulesView; onSaved: () => void
         <HourChoice label="Send until" value={form.toHour} from={1} to={24} onChange={(toHour) => put({ toHour })} />
       </div>
       <p className="m-0 text-[14px] text-muted">{REMINDER_WORDS.hours}</p>
+      <Tick label="Send each new bill" note={REMINDER_WORDS.bills} checked={form.sendBills} onChange={(sendBills) => put({ sendBills })} />
+      <Tick label="Say when a payment is recorded" note={REMINDER_WORDS.payments} checked={form.sendPayments} onChange={(sendPayments) => put({ sendPayments })} />
       <Tick label="Send to real customers" note={REMINDER_WORDS.live} checked={form.live} onChange={(live) => put({ live })} />
       {!form.live && (
         <div>
@@ -298,7 +301,7 @@ function Rules({ view, onSaved }: { view: ReminderRulesView; onSaved: () => void
         </div>
       )}
       <dl aria-label="Ways of sending" className="m-0 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1 text-[15px]">
-        {REMINDER_CHANNELS.map((c) => <div key={c} className="contents"><dt className="text-muted">{CHANNEL_LABELS[c]}</dt><dd className="m-0">{SENDER_LABELS[view.senders[c]]}</dd></div>)}
+        {OFFERED_CHANNELS.map((c) => <div key={c} className="contents"><dt className="text-muted">{CHANNEL_LABELS[c]}</dt><dd className="m-0">{SENDER_LABELS[view.senders[c]]}</dd></div>)}
       </dl>
       {error && <Notice look="problem">{error}</Notice>}
       <Btn type="submit" look="primary" className="justify-self-start" disabled={saving}>{saving ? 'Saving…' : 'Save reminder rules'}</Btn>

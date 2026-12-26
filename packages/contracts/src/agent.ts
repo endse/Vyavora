@@ -8,7 +8,7 @@ import { PAYMENT_REQUEST_STATUSES } from './upi.js';
 
 export const AGENT_POLICY_KEY = 'agent.autonomy';
 
-export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE', 'PAYMENT_REQUEST', 'CUSTOMER_REMINDER', 'REMINDER_PAUSE', 'ANSWER_SETTLEMENT']);
+export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE', 'PAYMENT_REQUEST', 'CUSTOMER_REMINDER', 'REMINDER_PAUSE', 'ANSWER_SETTLEMENT', 'LINKS_OFF']);
 export type AgentActionType = z.infer<typeof AgentActionTypeSchema>;
 
 export const AgentActionStatusSchema = z.enum([
@@ -52,6 +52,7 @@ export const AgentPolicySchema = z
         CUSTOMER_REMINDER: AgentActionPolicySchema.default({}),
         REMINDER_PAUSE: AgentActionPolicySchema.default({}),
         ANSWER_SETTLEMENT: AgentActionPolicySchema.default({}),
+        LINKS_OFF: AgentActionPolicySchema.default({}),
       })
       .strict()
       .default({}),
@@ -120,7 +121,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     'get_customer_contact_settings',
     'READ',
     ['commerce.catalog.read', 'accounting.reports.read'],
-    'Whether reminders are on for a customer, and which of WhatsApp, SMS and email they agreed to.',
+    'Whether reminders are on for a customer, and which of WhatsApp and email they agreed to.',
     { customerId: id },
   ),
   tool(
@@ -130,10 +131,13 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     'UPI QRs made for customers and whether the money arrived. Omit status for those still waiting. A waiting one is not paid.',
     { status: z.enum(PAYMENT_REQUEST_STATUSES).optional() },
   ),
-  tool('list_customer_messages', 'READ', ['commerce.messages.read'], 'Reminders sent to a customer, and those skipped or failed with the reason.', {
+  tool('list_customer_messages', 'READ', ['commerce.messages.read'], 'Reminders, bills and other messages sent to a customer, and those skipped or failed with the reason.', {
     customerId: id,
   }),
   tool('explain_reminder_status', 'READ', ['commerce.messages.read'], 'Whether a customer gets reminders now, and why or why not.', {
+    customerId: id,
+  }),
+  tool('get_customer_page_access', 'READ', ['commerce.messages.read'], 'When a customer last opened their own page with a code, and how many of their links still work. Never shows a code or a link.', {
     customerId: id,
   }),
   tool(
@@ -221,6 +225,9 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     customerId: id,
     until: isoDate.optional(),
     reason: z.string().trim().min(1).max(300).optional(),
+  }),
+  tool('switch_off_customer_links', 'WRITE', ['commerce.messages.read', 'commerce.messages.send'], 'Prepare switching off every payment link a customer has. Their own page closes too.', {
+    customerId: id,
   }),
   tool('settle_customer_answer', 'WRITE', ['accounting.reports.read', 'accounting.subledger.write'], 'Prepare closing what a customer said on the payment page. It records no money: when money arrived, use stage_customer_receipt.', {
     answerId: id,
