@@ -58,9 +58,10 @@ describe('Show accounts', () => {
     delete server.replies[path];
     open('/bills/s1');
     fireEvent.click(await screen.findByRole('button', { name: 'Show accounts' }));
-    await screen.findByRole('alert');
+    // The bill's PDF has no answer here either, and may say so first.
+    const alert = await waitFor(() => screen.getAllByRole('alert').find((a) => a.textContent?.includes(path)) ?? Promise.reject(new Error('not said yet')));
     server.replies[path] = works;
-    fireEvent.click(within(screen.getAllByRole('alert').find((a) => a.textContent?.includes(path))!).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('article', { name: 'JE-1' })).toBeTruthy();
   });
 });

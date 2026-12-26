@@ -207,6 +207,17 @@ describe('What the assistant can read and prepare for the shop’s books, stock 
       expect(after.cash.endPaise - before.cash.endPaise).toBe(1_800);
     });
 
+    it('takes cash out of the bank, and warns by what the bank holds', async () => {
+      const before = await read(`/commerce/books/money?from=${TODAY}&to=${TODAY}`);
+      const action = await prepare('prepare_money_move', { kind: 'BANK_TO_CASH', amountRupees: '40' });
+      expect(action.preview).toMatchObject({ title: 'Cash taken from bank', warnings: [] });
+      await approve(action);
+      const after = await read(`/commerce/books/money?from=${TODAY}&to=${TODAY}`);
+      expect([after.cash.endPaise - before.cash.endPaise, after.bank.endPaise - before.bank.endPaise]).toEqual([4_000, -4_000]);
+      const tooMuch = await prepare('prepare_money_move', { kind: 'BANK_TO_CASH', amountRupees: '900000' });
+      expect(tooMuch.preview.warnings).toEqual(['This is more than the books show in the bank']);
+    });
+
     it('warns when the books show less, and needs to know where the owner’s money came from', async () => {
       const action = await prepare('prepare_money_move', { kind: 'OWNER_TOOK', place: 'CASH', amountRupees: '900000' });
       expect(action.preview.warnings).toEqual(['This is more than the books show in the cash drawer']);

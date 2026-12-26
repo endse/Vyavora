@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock is built and was tried on the owner's phone. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock and cash taken out of the bank are built. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
 
 ## Context
 
@@ -293,6 +293,24 @@ App lock with fingerprint or PIN; app in Hindi; cash given to a customer; cash t
 - Tried on Android 15 with a fingerprint and the phone's PIN. Not tried: a phone whose lock was removed, and Android 14 or older. The picture in recent apps is still to be looked at.
 - Fixed on the way: leaving with Back and opening again could show the sign-in page although the person was still signed in.
 - **No agent tool:** it is a setting of one phone, and the assistant must not be able to open or change it.
+
+**As built, cash taken out of the bank**
+- One more choice under Move money on web and Android: Cash taken from bank. It lowers the bank and raises the drawer, and warns when the books show less in the bank. Profit does not change.
+- The day end shows it on a line of its own. Days closed before this line existed do not count as changed.
+- The assistant can prepare it with `prepare_money_move`, with approval.
+
+### Notifications, second part (questions answered 26 December 2026; not built yet)
+
+| Topic | Decision |
+|---|---|
+| Customer answers | Still come at once |
+| Everything else | One morning summary: customers to collect from, missed promises, reminders that failed, a day not closed, items running low |
+| When | When the quiet hours end, joined with the answers of the night. At 8 am if quiet hours are off |
+| How often | Only when something is new since the last summary. It then lists everything open |
+| Locked phone | Counts only once anything besides customer answers is in it: no names, no totals |
+| Browser push | Later: it needs the https server |
+
+Proposed: its own switch in Settings, on at first; a tap opens Today; not in the bell; the assistant can read it and cannot send it. The order after this is the business card, then the app in Hindi.
 
 ## 4. What you need to do
 

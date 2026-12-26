@@ -98,7 +98,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Enter opening cash, bank, customer and supplier balances | Yes | Yes | 6 | More, Starting balances. |
 | Record an expense, with or without a GST bill, paid now or later | Yes | Yes | 6 | The owner can add kinds of expense. |
 | Cancel an expense or a money entry | Yes | Yes | 6 | Needs a reason. Both entries stay in the books. |
-| Move money: cash to bank, owner took, owner added | Yes | Yes | 6 | Taking cash out of the bank is not included. |
+| Move money: cash to bank, cash from bank, owner took, owner added | Yes | Yes | 6 | |
 | Day-end totals and drawer count | Yes | Yes | 6 | A closed day is marked changed when something is entered for it later. |
 | Balance sheet | Yes | Yes | 6 | |
 | Trial balance | Part | Part | 6 | On screen it says whether the books balance. The accounts are in the Excel file. |

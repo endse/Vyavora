@@ -270,7 +270,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     reason: z.string().trim().min(1).max(500),
     refundMode: z.enum(REFUND_MODES).optional(),
   }),
-  tool('prepare_money_move', 'WRITE', ['accounting.reports.read', 'accounting.journals.write'], 'Prepare a move of the shop’s own money: cash put in the bank, or money the owner took or added. For the owner’s money also say whether it was cash or bank. Never for paying suppliers.', {
+  tool('prepare_money_move', 'WRITE', ['accounting.reports.read', 'accounting.journals.write'], 'Prepare a move of the shop’s own money: cash put in the bank, cash taken out of the bank for the drawer, or money the owner took or added. For the owner’s money also say whether it was cash or bank. Never for paying suppliers.', {
     kind: z.enum(MONEY_MOVE_KINDS),
     place: z.enum(['CASH', 'BANK']).optional(),
     amountRupees: rupees,

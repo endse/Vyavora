@@ -6,6 +6,7 @@ import {
   AgentPolicySchema,
   CHANNEL_LABELS,
   MOVE_LABELS,
+  moveTakesFrom,
   MoneyMoveSchema,
   PAYMENT_LABELS,
   REFUND_LABELS,
@@ -469,15 +470,16 @@ export class AgentActionsService {
     }
     if (type === 'MONEY_MOVE') {
       const today = getCurrentIstDateString();
-      const from = payload['place'] === 'BANK' ? 'bank' : 'cash';
+      const kind = payload['kind'] as MoneyMoveKind;
+      const from = moveTakesFrom(kind, payload['place']) === 'BANK' ? 'bank' : 'cash';
       // The balance itself is not shown: it moves with every bill, and would cancel the approval each time.
-      const short = payload['kind'] !== 'OWNER_ADDED' && (await this.money.book(businessId, today, today))[from].endPaise < payload['amountPaise'];
+      const short = kind !== 'OWNER_ADDED' && (await this.money.book(businessId, today, today))[from].endPaise < payload['amountPaise'];
       return {
-        title: MOVE_LABELS[payload['kind'] as MoneyMoveKind],
+        title: MOVE_LABELS[kind],
         amountPaise: payload['amountPaise'],
         rows: [
           row('Amount', rupees(payload['amountPaise'])),
-          ...(payload['place'] ? [row(payload['kind'] === 'OWNER_ADDED' ? 'Goes into' : 'Comes from', from === 'bank' ? 'Bank' : 'Cash drawer')] : []),
+          ...(payload['place'] ? [row(kind === 'OWNER_ADDED' ? 'Goes into' : 'Comes from', payload['place'] === 'BANK' ? 'Bank' : 'Cash drawer')] : []),
           ...(payload['note'] ? [row('Note', payload['note'])] : []),
           row('Date', payload['date']),
         ],

@@ -39,7 +39,7 @@ const ROW_OF: Record<Exclude<MoneyEntryType, 'MONEY_MOVE' | 'DAY_END'>, DayRow> 
   EXPENSE: 'expenses',
   OTHER: 'other',
 };
-const MOVE_ROW = { CASH_TO_BANK: 'toBank', OWNER_TOOK: 'ownerTook', OWNER_ADDED: 'ownerAdded' } as const;
+const MOVE_ROW = { CASH_TO_BANK: 'toBank', BANK_TO_CASH: 'fromBank', OWNER_TOOK: 'ownerTook', OWNER_ADDED: 'ownerAdded' } as const;
 
 const noMoney = (): DayMoney => Object.fromEntries(DAY_ROWS.map((row) => [row, 0])) as DayMoney;
 const noBills: DayBills = {

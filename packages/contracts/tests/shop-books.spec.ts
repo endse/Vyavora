@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MoneyMoveSchema, PAY_LABELS, PAY_MODES, REFUND_MODES, SPLIT_MODES, SetOpeningSchema, ShopExpenseSchema,
-  balanceLines, dayChanges, drawerDifference, emptyExpense, emptyMove, emptyOpening, gstRates, paidFrom, periodDates,
+  balanceLines, dayChanges, drawerDifference, emptyExpense, emptyMove, emptyOpening, moveTakesFrom, gstRates, paidFrom, periodDates,
   profitLines, readCount, readExpense, readMove, readOpening, shortOfMoney, type DayFigures, type DayMoney,
 } from '../src/index.js';
 
@@ -41,6 +41,7 @@ it('reads a money move, naming cash or bank only for the owner', () => {
     return MoneyMoveSchema.parse(read.ok && read.body);
   };
   expect(body({})).toEqual({ kind: 'CASH_TO_BANK', date: TODAY, amountPaise: 100000 });
+  expect(body({ kind: 'BANK_TO_CASH', place: 'BANK' })).toEqual({ kind: 'BANK_TO_CASH', date: TODAY, amountPaise: 100000 });
   expect(body({ kind: 'OWNER_TOOK', place: 'BANK' })).toMatchObject({ place: 'BANK' });
   expect(say(readMove(emptyMove, TODAY))).toContain('Enter the amount');
 });
@@ -72,7 +73,7 @@ describe('the day end', () => {
 
   it('names only what changed since the day was closed', () => {
     const side = (patch: Partial<DayMoney> = {}): DayMoney => ({
-      start: 0, sales: 0, received: 0, refunds: 0, suppliers: 0, expenses: 0, toBank: 0, ownerTook: 0, ownerAdded: 0, other: 0, end: 0, ...patch,
+      start: 0, sales: 0, received: 0, refunds: 0, suppliers: 0, expenses: 0, toBank: 0, fromBank: 0, ownerTook: 0, ownerAdded: 0, other: 0, end: 0, ...patch,
     });
     const day = (cash: Partial<DayMoney>, count: number): DayFigures => ({
       cash: side(cash), bank: side(), bills: { count, totalPaise: 0, cashPaise: 0, upiPaise: 0, otherPaise: 0, creditPaise: 0, returnsPaise: 0 },
@@ -83,6 +84,20 @@ describe('the day end', () => {
       { label: 'Number of bills', was: 1, now: 2, isMoney: false },
     ]);
   });
+});
+
+it('does not call a day changed because it was closed before a line existed', () => {
+  const rows = { start: 0, sales: 0, received: 0, refunds: 0, suppliers: 0, expenses: 0, toBank: 0, ownerTook: 0, ownerAdded: 0, other: 0, end: 0 };
+  const bills = { count: 0, totalPaise: 0, cashPaise: 0, upiPaise: 0, otherPaise: 0, creditPaise: 0, returnsPaise: 0 };
+  const old = { cash: rows, bank: rows, bills } as unknown as DayFigures;
+  const now = (fromBank: number): DayFigures => ({ cash: { ...rows, fromBank }, bank: { ...rows, fromBank: -fromBank }, bills });
+  expect(dayChanges(old, now(0))).toEqual([]);
+  expect(dayChanges(old, now(500)).map((c) => [c.label, c.was, c.now])).toEqual([['Cash: cash taken from bank', 0, 500], ['Bank: cash taken from bank', 0, -500]]);
+});
+
+it('knows where moved money leaves from', () => {
+  expect([moveTakesFrom('CASH_TO_BANK', undefined), moveTakesFrom('BANK_TO_CASH', undefined), moveTakesFrom('OWNER_TOOK', 'BANK'), moveTakesFrom('OWNER_ADDED', 'CASH')])
+    .toEqual(['CASH', 'BANK', 'BANK', null]);
 });
 
 describe('the reports', () => {
