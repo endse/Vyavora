@@ -2,7 +2,7 @@ import { useRouter } from 'next/navigation';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import {
   paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billDueDate, billProblem, changeLine, keptBill, newBill, paperBill, priceMemory, qtyText, quoteBody, removeLine,
-  saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit, withCustomer,
+  saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, upiPart, usesCredit, withCustomer,
   type BillDraft, type BillFileInfo, type BillLine, type BillQuote, type PaperDetails, type PhotoBill, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import { todayIst } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import { CustomerPicker } from './customer-picker';
 import { BillFiles, DraftFiles, PaperPhotos } from './files';
+import { CounterQr } from './qr';
 import { ProductEditor } from './products';
 import { Btn, Card, Field, Notice, Page, SearchBox, money } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
@@ -260,6 +261,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
                 className="mt-4"
               />
             )}
+            {quote && !problem && <CounterQr amountPaise={upiPart(bill, quote.totalPaise)} />}
           </Card>
           <Card>
             <div className="flex items-baseline justify-between">

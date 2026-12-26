@@ -15,6 +15,8 @@ export interface TodayFigures {
     runningLowCount?: number | null;
     /** Customers whose money is late or due today. */
     toCollectCount?: number | null;
+    /** Payment QRs nobody has said about yet whether the money arrived. */
+    paymentsToCheckCount?: number | null;
   };
   /** Bills dated today, before any returns. */
   today?: { date: string; billCount: number; totalPaise: number; creditPaise: number } | null;
@@ -25,7 +27,7 @@ export interface TodayFigures {
 }
 
 export type Need =
-  | { id: 'paper' | 'collect' | 'count' | 'low'; text: string }
+  | { id: 'paper' | 'collect' | 'qr' | 'count' | 'low'; text: string }
   | { id: 'day'; text: string; date: string };
 
 /** What waits for the owner, most pressing first. Paper bills also count those only this device has. */
@@ -35,6 +37,8 @@ export function needsYou(figures: TodayFigures, paperBills: number): Need[] {
   const low = kpis.runningLowCount ?? 0;
   const needs: Need[] = [];
   if (paperBills > 0) needs.push({ id: 'paper', text: `${countPaperBills(paperBills)} to complete` });
+  const qr = kpis.paymentsToCheckCount ?? 0;
+  if (qr > 0) needs.push({ id: 'qr', text: `${qr} QR ${qr === 1 ? 'payment' : 'payments'} to check` });
   const collect = kpis.toCollectCount ?? 0;
   if (collect > 0) needs.push({ id: 'collect', text: `${collect} ${collect === 1 ? 'customer' : 'customers'} to collect from` });
   if (dayToClose) {
@@ -60,6 +64,7 @@ export const QUICK_PAGES = [
   { id: 'new-bill', title: 'New bill', also: 'sale sell invoice' },
   { id: 'receive', title: 'Receive payment', also: 'money customer paid dues' },
   { id: 'collect', title: 'Collect dues', also: 'late udhaar promise reminder khata' },
+  { id: 'qr-payments', title: 'QR payments', also: 'upi money arrived check scan' },
   { id: 'new-purchase', title: 'Add purchase', also: 'buy supplier bill' },
   { id: 'new-expense', title: 'Add expense', also: 'spend rent salary' },
   { id: 'day-end', title: 'Day end', also: 'close the day cash drawer count' },

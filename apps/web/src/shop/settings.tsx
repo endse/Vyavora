@@ -3,6 +3,7 @@ import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
 import { navigateTo } from '@/lib/next-navigation-shim';
 import { cn } from '@/lib/utils';
+import { ShopQrCard } from './qr';
 import { Btn, Card, Page } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -45,6 +46,7 @@ export function SettingsPage() {
           <h2 className="m-0 px-5 pt-5 text-[17px] font-semibold sm:px-6">Shop details</h2>
           <BusinessDetailsForm />
         </section>
+        <ShopQrCard />
         {others.length > 0 && (
           <Card title="Your other shops">
             <ul className="m-0 list-none divide-y divide-linesoft p-0">

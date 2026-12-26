@@ -61,6 +61,10 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Record the day a customer promised to pay | Yes | Yes | Dues 1 | Shows "Promise missed" if the day passes unpaid. |
 | Statement of a customer or supplier for any dates, as a PDF | Yes | Yes | Dues 1 | Not yet tried on the shop's own printer. |
 | Receive a payment from a customer | Yes | Yes | B | Pays off the oldest bill first. Anything over is kept as an advance. |
+| Add the shop's own UPI QR | Yes | Yes | Dues 2 | In Settings, from a photo or picture. On only after a ₹1 payment. The real ₹1 is still to be tried. |
+| Show a customer a UPI QR with the exact amount | Yes | Yes | Dues 2 | From Receive payment, a saved bill and a new bill. Still to be tried in the main UPI apps. |
+| Record that a QR's money arrived, or did not | Yes | Yes | Dues 2 | QR payments, from Collect dues and Today. Records one payment only, and asks when the rest will come. |
+| UPI QR on an unpaid bill's PDF and on a statement | Yes | Yes | Dues 2 | Not on trial copies. Says which day the amount is from. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 
 ## Purchases and stock

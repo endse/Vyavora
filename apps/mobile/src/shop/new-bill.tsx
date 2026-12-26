@@ -1,6 +1,6 @@
 import {
   paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billDueDate, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
-  rupeesText, saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit, withCustomer,
+  rupeesText, saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, upiPart, usesCredit, withCustomer,
   type BillDraft, type BillFileInfo, type BillLine, type BillQuote, type PaperDetails, type PhotoBill, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { Minus, Plus, Trash2 } from 'lucide-react-native';
@@ -16,6 +16,7 @@ import { keepDraft, loadDraft } from './drafts';
 import { BillFiles, DraftFiles, PaperPhotos } from './files';
 import { AheadPicker, DatePicker } from './pickers';
 import { ProductEditor } from './products';
+import { CounterQr } from './qr';
 import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useKeyboard, useLoad, useShop } from './use-shop';
@@ -268,6 +269,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
                 {dueDate === '' && <Text style={ui.muted}>If you choose none: their usual days to pay, or the day of the bill if none are set.</Text>}
               </>
             )}
+            {quote && !problem && <CounterQr amountPaise={upiPart(bill, quote.totalPaise)} />}
           </Card>
           {quote?.warnings.map((w) => <Notice key={w} look="careful">{w}</Notice>)}
           {(failure?.kind === 'OVER_LIMIT' || bill.creditReason !== '') && usesCredit(bill) && (

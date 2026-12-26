@@ -18,6 +18,8 @@ import { MoneyService } from './money.service';
 import { OpeningService } from './opening.service';
 import { ParityService } from './parity.service';
 import { PhotoBillsService } from './photo-bills.service';
+import { PaymentRequestsController } from './payment-requests.controller';
+import { PaymentRequestsService } from './payment-requests.service';
 import { ProductImportService } from './product-import.service';
 import { ProcurementService } from './procurement.service';
 import { PurchasesController } from './purchases.controller';
@@ -29,10 +31,11 @@ import { StockService } from './stock.service';
 
 @Module({
   imports: [AccountingModule, BusinessModule],
-  controllers: [CommerceController, PurchasesController, BooksController, DevSeederController],
+  controllers: [CommerceController, PurchasesController, BooksController, PaymentRequestsController, DevSeederController],
   providers: [
     BillService,
     CollectionsService,
+    PaymentRequestsService,
     StatementService,
     CustomerHistoryService,
     PhotoBillsService,
@@ -55,6 +58,8 @@ import { StockService } from './stock.service';
   ],
   exports: [
     CollectionsService,
+    PaymentRequestsService,
+    PurchasesService,
     StatementService,
     CounterpartiesService,
     CatalogService,

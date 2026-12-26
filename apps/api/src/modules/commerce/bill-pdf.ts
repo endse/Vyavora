@@ -1,5 +1,5 @@
 import type { BillPaper } from '@vyavora/contracts';
-import { MUTED, formatDate, formatDecimal, formatMoney, startPdf, type Column, type Seller } from './pdf-layout';
+import { MUTED, formatDate, formatDecimal, formatMoney, startPdf, type Column, type PrintedQr, type Seller } from './pdf-layout';
 
 export interface BillLine {
   description: string;
@@ -32,6 +32,8 @@ export interface BillData {
   igstPaise: number;
   totalPaise: number;
   payments: Array<{ label: string; amountPaise: number }>;
+  /** To pay what is still due on it. */
+  qr?: PrintedQr | null;
 }
 
 export function billTitle(bill: Pick<BillData, 'trialCopy' | 'seller' | 'cgstPaise' | 'sgstPaise' | 'igstPaise'>): string {
@@ -56,7 +58,7 @@ export function taxSummary(lines: BillLine[]) {
 }
 
 export function renderBillPdf(bill: BillData, paper: BillPaper): Promise<Buffer> {
-  const { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, finish } = startPdf({
+  const { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, payByQr, finish } = startPdf({
     title: `${bill.seller.name} ${bill.invoiceNumber}`, paper, footer: bill.invoiceNumber, trialCopy: bill.trialCopy,
   });
   heading(bill.seller, billTitle(bill));
@@ -150,6 +152,8 @@ export function renderBillPdf(bill: BillData, paper: BillPaper): Promise<Buffer>
       ]),
     );
   }
+
+  if (bill.qr) payByQr(bill.qr);
 
   newPageIfNeeded(size * 6);
   at.y = block(`For ${bill.seller.legalName}`, margin + half, at.y + 6, half, { align: 'right' });

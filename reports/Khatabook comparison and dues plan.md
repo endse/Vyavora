@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stage 1 is built on web and Android and awaits the owner's review. Later stages have not started.
+**Status on 26 December 2026:** agreed with the owner. Stages 1 and 2 are built on web and Android. Stage 2 awaits the owner's review, and two checks need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. Later stages have not started.
 
 ## Context
 
@@ -125,6 +125,14 @@ Each ends with tests, a check on web and your phone, and your review. I ask befo
 **Build:** one shared function in contracts makes the UPI text from paise. The API makes the image with the `qrcode` package it already uses.
 
 **Agent tools:** `list_payment_requests` (read); `prepare_payment_request` (approval). The existing `stage_customer_receipt` records the money. The assistant can never mark money as arrived by itself.
+
+**As built, where the plan left it open**
+- The QR on a new bill that is not saved yet, and the printed QRs, make no request to check. The first ends with the bill itself; a printed one may never be used. Their money is entered on the bill or as an ordinary payment.
+- A QR can ask for the full due at most. One customer has at most one waiting QR.
+- Trial copies carry no QR. A statement carries one only when it ends on the current due.
+- The ₹1 test is not entered in the books.
+- A shop QR without the bank's shop code is accepted with a warning that it may be a personal UPI ID. Bharat QR codes from card machines are not read; the plain UPI QR is needed.
+- The assistant's receipts now go through the same service as the payment screen.
 
 ### Stage 3. Automatic reminders
 

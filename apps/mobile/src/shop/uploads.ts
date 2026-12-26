@@ -187,6 +187,14 @@ export async function addPaperBills(photos: PickedFile[]): Promise<void> {
 /** Letters of any language stay; what a file address cannot hold goes. */
 export const safeName = (name: string): string => name.replace(/[\\/:*?"<>|#%\s]+/g, '-').replace(/^[-.]+/, '').slice(-80) || 'file';
 
+/** A lighter JPEG of a photo, upright. Gives where it was put. */
+export async function lighter(uri: string): Promise<string> {
+  const photo = await ImageManipulator.manipulate(uri).renderAsync();
+  const upright = photo.width >= photo.height ? { width: PHOTO_MAX_SIDE } : { height: PHOTO_MAX_SIDE };
+  const smaller = Math.max(photo.width, photo.height) > PHOTO_MAX_SIDE ? await ImageManipulator.manipulate(photo).resize(upright).renderAsync() : photo;
+  return (await smaller.saveAsync({ compress: PHOTO_QUALITY, format: SaveFormat.JPEG })).uri;
+}
+
 /** Puts the phone's own copy in place, made lighter first when it is a large photo. */
 async function store(upload: Upload, file: PickedFile): Promise<{ name: string; mimeType: string; sizeBytes: number }> {
   await FileSystem.makeDirectoryAsync(`${folder()}${upload.key}/`, { intermediates: true });
@@ -197,12 +205,9 @@ async function store(upload: Upload, file: PickedFile): Promise<{ name: string; 
   const size = await sizeOf(file.uri);
   const accepted = fileProblem({ mimeType: file.mimeType, sizeBytes: 1 }) === null;
   if (file.mimeType.startsWith('image/') && (!accepted || size > PHOTO_SMALL_BYTES)) {
-    const photo = await ImageManipulator.manipulate(file.uri).renderAsync();
-    const upright = photo.width >= photo.height ? { width: PHOTO_MAX_SIDE } : { height: PHOTO_MAX_SIDE };
-    const smaller = Math.max(photo.width, photo.height) > PHOTO_MAX_SIDE ? await ImageManipulator.manipulate(photo).resize(upright).renderAsync() : photo;
-    const made = await smaller.saveAsync({ compress: PHOTO_QUALITY, format: SaveFormat.JPEG });
+    const made = await lighter(file.uri);
     const name = `${upload.name.replace(/\.[^.]*$/, '') || 'photo'}.jpg`;
-    await FileSystem.moveAsync({ from: made.uri, to: uriOf({ key: upload.key, name }) });
+    await FileSystem.moveAsync({ from: made, to: uriOf({ key: upload.key, name }) });
     return { name, mimeType: 'image/jpeg', sizeBytes: await sizeOf(uriOf({ key: upload.key, name })) };
   }
   await FileSystem.copyAsync({ from: file.uri, to: uriOf(upload) });
@@ -287,25 +292,29 @@ async function finishedMeanwhile(upload: Upload, e: unknown): Promise<boolean> {
   }
 }
 
-async function send(upload: Upload): Promise<BillFileInfo> {
+const send = (upload: Upload): Promise<BillFileInfo> =>
+  sendFile(baseUrl, '/attachments', uriOf(upload), upload.mimeType, { entityType: upload.to, entityId: upload.owner });
+
+/** Sends one file from the phone, and gives the server's answer. */
+export async function sendFile<T>(baseUrl: string, path: string, uri: string, mimeType: string, parameters: Record<string, string> = {}): Promise<T> {
   const reply = await withSignIn(baseUrl, (headers) =>
-    FileSystem.uploadAsync(`${baseUrl.replace(/\/+$/, '')}/api/v1/attachments`, uriOf(upload), {
+    FileSystem.uploadAsync(`${baseUrl.replace(/\/+$/, '')}/api/v1${path}`, uri, {
       httpMethod: 'POST',
       uploadType: FileSystem.FileSystemUploadType.MULTIPART,
       fieldName: 'file',
-      mimeType: upload.mimeType,
-      parameters: { entityType: upload.to, entityId: upload.owner },
+      mimeType,
+      parameters,
       headers,
     }).catch(() => {
       throw new MobileApiError(0, 'NETWORK', 'Could not reach Vyavora. Check the internet connection and try again.');
     }),
   );
-  let body: { data?: BillFileInfo; error?: { code: string; message: string } } = {};
+  let body: { data?: T; error?: { code: string; message: string } } = {};
   try {
     body = JSON.parse(reply.body);
   } catch {
     // Not a Vyavora reply, for example a proxy's own error page.
   }
-  if (reply.status === 201 && body.data) return body.data;
+  if (reply.status >= 200 && reply.status < 300 && body.data) return body.data;
   throw new MobileApiError(reply.status, body.error?.code ?? 'UNKNOWN', body.error?.message ?? `The server could not take this file (error ${reply.status}).`);
 }

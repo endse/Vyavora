@@ -5,10 +5,12 @@ import {
   COLLECT_GROUPS,
   COLLECT_GROUP_LABELS,
   LANGUAGE_LABELS,
+  PAYMENT_REQUEST_LABELS,
   collectNote,
   customerNumberText,
   type AssistantComponentId,
   type CollectGroup,
+  type PaymentRequestStatus,
 } from '@vyavora/contracts';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
@@ -21,6 +23,7 @@ import { DashboardService } from '../commerce/dashboard.service';
 import { ExpensesService } from '../commerce/expenses.service';
 import { InventoryService } from '../commerce/inventory.service';
 import { ParityService } from '../commerce/parity.service';
+import { PaymentRequestsService } from '../commerce/payment-requests.service';
 import { StatementService } from '../commerce/statement.service';
 import { AgentActionsService, WRITE_TOOL_ACTIONS } from './actions.service';
 import { rupees, type AgentContext, type RecordRef } from './agent-util';
@@ -42,6 +45,7 @@ export class AgentToolsService {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(DashboardService) private readonly dashboard: DashboardService,
     @Inject(CollectionsService) private readonly collections: CollectionsService,
+    @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
     @Inject(StatementService) private readonly statements: StatementService,
     @Inject(ReportsService) private readonly reports: ReportsService,
     @Inject(AgentActionsService) private readonly actions: AgentActionsService,
@@ -210,6 +214,27 @@ export class AgentToolsService {
           componentId: 'CustomerLedger',
           payload: { ...settings },
           refs: [{ type: 'customer', id: customer.id, label }],
+        };
+      }
+      case 'list_payment_requests': {
+        const status = (args['status'] ?? 'WAITING') as PaymentRequestStatus;
+        const { requests } = await this.payments.list(businessId, { status });
+        const shown = requests.slice(0, 10);
+        const total = requests.reduce((sum, r) => sum + r.amountPaise, 0);
+        const what = PAYMENT_REQUEST_LABELS[status].toLowerCase();
+        return {
+          summary: requests.length
+            ? `${requests.length} QR ${requests.length === 1 ? 'payment' : 'payments'} ${what}, for ${rupees(total)} in all: ${shown
+                .map((r) => `${named(r.customerName, r.customerNumber)} ${rupees(r.amountPaise)}`)
+                .join('; ')}${requests.length > shown.length ? `; and ${requests.length - shown.length} more` : ''}.${
+                status === 'WAITING' ? ' A person has to check whether the money arrived.' : ''}`
+            : `No QR payments: ${what}.`,
+          componentId: 'CustomerLedger',
+          payload: { status, totalPaise: total, requests: shown },
+          refs: [
+            ...shown.map((r): RecordRef => ({ type: 'customer', id: r.customerId, label: named(r.customerName, r.customerNumber) })),
+            report('qr-payments', 'QR payments'),
+          ],
         };
       }
       case 'get_receivables_ageing': {

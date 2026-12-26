@@ -215,6 +215,7 @@ export class DashboardService {
           (SELECT COUNT(*)::int FROM inventory_shortages WHERE business_id = ${businessId} AND status = 'OPEN') AS open_shortage_count,
           (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count,
           (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count,
+          (SELECT COUNT(*)::int FROM payment_requests WHERE business_id = ${businessId} AND status = 'WAITING') AS waiting_qr_count,
           (SELECT COUNT(*)::int FROM product_variants v
             JOIN products p ON p.business_id = v.business_id AND p.id = v.product_id AND p.status = 'ACTIVE'
             WHERE v.business_id = ${businessId} AND v.is_active AND v.reorder_level >= COALESCE((
@@ -291,6 +292,8 @@ export class DashboardService {
           photoBillsToCompleteCount: only(seeSales, Number(k.photo_bill_count ?? 0)),
           /** Customers whose money is late or due today. */
           toCollectCount: collect?.toCollectCount ?? null,
+          /** Payment QRs still waiting for someone to say whether the money arrived. */
+          paymentsToCheckCount: only(seeFinancials, Number(k.waiting_qr_count ?? 0)),
           /** Items at or under the limit their owner set. */
           runningLowCount: only(seeStock, Number(k.running_low_count ?? 0)),
         },

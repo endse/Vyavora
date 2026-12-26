@@ -37,9 +37,10 @@ export function PromiseCard({ customerId, owedPaise }: { customerId: string; owe
 }
 
 /** Asks for the date, and if they named one, the amount. */
-export function PromiseScreen({ customerId, name, owedPaise, promise, onClose }: {
+export function PromiseScreen({ customerId, name, title, owedPaise, promise, onClose }: {
   customerId: string;
   name?: string;
+  title?: string;
   owedPaise: number;
   promise: CustomerPromise | null;
   onClose: () => void;
@@ -75,7 +76,7 @@ export function PromiseScreen({ customerId, name, owedPaise, promise, onClose }:
   };
 
   return (
-    <Screen title={name ? `${name} will pay on` : 'Promised to pay on'} onBack={onClose}>
+    <Screen title={title ?? (name ? `${name} will pay on` : 'Promised to pay on')} onBack={onClose}>
       <AheadPicker
         label="Date they promised"
         from={today}

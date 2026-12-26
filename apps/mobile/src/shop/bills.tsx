@@ -10,6 +10,7 @@ import { BillFiles } from './files';
 import { PaperWaiting } from './paper-bills';
 import { PdfButtons } from './pdf-buttons';
 import { ShowAccounts } from './proof';
+import { BillQr } from './qr';
 import { Tick } from './touches';
 import { Btn, Card, Choices, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { isWaiting, useUploads } from './uploads';
@@ -78,6 +79,8 @@ interface BillDetail extends BillSummary {
   customerId: string | null;
   dueDate: string | null;
   canChangeCustomer: boolean;
+  /** Still unpaid, after payments and returns. */
+  duePaise: number;
   attachments: BillFileInfo[];
   buyerGstin: string | null;
   buyerAddress: string | null;
@@ -153,6 +156,7 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
               ))}
             </View>
           </Card>
+          {bill.customerId && bill.duePaise > 0 && <BillQr customerId={bill.customerId} saleId={id} duePaise={bill.duePaise} />}
           <BillFiles of={{ owner: id, to: 'SALE' }} saved={bill.attachments} />
           <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
           <ShowAccounts of="sale" id={id} />

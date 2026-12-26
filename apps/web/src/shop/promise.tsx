@@ -46,9 +46,10 @@ export function PromiseCard({ customerId, owedPaise }: { customerId: string; owe
 }
 
 /** Asks for the date, and if they named one, the amount. */
-export function PromiseWindow({ customerId, name, owedPaise, promise, onClose, onSaved }: {
+export function PromiseWindow({ customerId, name, title, owedPaise, promise, onClose, onSaved }: {
   customerId: string;
   name?: string;
+  title?: string;
   owedPaise: number;
   promise: CustomerPromise | null;
   onClose: () => void;
@@ -83,7 +84,7 @@ export function PromiseWindow({ customerId, name, owedPaise, promise, onClose, o
   };
 
   return (
-    <Modal open onClose={onClose} title={name ? `${name} will pay on` : 'Promised to pay on'}>
+    <Modal open onClose={onClose} title={title ?? (name ? `${name} will pay on` : 'Promised to pay on')}>
       <form
         noValidate
         className="grid gap-4 p-5"

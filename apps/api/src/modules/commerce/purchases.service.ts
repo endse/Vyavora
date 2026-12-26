@@ -36,7 +36,8 @@ import { SubledgerService } from '../accounting/subledger.service';
 import { CatalogService } from './catalog.service';
 import { computeInclusiveLineTax, resolveTaxMode, takeShare, unitCostDecimal } from './commerce-rules';
 import { conflict, invalid, notFound, notInFuture } from './commerce-errors';
-import { outstandingByPartyInTx } from './counterparties.service';
+import { documentDueInTx, outstandingByPartyInTx } from './counterparties.service';
+import { PaymentRequestsService } from './payment-requests.service';
 import {
   addDecimals,
   compareDecimals,
@@ -73,6 +74,7 @@ export class PurchasesService {
     @Inject(ProcurementService) private readonly procurement: ProcurementService,
     @Inject(SubledgerService) private readonly subledger: SubledgerService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(PaymentRequestsService) private readonly requests: PaymentRequestsService,
   ) {}
 
   async quote(businessId: string, rawBody: unknown): Promise<PurchaseQuote> {
@@ -155,7 +157,7 @@ export class PurchasesService {
           await this.rememberCostsInTx(tx, businessId, dto.lines, quote);
 
           if (dto.payment) {
-            const duePaise = await this.billDueInTx(tx, businessId, bill.apDocumentId);
+            const duePaise = await documentDueInTx(tx, businessId, bill.apDocumentId);
             if (dto.payment.amountPaise > duePaise) {
               throw invalid('The payment is more than what is owed on this bill', { duePaise });
             }
@@ -379,7 +381,7 @@ export class PurchasesService {
           creditPaise: note.supplierCreditPaise,
           taxPaise: note.taxPaise,
           totalPaise: note.totalPaise,
-          billDuePaise: await this.billDueInTx(tx, businessId, bill.apDocumentId),
+          billDuePaise: await documentDueInTx(tx, businessId, bill.apDocumentId),
           supplierOutstandingPaise: (await outstandingByPartyInTx(tx, businessId, 'AP')).get(bill.supplierId) ?? 0,
         };
       },
@@ -387,11 +389,17 @@ export class PurchasesService {
     return res.response;
   }
 
-  /** Money from a customer, against their oldest bills first; any extra is kept as their advance. */
+  /**
+   * Money from a customer, against their oldest bills first; any extra is kept as their advance. When it
+   * came by a payment QR, that request is closed with it, so the same QR can never be recorded twice.
+   */
   async receivePayment(actor: PostingActor, rawBody: unknown, idempotencyKey?: string) {
     const dto = parseWithZod(ReceiveCustomerPaymentSchema, rawBody);
     notInFuture(dto.date);
     return this.payment(actor, 'payment.received', dto, idempotencyKey, async (tx) => {
+      const request = dto.paymentRequestId
+        ? await this.requests.lockForMoneyInTx(tx, actor.businessId, dto.paymentRequestId, dto.customerId)
+        : null;
       const { receipt } = await this.subledger.recordReceiptInTx(tx, actor, {
         customerId: dto.customerId,
         cashBankAccountId: await this.accountId(tx, actor.businessId, MODE_ACCOUNT[dto.mode]),
@@ -402,8 +410,9 @@ export class PurchasesService {
         reference: dto.reference,
         memo: `Received by ${dto.mode}`,
       });
+      if (request) await this.requests.arrivedInTx(tx, actor, request, receipt.id);
       const due = await outstandingByPartyInTx(tx, actor.businessId, 'AR');
-      return { number: receipt.docNumber, outstandingPaise: due.get(dto.customerId) ?? 0 };
+      return { id: receipt.id, number: receipt.docNumber, outstandingPaise: due.get(dto.customerId) ?? 0 };
     });
   }
 
@@ -584,15 +593,6 @@ export class PurchasesService {
     return bill;
   }
 
-  private async billDueInTx(tx: DbTransaction, businessId: string, apDocumentId: string): Promise<number> {
-    const res = await tx.execute(sql`
-      SELECT d.total_paise - COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
-        WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0) AS due
-      FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.id = ${apDocumentId}
-    `);
-    return Number((res.rows[0] as { due: string }).due);
-  }
-
   private async detailInTx(tx: DbTransaction, businessId: string, billId: string) {
     const bill = await this.requireBillInTx(tx, businessId, billId);
     const [supplier] = await tx
@@ -635,7 +635,7 @@ export class PurchasesService {
       sgstPaise: bigintToPaise(bill.sgstPaise),
       igstPaise: bigintToPaise(bill.igstPaise),
       totalPaise: bigintToPaise(bill.totalPaise),
-      duePaise: await this.billDueInTx(tx, businessId, bill.apDocumentId),
+      duePaise: await documentDueInTx(tx, businessId, bill.apDocumentId),
       notes: bill.notes,
       lines: lines.map((l) => ({
         id: l.id,

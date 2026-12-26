@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CalendarClock, FileText, IndianRupee, Phone } from 'lucide-react';
+import { CalendarClock, FileText, IndianRupee, Phone, QrCode } from 'lucide-react';
 import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
@@ -12,7 +12,7 @@ export function CollectPage() {
   const { data, error, reload } = useLoad<CollectList>('/commerce/books/collect');
   const [promising, setPromising] = useState<CollectRow | null>(null);
   return (
-    <Page title="Collect dues">
+    <Page title="Collect dues" actions={<LinkBtn href="/payments/requests"><QrCode size={18} /> QR payments</LinkBtn>}>
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : data.rows.length === 0 ? (

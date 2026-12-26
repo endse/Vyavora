@@ -24,8 +24,9 @@ import { OpeningPage } from './shop/opening';
 import { PaperBillPage, PaperBillsPage } from './shop/paper-bills';
 import { PartiesPage, PartyPage } from './shop/parties';
 import { NewPurchasePage, type PurchaseSource } from './shop/new-purchase';
-import { PaymentPage } from './shop/payments';
+import { ArrivedPage, PaymentPage } from './shop/payments';
 import { NewProductPage, ProductsPage } from './shop/products';
+import { QrPaymentPage, QrPaymentsPage } from './shop/qr';
 import { OrderPage, PurchasePage, PurchasesPage } from './shop/purchases';
 import { ReportsPage } from './shop/reports';
 import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
@@ -101,6 +102,7 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return sub === 'return' ? <PurchaseReturnPage key={id} id={id} /> : <PurchasePage key={id} id={id} />;
     }
     case 'payments':
+      if (id === 'requests') return !sub ? <QrPaymentsPage /> : subId === 'arrived' ? <ArrivedPage key={sub} id={sub} /> : <QrPaymentPage key={sub} id={sub} />;
       return <PaymentPage key={pathname} kind={id === 'pay' ? 'supplier' : 'customer'} partyId={sub} />;
     case 'stock':
       return id !== 'count' ? <StockPage /> : sub ? <CountPage key={sub} id={sub} /> : <CountsPage />;

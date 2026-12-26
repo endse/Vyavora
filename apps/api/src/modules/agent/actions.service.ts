@@ -3,9 +3,12 @@ import {
   AGENT_POLICY_KEY,
   AGENT_TOOLS,
   AgentPolicySchema,
+  PAYMENT_LABELS,
+  canStillArrive,
   customerNumberText,
   type AgentActionType,
   type AgentPolicy,
+  type PaymentMode,
 } from '@vyavora/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -15,9 +18,7 @@ import { ErrorCodes } from '../../common/error-codes';
 import { DatabaseService } from '../../database/database.service';
 import { agentActionDecisions, agentActions, businessPolicies } from '../../database/schema';
 import { isUuid, parseWithZod } from '../accounting/accounting.types';
-import { CashBankService } from '../accounting/cash-bank.service';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
-import { SubledgerService } from '../accounting/subledger.service';
 import { CatalogService } from '../commerce/catalog.service';
 import { CollectionsService } from '../commerce/collections.service';
 import { CounterpartiesService } from '../commerce/counterparties.service';
@@ -25,6 +26,8 @@ import { ExpensesService } from '../commerce/expenses.service';
 import { InventoryService } from '../commerce/inventory.service';
 import { ParityService } from '../commerce/parity.service';
 import { ProcurementService } from '../commerce/procurement.service';
+import { PaymentRequestsService } from '../commerce/payment-requests.service';
+import { PurchasesService } from '../commerce/purchases.service';
 import { SalesService } from '../commerce/sales.service';
 import { TotpService } from '../identity/totp.service';
 import { hashOf, rupees, rupeesToPaise, type AgentContext } from './agent-util';
@@ -36,6 +39,7 @@ export const WRITE_TOOL_ACTIONS: Record<string, AgentActionType> = {
   prepare_supplier_purchase_order: 'PURCHASE_ORDER',
   request_stocktake_adjustment: 'STOCKTAKE',
   record_promise_to_pay: 'CUSTOMER_PROMISE',
+  prepare_payment_request: 'PAYMENT_REQUEST',
 };
 
 /** Whoever approves must hold the permission needed to do the same thing by hand. */
@@ -80,7 +84,6 @@ export class AgentActionsService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SalesService) private readonly sales: SalesService,
-    @Inject(SubledgerService) private readonly subledger: SubledgerService,
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(ProcurementService) private readonly procurement: ProcurementService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
@@ -88,7 +91,8 @@ export class AgentActionsService {
     @Inject(CounterpartiesService) private readonly counterparties: CounterpartiesService,
     @Inject(ParityService) private readonly parity: ParityService,
     @Inject(CollectionsService) private readonly collections: CollectionsService,
-    @Inject(CashBankService) private readonly cashBank: CashBankService,
+    @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
+    @Inject(PurchasesService) private readonly purchases: PurchasesService,
     @Inject(TotpService) private readonly totp: TotpService,
   ) {}
 
@@ -121,12 +125,6 @@ export class AgentActionsService {
   /** Turns the model's arguments into the exact request a person would send. */
   private async toPayload(ctx: ActionActor, type: AgentActionType, args: Input): Promise<Input> {
     const today = getCurrentIstDateString();
-    const cashAccount = async (mode: string) => {
-      const kind = mode === 'CASH' ? 'CASH' : 'BANK';
-      const account = (await this.cashBank.list(ctx.businessId)).find((a) => a.isActive && a.accountKind === kind);
-      if (!account) throw invalid(`There is no active ${kind.toLowerCase()} account to receive this`);
-      return account.id;
-    };
 
     if (type === 'SALE') {
       const base = {
@@ -142,13 +140,14 @@ export class AgentActionsService {
       return { ...base, tenders: [{ tenderType: args['tenderType'], amountPaise: quote.totalPaise }] };
     }
     if (type === 'CUSTOMER_RECEIPT') {
+      if (args['paymentRequestId'] && args['paymentMode'] !== 'UPI') throw invalid('Money that came by a UPI QR is received by UPI');
       return {
         customerId: args['customerId'],
-        cashBankAccountId: await cashAccount(args['paymentMode']),
+        mode: args['paymentMode'],
         amountPaise: rupeesToPaise(args['amountRupees']),
-        receiptDate: today,
-        allocationStrategy: 'OLDEST_FIRST',
+        date: today,
         ...(args['reference'] ? { reference: args['reference'] } : {}),
+        ...(args['paymentRequestId'] ? { paymentRequestId: args['paymentRequestId'] } : {}),
       };
     }
     if (type === 'EXPENSE') {
@@ -174,6 +173,11 @@ export class AgentActionsService {
           return { variantId: l['variantId'], quantity: l['quantity'], unitCostPaise };
         }),
       };
+    }
+    if (type === 'PAYMENT_REQUEST') {
+      const ask = { customerId: args['customerId'], ...(args['amountRupees'] ? { amountPaise: rupeesToPaise(args['amountRupees']) } : {}) };
+      // The amount shown for approval is the amount asked, whatever is owed by then.
+      return { ...ask, amountPaise: (await this.payments.check(ctx.businessId, ask)).amountPaise };
     }
     if (type === 'CUSTOMER_PROMISE') {
       return {
@@ -229,8 +233,12 @@ export class AgentActionsService {
     }
     if (type === 'CUSTOMER_RECEIPT') {
       const { customer } = await this.parity.getCustomerDetail(businessId, payload['customerId']);
-      const account = (await this.cashBank.list(businessId)).find((a) => a.id === payload['cashBankAccountId']);
-      if (!account?.isActive) throw conflict('The cash or bank account is no longer active');
+      const request = payload['paymentRequestId'] ? await this.payments.get(businessId, payload['paymentRequestId']) : null;
+      if (request && request.customerId !== customer.id) throw invalid('This QR was made for another customer');
+      if (request && !canStillArrive(request.status)) throw conflict('The money for this QR is already recorded');
+      const waiting = request
+        ? null
+        : (await this.payments.list(businessId, { status: 'WAITING' })).requests.find((r) => r.customerId === customer.id);
       const after = customer.outstandingPaise - payload['amountPaise'];
       return {
         title: 'Record money received',
@@ -238,11 +246,16 @@ export class AgentActionsService {
         rows: [
           row('Customer', `${customer.displayName} (${customerNumberText(customer.customerNumber)})`),
           row('Amount', rupees(payload['amountPaise'])),
-          row('Into', account.name),
+          ...(request ? [row('By QR', `${rupees(request.amountPaise)}, ${request.reference}`)] : []),
+          row('Received by', PAYMENT_LABELS[payload['mode'] as PaymentMode]),
           row('Owes now', rupees(customer.outstandingPaise)),
-          row('Date', payload['receiptDate']),
+          row('Date', payload['date']),
         ],
-        warnings: after < 0 ? [`${rupees(-after)} more than is owed will be kept as an advance`] : [],
+        warnings: [
+          ...(after < 0 ? [`${rupees(-after)} more than is owed will be kept as an advance`] : []),
+          ...(request ? ['Approve only after you have seen this money in the bank or UPI app'] : []),
+          ...(waiting ? [`A QR for ${rupees(waiting.amountPaise)} is still waiting. If this money came by it, record it from that QR instead`] : []),
+        ],
       };
     }
     if (type === 'EXPENSE') {
@@ -278,6 +291,23 @@ export class AgentActionsService {
           ...(payload['note'] ? [row('Note', payload['note'])] : []),
         ],
         warnings: ['What they owe does not change'],
+      };
+    }
+    if (type === 'PAYMENT_REQUEST') {
+      const ask = await this.payments.check(businessId, payload);
+      return {
+        title: 'Make a UPI QR',
+        // It only asks, so the limit for a second approver does not apply.
+        amountPaise: null,
+        rows: [
+          row('Customer', `${ask.displayName} (${customerNumberText(ask.customerNumber)})`),
+          row('Asks for', rupees(ask.amountPaise)),
+          row('Owes now', rupees(ask.owedPaise)),
+        ],
+        warnings: [
+          'It records no payment. Someone still checks that the money arrived',
+          ...(ask.waitingPaise !== null && ask.waitingPaise !== ask.amountPaise ? [`It replaces the QR for ${rupees(ask.waitingPaise)}`] : []),
+        ],
       };
     }
     const names = await this.variantNames(businessId);
@@ -549,8 +579,8 @@ export class AgentActionsService {
         return done('sale', r.id, r.invoiceNumber ?? null);
       }
       case 'CUSTOMER_RECEIPT': {
-        const r = await this.subledger.recordReceipt(businessId, userId, row.runId, payload, key);
-        return done('subledger_document', r.receipt.id, r.receipt.docNumber);
+        const r = await this.purchases.receivePayment({ businessId, actorId: userId, correlationId: row.runId }, payload, key);
+        return done('subledger_document', r.id, r.number);
       }
       case 'EXPENSE': {
         const r = await this.expenses.createExpense(businessId, userId, row.runId, payload, key);
@@ -568,6 +598,10 @@ export class AgentActionsService {
         const { customerId, ...promise } = payload;
         await this.collections.setPromise({ businessId, actorId: userId, correlationId: row.runId }, customerId, promise, row.id);
         return done('customer_promise', row.id, null);
+      }
+      case 'PAYMENT_REQUEST': {
+        const r = await this.payments.create({ businessId, actorId: userId, correlationId: row.runId }, payload, row.id);
+        return done('payment_request', r.id, r.reference);
       }
     }
   }

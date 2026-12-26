@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { COLLECT_GROUPS } from './collections.js';
 import { IsoDateSchema } from './dates.js';
+import { PAYMENT_REQUEST_STATUSES } from './upi.js';
 
 // --- M3 Agent MVP: the single list of things the agent may do ---
 
 export const AGENT_POLICY_KEY = 'agent.autonomy';
 
-export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE']);
+export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE', 'PAYMENT_REQUEST']);
 export type AgentActionType = z.infer<typeof AgentActionTypeSchema>;
 
 export const AgentActionStatusSchema = z.enum([
@@ -46,6 +47,7 @@ export const AgentPolicySchema = z
         PURCHASE_ORDER: AgentActionPolicySchema.default({}),
         STOCKTAKE: AgentActionPolicySchema.default({}),
         CUSTOMER_PROMISE: AgentActionPolicySchema.default({}),
+        PAYMENT_REQUEST: AgentActionPolicySchema.default({}),
       })
       .strict()
       .default({}),
@@ -117,6 +119,13 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     'Whether reminders are on for a customer, and which of WhatsApp, SMS and email they agreed to.',
     { customerId: id },
   ),
+  tool(
+    'list_payment_requests',
+    'READ',
+    ['accounting.reports.read'],
+    'UPI QRs made for customers and whether the money arrived. Omit status for those still waiting. A waiting one is not paid.',
+    { status: z.enum(PAYMENT_REQUEST_STATUSES).optional() },
+  ),
   tool('get_receivables_ageing', 'READ', ['accounting.reports.read'], 'Money owed by customers, by age.', {
     asOf: isoDate.optional(),
   }),
@@ -152,11 +161,12 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       .max(20),
     tenderType: tender,
   }),
-  tool('stage_customer_receipt', 'WRITE', ['accounting.subledger.write'], 'Prepare money received from a customer.', {
+  tool('stage_customer_receipt', 'WRITE', ['accounting.subledger.write'], 'Prepare money received from a customer. Give paymentRequestId when it came by a UPI QR.', {
     customerId: id,
     amountRupees: rupees,
     paymentMode,
     reference: z.string().trim().max(120).optional(),
+    paymentRequestId: id.optional(),
   }),
   tool('stage_expense_draft', 'WRITE', ['commerce.expenses.write'], 'Prepare a paid business expense.', {
     categoryId: id,
@@ -180,6 +190,10 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     promisedOn: isoDate,
     amountRupees: rupees.optional(),
     note: z.string().trim().min(1).max(300).optional(),
+  }),
+  tool('prepare_payment_request', 'WRITE', ['accounting.reports.read', 'accounting.subledger.write'], 'Prepare a UPI QR with a fixed amount for a customer. Omit the amount for everything they owe. It records no payment.', {
+    customerId: id,
+    amountRupees: rupees.optional(),
   }),
   tool('prepare_customer_reminder', 'READ', ['accounting.reports.read'], 'Draft payment reminder text to copy. Nothing is sent.', {
     customerId: id,

@@ -38,3 +38,19 @@ export const customerPromises = pgTable('customer_promises', {
   seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const paymentRequests = pgTable('payment_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  saleId: uuid('sale_id'),
+  amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
+  reference: text('reference').notNull(),
+  provider: text('provider').notNull().default('OWN_UPI'),
+  payText: text('pay_text').notNull(),
+  status: text('status').notNull().default('WAITING'),
+  receiptDocumentId: uuid('receipt_document_id'),
+  createdByActorId: uuid('created_by_actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+});

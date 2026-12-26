@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { BillPaper } from '@vyavora/contracts';
 import PDFDocument from 'pdfkit';
+import { getCurrentIstDateString } from '../accounting/sequence.service';
 
 // The same depth from src/ and dist/. Mukta covers English, Hindi and the rupee sign.
 const FONT_DIR = path.resolve(__dirname, '../../../assets/fonts');
@@ -19,6 +20,12 @@ export interface Seller {
   address: string | null;
   phone: string | null;
   gstin: string | null;
+}
+
+/** A UPI QR on paper. It cannot follow later payments, so the paper says which day the amount is from. */
+export interface PrintedQr {
+  image: Buffer;
+  amountPaise: number;
 }
 
 export interface Column {
@@ -120,6 +127,18 @@ export function startPdf(opts: { title: string; paper: BillPaper; footer: string
     rule();
   };
 
+  const payByQr = (qr: PrintedQr) => {
+    const side = small ? 82 : 104;
+    newPageIfNeeded(side + 6);
+    const top = at.y + 6;
+    doc.image(qr.image, margin, top, { width: side, height: side });
+    const x = margin + side + 8;
+    const w = width - side - 8;
+    let end = block(`Scan to pay ₹${formatMoney(qr.amountPaise)} by UPI`, x, top + side * 0.22, w, { bold: true, points: size * 1.2 });
+    end = block(`Amount due on ${formatDate(getCurrentIstDateString())}. If you have paid anything since then, ask the shop for a new QR.`, x, end, w, { colour: MUTED });
+    at.y = Math.max(end, top + side);
+  };
+
   /** Page numbers and, on a trial, the mark across each page. */
   const finish = (): Promise<Buffer> => {
     const pages = doc.bufferedPageRange();
@@ -146,5 +165,5 @@ export function startPdf(opts: { title: string; paper: BillPaper; footer: string
     return done;
   };
 
-  return { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, finish };
+  return { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, payByQr, finish };
 }

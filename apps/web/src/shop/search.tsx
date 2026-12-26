@@ -11,7 +11,7 @@ import { Btn, Notice, SearchBox } from './ui';
 import { useLoad } from './use-shop';
 
 const PAGES: Record<QuickPage, string> = {
-  'new-bill': '/bill/new', receive: '/payments/receive', collect: '/collect', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
+  'new-bill': '/bill/new', receive: '/payments/receive', collect: '/collect', 'qr-payments': '/payments/requests', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
   'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
   bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
   stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',

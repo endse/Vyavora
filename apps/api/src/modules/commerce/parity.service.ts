@@ -40,7 +40,7 @@ import {
 import { isPgUniqueViolation, parseWithZod } from '../accounting/accounting.types';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { CatalogService, GST_START_DATE } from './catalog.service';
-import { outstandingByPartyInTx, requirePriceListInTx } from './counterparties.service';
+import { documentDueInTx, outstandingByPartyInTx, requirePriceListInTx } from './counterparties.service';
 import { InventoryService } from './inventory.service';
 import { canChangeCustomerInTx } from './sales.service';
 
@@ -616,6 +616,8 @@ export class ParityService {
         totalPaise: bigintToPaise(s.totalPaise),
         paidPaise: bigintToPaise(s.paidPaise),
         creditPaise: bigintToPaise(s.creditPaise),
+        /** Still unpaid on this bill, after payments and returns. */
+        duePaise: s.arDocumentId ? await documentDueInTx(tx, businessId, s.arDocumentId) : 0,
         cogsPaise: bigintToPaise(s.cogsPaise),
         status: s.status,
         description: s.description,

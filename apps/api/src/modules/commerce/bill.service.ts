@@ -1,13 +1,15 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { BillPaperSchema } from '@vyavora/contracts';
+import { BillPaperSchema, customerNumberText } from '@vyavora/contracts';
 import { and, asc, eq } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
 import { bigintToPaise } from '../../common/money';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import { businessCustomers, businesses, saleLines, sales, saleTenders, unitsOfMeasure } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
 import { renderBillPdf, type BillData } from './bill-pdf';
+import { documentDueInTx, outstandingByPartyInTx } from './counterparties.service';
+import { PaymentRequestsService } from './payment-requests.service';
 
 const TENDER_LABELS: Record<string, string> = {
   CASH: 'Paid in cash',
@@ -21,7 +23,21 @@ const TENDER_LABELS: Record<string, string> = {
 /** The one bill both apps show, print and share. */
 @Injectable()
 export class BillService {
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
+  ) {}
+
+  /** For what is still due on the bill. A trial copy is not a real bill, so nobody should pay by it. */
+  private async qrInTx(tx: DbTransaction, sale: typeof sales.$inferSelect, customerNumber: number | null) {
+    if (!sale.customerId || !sale.arDocumentId || customerNumber === null) return null;
+    const { businessId, customerId, arDocumentId } = sale;
+    const billDue = await documentDueInTx(tx, businessId, arDocumentId);
+    const owed = (await outstandingByPartyInTx(tx, businessId, 'AR')).get(customerId) ?? 0;
+    return this.payments.printedQrInTx(tx, businessId, {
+      of: sale.id, reference: `${customerNumberText(customerNumber)} ${sale.invoiceNumber}`, amountPaise: Math.min(billDue, owed),
+    });
+  }
 
   async renderSaleBill(businessId: string, saleId: string, rawPaper?: string) {
     const paper = parseWithZod(BillPaperSchema, rawPaper ?? 'A4');
@@ -35,7 +51,7 @@ export class BillService {
   private loadSaleBill(businessId: string, saleId: string): Promise<BillData> {
     return this.db.withTenant(businessId, async (tx) => {
       const [found] = await tx
-        .select({ sale: sales, business: businesses, customerPhone: businessCustomers.phone })
+        .select({ sale: sales, business: businesses, customerPhone: businessCustomers.phone, customerNumber: businessCustomers.customerNumber })
         .from(sales)
         .innerJoin(businesses, eq(businesses.id, sales.businessId))
         .leftJoin(
@@ -44,7 +60,7 @@ export class BillService {
         )
         .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)));
       if (!found) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
-      const { sale, business, customerPhone } = found;
+      const { sale, business, customerPhone, customerNumber } = found;
 
       const lines = await tx
         .select({ line: saleLines, unit: unitsOfMeasure.code })
@@ -100,6 +116,7 @@ export class BillService {
           label: TENDER_LABELS[t.tenderType] ?? t.tenderType,
           amountPaise: bigintToPaise(t.amountPaise),
         })),
+        qr: business.billTrialCopy ? null : await this.qrInTx(tx, sale, customerNumber),
       };
     });
   }

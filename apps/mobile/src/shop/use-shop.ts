@@ -19,6 +19,10 @@ export type Route =
   | { name: 'settings' }
   | { name: 'sale-return'; id: string }
   | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
+  | { name: 'qr-payments' }
+  | { name: 'qr-payment'; id: string }
+  /** The money for this QR came: the usual form, filled in. */
+  | { name: 'qr-arrived'; id: string }
   | { name: 'purchases' }
   | ({ name: 'new-purchase' } & PurchaseSource)
   | { name: 'purchase'; id: string }

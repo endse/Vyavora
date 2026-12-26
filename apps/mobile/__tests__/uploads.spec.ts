@@ -242,3 +242,16 @@ describe('photographed paper bills', () => {
     await vi.waitFor(() => expect(sent.at(-1)!.parameters).toEqual({ entityType: 'SALE', entityId: 's7' }));
   });
 });
+
+describe('a photo of the shop’s QR', () => {
+  it('is sent as a light JPEG and gives what was read, or says why not', async () => {
+    const { lighter, sendFile } = await openApp();
+    const uri = await lighter('file:///cache/qr.heic');
+    expect(made).toEqual([[1800, expect.any(Number)]]);
+    reply = async () => ({ status: 200, body: JSON.stringify({ success: true, data: { upiId: 'shop@okbank' } }) });
+    expect(await sendFile('http://x', '/commerce/upi/read-qr', uri, 'image/jpeg')).toEqual({ upiId: 'shop@okbank' });
+    expect(sent.at(-1)).toMatchObject({ uri, parameters: {}, business: 'b1' });
+    reply = async () => ({ status: 422, body: JSON.stringify({ success: false, error: { code: 'INVALID', message: 'No QR was found in this photo' } }) });
+    await expect(sendFile('http://x', '/commerce/upi/read-qr', uri, 'image/jpeg')).rejects.toThrow('No QR was found in this photo');
+  });
+});

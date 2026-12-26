@@ -1,5 +1,5 @@
 import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
-import { CalendarClock, FileText, IndianRupee, Phone } from 'lucide-react-native';
+import { CalendarClock, FileText, IndianRupee, Phone, QrCode } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
@@ -10,12 +10,14 @@ import { useLoad, useShop } from './use-shop';
 
 /** Everyone who owes money, those to ask today first. */
 export function CollectScreen(): ReactElement {
+  const { go } = useShop();
   const { data, error, reload } = useLoad<CollectList>('/commerce/books/collect');
   const [promising, setPromising] = useState<CollectRow | null>(null);
   return (
     <View style={ui.page}>
       <Header title="Collect dues" />
       <ScrollView contentContainerStyle={ui.body} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
+        <Btn label="QR payments" icon={QrCode} onPress={() => go({ name: 'qr-payments' })} />
         {!data ? (
           <Loading error={error} onRetry={reload} />
         ) : data.rows.length === 0 ? (

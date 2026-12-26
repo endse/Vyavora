@@ -4,6 +4,7 @@ import { AGENT_TOOLS } from '@vyavora/contracts';
 import { describe, expect, it } from 'vitest';
 import { BooksController } from '../commerce/books.controller';
 import { CommerceController } from '../commerce/commerce.controller';
+import { PaymentRequestsController } from '../commerce/payment-requests.controller';
 import { PurchasesController } from '../commerce/purchases.controller';
 
 // Every shop feature is either open to the assistant through a tool, or says here why it is not.
@@ -40,6 +41,16 @@ const COVERAGE: Record<string, Cover> = {
   'GET commerce/books/collect': tool('list_dues_to_collect'),
   'GET commerce/books/dues': tool('get_receivables_ageing'),
   'POST commerce/payments/received': tool('stage_customer_receipt'),
+  'GET commerce/payment-requests': tool('list_payment_requests'),
+  'GET commerce/payment-requests/:id': tool('list_payment_requests'),
+  'POST commerce/payment-requests': tool('prepare_payment_request'),
+  'POST commerce/payment-requests/:id/close': none('Whether money came is for a person to check'),
+  'GET commerce/upi': none(SETUP),
+  'PUT commerce/upi': none(SETUP),
+  'POST commerce/upi/read-qr': none(SETUP),
+  'GET commerce/upi/test-qr': none(SETUP),
+  'POST commerce/upi/checked': none('Only the person who saw the ₹1 arrive may say so'),
+  'POST commerce/upi/qr': none(PART),
 
   // Suppliers and purchases
   'GET commerce/suppliers': tool('search_suppliers'),
@@ -146,7 +157,7 @@ const COVERAGE: Record<string, Cover> = {
 };
 
 function routes(): string[] {
-  return [CommerceController, PurchasesController, BooksController].flatMap((controller) => {
+  return [CommerceController, PurchasesController, BooksController, PaymentRequestsController].flatMap((controller) => {
     const base = Reflect.getMetadata('path', controller) as string;
     return Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
       if (name === 'constructor') return [];

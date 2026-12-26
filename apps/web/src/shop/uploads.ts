@@ -159,8 +159,8 @@ async function sendNext(): Promise<void> {
 }
 
 /** Makes a large photo lighter, and turns a photo type the server does not take into JPEG. Other files come back as they are. */
-async function smaller(file: File): Promise<File> {
-  const plain = fileProblem({ mimeType: file.type, sizeBytes: 1 }) === null;
+export async function smaller(file: File, taken?: readonly string[]): Promise<File> {
+  const plain = taken ? taken.includes(file.type) : fileProblem({ mimeType: file.type, sizeBytes: 1 }) === null;
   if (!file.type.startsWith('image/') || (plain && file.size <= PHOTO_SMALL_BYTES)) return file;
   let photo: ImageBitmap | null = null;
   try {

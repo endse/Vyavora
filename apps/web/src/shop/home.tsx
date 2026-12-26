@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
-import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, PackageMinus, ReceiptText, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { BillRows, type BillSummary } from './bills';
@@ -13,6 +13,7 @@ import { useLoad, useShop } from './use-shop';
 const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
   paper: { icon: Camera, href: '/paper-bills' },
   collect: { icon: HandCoins, href: '/collect' },
+  qr: { icon: QrCode, href: '/payments/requests' },
   day: { icon: CalendarCheck, href: '/day-end' },
   count: { icon: ClipboardList, href: '/stock/count' },
   low: { icon: PackageMinus, href: '/products/low' },

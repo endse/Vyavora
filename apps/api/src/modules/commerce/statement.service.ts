@@ -7,7 +7,9 @@ import { DatabaseService } from '../../database/database.service';
 import { businessCustomers, businesses, businessSuppliers } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
 import { customerEntries } from './customer-history.service';
-import { MUTED, formatDate, formatMoney, startPdf, type Seller } from './pdf-layout';
+import { outstandingByPartyInTx } from './counterparties.service';
+import { PaymentRequestsService } from './payment-requests.service';
+import { MUTED, formatDate, formatMoney, startPdf, type PrintedQr, type Seller } from './pdf-layout';
 
 type Who = Statement['who'];
 interface Entry {
@@ -56,7 +58,10 @@ function toLine(entry: Entry, balancePaise: number): StatementLine {
 /** What passed between the shop and one customer or supplier, for any dates. */
 @Injectable()
 export class StatementService {
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
+  ) {}
 
   async read(businessId: string, who: Who, partyId: string, rawQuery: unknown): Promise<Statement> {
     const { from, to } = parseWithZod(StatementQuerySchema, rawQuery);
@@ -97,7 +102,20 @@ export class StatementService {
     const { paper: rawPaper, ...dates } = rawQuery as Record<string, unknown>;
     const paper = parseWithZod(BillPaperSchema, rawPaper ?? 'A4');
     const statement = await this.read(businessId, who, partyId, dates);
-    const [shop] = await this.db.withTenant(businessId, (tx) => tx.select().from(businesses).where(eq(businesses.id, businessId)));
+    const { shop, qr } = await this.db.withTenant(businessId, async (tx) => {
+      const [row] = await tx.select().from(businesses).where(eq(businesses.id, businessId));
+      // Only when the statement ends on what they owe now: an older one would ask for the wrong amount.
+      const asks = who === 'CUSTOMER' && !row!.billTrialCopy
+        && (await outstandingByPartyInTx(tx, businessId, 'AR')).get(partyId) === statement.closingPaise;
+      return {
+        shop: row,
+        qr: asks
+          ? await this.payments.printedQrInTx(tx, businessId, {
+              of: partyId, reference: customerNumberText(statement.customerNumber!), amountPaise: statement.closingPaise,
+            })
+          : null,
+      };
+    });
     const name = statement.customerNumber === null ? statement.name : `${customerNumberText(statement.customerNumber)}-${statement.name}`;
     return {
       pdf: await renderStatementPdf(
@@ -105,15 +123,16 @@ export class StatementService {
         { name: shop!.displayName, legalName: shop!.legalName, address: shop!.address, phone: shop!.phone, gstin: shop!.gstin },
         paper,
         shop!.billTrialCopy,
+        qr,
       ),
       fileName: `${`Statement-${name}`.replace(/[^A-Za-z0-9-]+/g, '-').replace(/-+$/, '')}-${statement.to}.pdf`,
     };
   }
 }
 
-export function renderStatementPdf(statement: Statement, shop: Seller, paper: BillPaper, trialCopy: boolean): Promise<Buffer> {
+export function renderStatementPdf(statement: Statement, shop: Seller, paper: BillPaper, trialCopy: boolean, qr: PrintedQr | null = null): Promise<Buffer> {
   const isCustomer = statement.who === 'CUSTOMER';
-  const { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, finish } = startPdf({
+  const { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, payByQr, finish } = startPdf({
     title: `${shop.name} statement for ${statement.name}`, paper, footer: `Statement for ${statement.name}`, trialCopy,
   });
   heading(shop, 'STATEMENT');
@@ -155,5 +174,6 @@ export function renderStatementPdf(statement: Statement, shop: Seller, paper: Bi
   at.y = block(`₹${formatMoney(Math.abs(closing))}`, margin + width * 0.6, at.y + 4, width * 0.4, {
     bold: true, points: size * 1.25, align: 'right',
   });
+  if (qr) payByQr(qr);
   return finish();
 }

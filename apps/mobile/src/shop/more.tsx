@@ -5,6 +5,7 @@ import { getCurrentSession, logoutMobile } from '../api/mobile-store';
 import { ShopDetailsScreen } from '../components/ShopDetailsScreen';
 import { showDemo } from '../lib/demo';
 import { palette, themed, type Look } from '../theme';
+import { ShopQrCard } from './qr';
 import { Btn, Card, Choices, Page, Row, styles as ui } from './ui';
 import { useLoad, useShop, type Route } from './use-shop';
 
@@ -70,6 +71,7 @@ export function SettingsScreen({ look, onLook, onSwitch, onSignOut }: {
         <Text style={ui.rowTitle}>{session.businessName}</Text>
         <Btn label="Change shop details" onPress={() => setDetails(true)} />
       </Card>
+      <ShopQrCard />
       {others.length > 0 && (
         <>
           <Text style={ui.heading}>Your other shops</Text>

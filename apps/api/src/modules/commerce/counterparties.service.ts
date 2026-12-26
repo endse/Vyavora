@@ -90,6 +90,16 @@ export async function outstandingByPartyInTx(tx: DbTransaction, businessId: stri
   );
 }
 
+/** What is still unpaid on one bill or invoice. */
+export async function documentDueInTx(tx: DbTransaction, businessId: string, documentId: string): Promise<number> {
+  const res = await tx.execute(sql`
+    SELECT d.total_paise - COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
+      WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0) AS due
+    FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.id = ${documentId}
+  `);
+  return Number((res.rows[0] as { due: string }).due);
+}
+
 @Injectable()
 export class CounterpartiesService {
   constructor(
