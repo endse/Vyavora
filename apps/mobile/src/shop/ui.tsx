@@ -1,7 +1,7 @@
 import { formatPaiseToInr, HELP_WORDS, type DrawingName } from '@vyavora/contracts';
 import { ArrowLeft, CircleHelp, Search, X, type LucideIcon } from 'lucide-react-native';
 import { useContext, useRef, type ReactElement, type ReactNode, type Ref } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
 import { Scroller, Spot } from './spots';
 import { Drawing } from './touches';
@@ -96,14 +96,24 @@ function SectionLists(): ReactElement {
   const section = useContext(SectionContext);
   const shop = useContext(ShopContext);
   const row = useRef<ScrollView>(null);
-  const { width } = useWindowDimensions();
+  // The row is narrower than the screen, because the ? stands beside it.
+  const width = useRef(0);
+  const openEnd = useRef(0);
   // Brings the open list into view when it is past the edge.
-  const showOpen = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
-    const past = layout.x + layout.width + 16 - width;
-    if (past > 0) row.current?.scrollTo({ x: past, animated: false });
+  const showOpen = () => {
+    const past = openEnd.current + 16 - width.current;
+    if (width.current > 0 && past > 0) row.current?.scrollTo({ x: past, animated: false });
+  };
+  const onRow = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    width.current = layout.width;
+    showOpen();
+  };
+  const onOpen = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    openEnd.current = layout.x + layout.width;
+    showOpen();
   };
   return (
-    <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.lists} contentContainerStyle={styles.listsBody}>
+    <ScrollView ref={row} horizontal onLayout={onRow} fadingEdgeLength={28} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.lists} contentContainerStyle={styles.listsBody}>
       {section?.lists.map(({ id, label }) => {
         const on = id === section.open;
         return (
@@ -113,7 +123,7 @@ function SectionLists(): ReactElement {
             accessibilityLabel={label}
             accessibilityState={{ selected: on }}
             testID={`list-${id}`}
-            onLayout={on ? showOpen : undefined}
+            onLayout={on ? onOpen : undefined}
             onPress={() => shop?.goList(id)}
             style={[styles.listTab, on && styles.listTabOn]}
           >
@@ -243,8 +253,8 @@ export const styles = themed(() =>
     badgeText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
     listsRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6, paddingBottom: 10 },
     lists: { flex: 1 },
-    listsBody: { paddingHorizontal: 16, gap: 8 },
-    listTab: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 24, backgroundColor: palette.surface2 },
+    listsBody: { paddingHorizontal: 16, gap: 6 },
+    listTab: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 24, backgroundColor: palette.surface2 },
     listTabOn: { backgroundColor: palette.text },
     listTabText: { color: palette.muted, fontSize: 15, fontWeight: '600' },
     listTabTextOn: { color: palette.bg },
