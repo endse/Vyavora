@@ -15,6 +15,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
+import { WindowContext } from '../shop/spots';
 import { palette, themed } from '../theme';
 
 /** A full screen with a title and a way back. The phone's back button works too. */
@@ -30,7 +31,7 @@ export function Screen({ title, onBack, children }: { title: string; onBack: () 
         </View>
         <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView style={styles.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            {children}
+            <WindowContext.Provider value>{children}</WindowContext.Provider>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>

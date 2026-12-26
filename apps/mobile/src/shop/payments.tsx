@@ -7,6 +7,7 @@ import { newIdempotencyKey } from '../lib/input';
 import { palette, themed } from '../theme';
 import type { Party, PartyKind } from './parties';
 import { DatePicker, PartyPicker, failureText } from './pickers';
+import { Spot } from './spots';
 import { Btn, Card, Choices, Notice, Page, money, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -56,26 +57,29 @@ export function PaymentScreen({ kind, partyId }: { kind: PartyKind; partyId: str
 
   return (
     <Page title={w.title} onBack={back}>
-      <PartyPicker kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); setProblem(''); }} />
+      <Spot name="party" done={chosen}><PartyPicker kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); setProblem(''); }} /></Spot>
       <Card>
-        <Field label="Amount (₹)" keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => put({ amount: t })} />
-        {owed > 0 && <Btn label={`All ${money(owed)}`} onPress={() => put({ amount: rupeesText(owed) })} />}
+        <Spot name="amount" style={styles.amount}>
+          <Field label="Amount (₹)" keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => put({ amount: t })} />
+          {owed > 0 && <Btn label={`All ${money(owed)}`} onPress={() => put({ amount: rupeesText(owed) })} />}
+        </Spot>
         {chosen !== null && Boolean(amount) && <Text accessibilityLiveRegion="polite" style={ui.muted}>{balanceAfter(kind, owed, amount!)}</Text>}
-        <View style={styles.group}>
+        <Spot name="mode" done={form.mode} style={styles.group}>
           <Text style={styles.label}>{w.how}</Text>
           <Choices label={w.how} even value={form.mode} options={PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_LABELS[m] }))} onChange={(mode) => put({ mode })} />
-        </View>
+        </Spot>
         {form.mode !== 'CASH' && <Field label="Reference number (if any)" maxLength={120} autoCorrect={false} value={form.reference} onChangeText={(t) => put({ reference: t })} />}
         <DatePicker label="Date" value={form.date} onChange={(date, ok) => { put({ date }); setDateOk(ok); }} />
       </Card>
       {problem !== '' && <Notice look="problem">{problem}</Notice>}
-      <SubmitButton label="Save payment" busy={saving} onPress={() => void save()} />
+      <Spot name="save"><SubmitButton label="Save payment" busy={saving} onPress={() => void save()} /></Spot>
     </Page>
   );
 }
 
 const styles = themed(() =>
   StyleSheet.create({
+    amount: { gap: 12 },
     group: { gap: 8 },
     label: { color: palette.text, fontSize: 15, fontWeight: '500' },
   }),

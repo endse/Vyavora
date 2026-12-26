@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ArrowLeft, ChevronRight, CircleHelp, ImageIcon, Search } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CircleHelp, ImageIcon, Play, Search } from 'lucide-react';
 import { GUIDES, GUIDES_FOR, GUIDE_GROUPS, HELP_WORDS, guideOf, guideText, searchByWords, wordsFor, type Guide, type GuideId, type Picture, type PictureBlock, type Words } from '@vyavora/contracts';
 import { useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { helpPlaceOf } from './help-places';
-import { Card, Nothing, Page, SearchBox } from './ui';
+import { Btn, Card, Nothing, Page, SearchBox, spot } from './ui';
+import { useWalk } from './walkthrough';
 
 const say = (words: Words) => wordsFor(words, 'web');
 
@@ -63,9 +64,12 @@ function Block({ block }: { block: PictureBlock }) {
   }
 }
 
-/** The steps of one guide, each with its picture. */
-export function GuideSteps({ guide }: { guide: Guide }) {
+/** The steps of one guide, each with its picture. A major job can also be shown on its real page. */
+export function GuideSteps({ guide, onShow }: { guide: Guide & { id: GuideId }; onShow?: () => void }) {
+  const { start } = useWalk();
   return (
+    <>
+    {guide.walk && <Btn look="primary" big className="mb-4 w-full sm:w-fit" onClick={() => { onShow?.(); start(guide.id); }}><Play size={19} /> {HELP_WORDS.showMe}</Btn>}
     <ol aria-label={guide.title} className="m-0 grid list-none gap-4 p-0">
       {guide.steps.map((step, i) => (
         <li key={i} className="flex flex-col gap-4 rounded-2xl border border-linesoft bg-surface p-4 sm:flex-row sm:p-5">
@@ -78,6 +82,7 @@ export function GuideSteps({ guide }: { guide: Guide }) {
         </li>
       ))}
     </ol>
+    </>
   );
 }
 
@@ -129,7 +134,7 @@ export function HelpButton() {
   const guide = shown ? guideOf(shown) : undefined;
   return (
     <>
-      <button type="button" aria-label={HELP_WORDS.button} title={HELP_WORDS.button} data-guide="help" onClick={() => { setChosen(null); setOpen(true); }} className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface2 hover:text-ink">
+      <button type="button" aria-label={HELP_WORDS.button} title={HELP_WORDS.button} {...spot('help')} onClick={() => { setChosen(null); setOpen(true); }} className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface2 hover:text-ink">
         <CircleHelp size={22} />
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={guide?.title ?? HELP_WORDS.forThis} width="max-w-2xl">
@@ -140,7 +145,7 @@ export function HelpButton() {
             </button>
           )}
           {guide ? (
-            <GuideSteps key={guide.id} guide={guide} />
+            <div><GuideSteps key={guide.id} guide={guide} onShow={() => setOpen(false)} /></div>
           ) : (
             <ul className={listClass}>
               {ids.map((id) => (

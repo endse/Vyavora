@@ -8,6 +8,7 @@ import { keepDraft, loadDraft } from './drafts';
 import { PhotoView, SavedThumb, Thumb } from './files';
 import { BillForm } from './new-bill';
 import { pickFiles } from './pick-files';
+import { Spot } from './spots';
 import { Btn, Header, IconBtn, Loading, Nothing, Notice, Page, styles as ui } from './ui';
 import { addPaperBills, billSaved, dropUploadsOf, isWaiting, sendAgain, setChoosing, uriOf, useUnsentPaper, type Upload } from './uploads';
 import { errorText, useLoad, useShop } from './use-shop';
@@ -91,7 +92,7 @@ export function PaperBillsScreen(): ReactElement {
       onBack={back}
       footer={
         <View style={styles.footer}>
-          <Btn label={camera.busy ? 'One moment…' : 'Take photos'} icon={Camera} look="primary" big style={ui.fill} disabled={camera.busy} onPress={() => void camera.add('camera')} />
+          <Spot name="add-photos" done={String(unsent.length || '')} style={ui.fill}><Btn label={camera.busy ? 'One moment…' : 'Take photos'} icon={Camera} look="primary" big disabled={camera.busy} onPress={() => void camera.add('camera')} /></Spot>
           <Btn label="Gallery" icon={Images} big disabled={camera.busy} onPress={() => void camera.add('gallery')} />
         </View>
       }
@@ -122,7 +123,7 @@ export function PaperBillsScreen(): ReactElement {
       {!list.data ? (
         <Loading error={list.error} onRetry={() => { list.reload(); sendAgain(); }} />
       ) : bills.length > 0 ? (
-        <View style={ui.list}>
+        <Spot name="paper-list" style={ui.list}>
           {bills.map((bill, i) => {
             const waiting = unsent.filter((u) => u.owner === bill.id && isWaiting(u)).length;
             return (
@@ -136,7 +137,7 @@ export function PaperBillsScreen(): ReactElement {
               </View>
             );
           })}
-        </View>
+        </Spot>
       ) : (
         onlyHere.length === 0 && <Nothing art="camera">No paper bills to type in. Photograph them in a rush, and type them in when there is time.</Nothing>
       )}

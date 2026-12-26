@@ -18,6 +18,11 @@ const buttonLook = {
   danger: 'border border-danger/40 text-danger hover:bg-danger/10',
 };
 type Look = keyof typeof buttonLook;
+
+/** Names a control for the walkthroughs. `done` says what was chosen in it; a new choice moves the walkthrough on. */
+export const spot = (name: string, done?: string | null) => ({ 'data-guide': name, ...(done === undefined ? {} : { 'data-done': done ?? '' }) });
+export type Spot = ReturnType<typeof spot>;
+
 const buttonClass = (look: Look, big = false, className?: string) =>
   cn(
     'focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-xl font-semibold transition-colors',
@@ -64,9 +69,9 @@ export function Page({ title, back, actions, children, wide }: { title: string; 
   );
 }
 
-export function Card({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
+export function Card({ title, children, className, mark }: { title?: string; children: ReactNode; className?: string; mark?: Spot }) {
   return (
-    <section className={cn('rounded-2xl border border-linesoft bg-surface p-5', className)}>
+    <section {...mark} className={cn('rounded-2xl border border-linesoft bg-surface p-5', className)}>
       {title && <h2 className="m-0 mb-3 text-[17px] font-semibold">{title}</h2>}
       {children}
     </section>
@@ -79,11 +84,12 @@ export function Field({
   error,
   className,
   inputRef,
+  mark,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string | false; inputRef?: Ref<HTMLInputElement> }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string | false; inputRef?: Ref<HTMLInputElement>; mark?: Spot }) {
   const id = useId();
   return (
-    <div className={className}>
+    <div {...mark} className={className}>
       <label htmlFor={id} className="mb-1.5 block text-[15px] font-medium">
         {label}
       </label>
@@ -104,10 +110,10 @@ export function Field({
   );
 }
 
-export function Choice({ label, children, className, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+export function Choice({ label, children, className, mark, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; mark?: Spot }) {
   const id = useId();
   return (
-    <div className={className}>
+    <div {...mark} className={className}>
       <label htmlFor={id} className="mb-1.5 block text-[15px] font-medium">
         {label}
       </label>

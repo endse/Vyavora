@@ -15,6 +15,7 @@ import { Found } from './new-bill';
 import type { Party } from './parties';
 import { DatePicker, PartyPicker, failureText, useAnswer } from './pickers';
 import { ProductEditor } from './products';
+import { Scroller, Spot } from './spots';
 import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, SearchBox, money, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -153,12 +154,12 @@ function PurchaseForm({ start, source, products }: {
         {draft.lines.length > 0 && <Btn label="Clear" accessibilityLabel="Clear form" look="quiet" onPress={askToClear} />}
       </Header>
       {!fixedItems && (
-        <View style={styles.searchWrap}>
+        <Spot name="item-search" style={styles.searchWrap}>
           <SearchBox label="Search item to add" inputRef={search} value={query} onChange={setQuery} submitBehavior="submit" onSubmitEditing={() => {
             const first = searching ? searchItems(items, query, 1)[0] : undefined;
             if (first) add(first);
           }} />
-        </View>
+        </Spot>
       )}
       {searching ? (
         <ScrollView style={ui.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -169,14 +170,15 @@ function PurchaseForm({ start, source, products }: {
           )}
         </ScrollView>
       ) : (
-        <ScrollView style={ui.fill} contentContainerStyle={[styles.body, fixedItems && styles.bodyTop]} keyboardShouldPersistTaps="handled">
-          <PartyPicker
+        <Scroller contentContainerStyle={[styles.body, fixedItems && styles.bodyTop]} keyboardShouldPersistTaps="handled">
+          <Spot name="supplier" done={draft.supplier?.id}><PartyPicker
             kind="supplier"
             chosen={draft.supplier?.id ?? null}
             fixed={Boolean(draft.poId ?? draft.grnId)}
             onPick={(p) => put({ supplier: { id: p.id, displayName: p.displayName, gstin: p.gstin } })}
-          />
+          /></Spot>
           <Card>
+            <Spot name="bill-details" style={styles.details}>
             {kind === 'BILL' && (
               <Field label="Number on their bill" maxLength={64} autoCorrect={false} autoCapitalize="characters" value={draft.billNumber} onChangeText={(billNumber) => put({ billNumber })} />
             )}
@@ -188,6 +190,7 @@ function PurchaseForm({ start, source, products }: {
                 setDateOk(ok);
               }}
             />
+            </Spot>
             {kind !== 'ORDER' && draft.supplier && (
               draft.supplier.gstin ? (
                 <>
@@ -230,7 +233,7 @@ function PurchaseForm({ start, source, products }: {
           ))}
           {kind === 'BILL' && draft.lines.length > 0 && (
             <>
-              <Card title="Payment">
+              <Spot name="pay" done={draft.pay}><Card title="Payment">
                 <Choices label="Payment to the supplier" value={draft.pay} options={SUPPLIER_PAY.map((m) => ({ value: m, label: PAYMENT_LABELS[m] }))} onChange={(pay) => put({ pay })} />
                 {draft.pay !== 'LATER' && (
                   <Field label="Amount paid (₹)" keyboardType="decimal-pad" placeholder={quote ? rupeesText(quote.totalPaise) : ''} hint="Leave empty if you paid the whole bill." value={draft.paid} onChangeText={(paid) => put({ paid })} />
@@ -238,13 +241,13 @@ function PurchaseForm({ start, source, products }: {
                 {(draft.pay === 'UPI' || draft.pay === 'BANK') && (
                   <Field label="Reference number (if any)" maxLength={120} autoCorrect={false} value={draft.reference} onChangeText={(reference) => put({ reference })} />
                 )}
-              </Card>
-              <Card>
+              </Card></Spot>
+              <Spot name="bill-total"><Card>
                 <Field label="Total on their bill (₹)" keyboardType="decimal-pad" hint="Type it to check your entry. Up to ₹1 of rounding is allowed." value={draft.billTotal} onChangeText={(billTotal) => put({ billTotal })} />
-              </Card>
+              </Card></Spot>
             </>
           )}
-        </ScrollView>
+        </Scroller>
       )}
       {!searching && (
         <View style={styles.footer}>
@@ -263,7 +266,7 @@ function PurchaseForm({ start, source, products }: {
               </Text>
               <Text style={ui.rowSub}>{kind === 'ORDER' ? 'About, before GST' : quote ? `GST ${money(quote.taxPaise)}${quote.roundOffPaise ? `, rounding ${money(quote.roundOffPaise)}` : ''}` : 'Total'}</Text>
             </View>
-            <Btn label={saving ? 'Saving…' : kind === 'BILL' ? 'Save purchase' : kind === 'GOODS' ? 'Add to stock' : 'Save order'} look="primary" big disabled={Boolean(problem) || saving} onPress={() => void save()} />
+            <Spot name="save"><Btn label={saving ? 'Saving…' : kind === 'BILL' ? 'Save purchase' : kind === 'GOODS' ? 'Add to stock' : 'Save order'} look="primary" big disabled={Boolean(problem) || saving} onPress={() => void save()} /></Spot>
           </View>
         </View>
       )}
@@ -365,6 +368,7 @@ const styles = themed(() =>
     searchWrap: { paddingHorizontal: 12, paddingVertical: 10 },
     group: { gap: 6 },
     body: { paddingHorizontal: 12, paddingBottom: 20, gap: 10 },
+    details: { gap: 12 },
     bodyTop: { paddingTop: 12 },
     item: { backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, paddingLeft: 14, paddingRight: 8, paddingTop: 4, paddingBottom: 12, gap: 6 },
     itemTop: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },

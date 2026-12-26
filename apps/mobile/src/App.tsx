@@ -21,7 +21,7 @@ import { photosLeftBehind } from './shop/pick-files';
 import { PaperBillScreen, PaperBillsScreen } from './shop/paper-bills';
 import { PartiesScreen, PartyScreen } from './shop/parties';
 import { PaymentScreen } from './shop/payments';
-import { keepLook, savedLook } from './shop/prefs';
+import { keepLook, keepTour, savedLook, savedTour } from './shop/prefs';
 import { ProductScreen, ProductsScreen } from './shop/products';
 import { OrderScreen, PurchaseScreen, PurchasesScreen } from './shop/purchases';
 import { ReportScreen, ReportsScreen } from './shop/reports';
@@ -29,10 +29,13 @@ import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
 import { SearchScreen } from './shop/search';
 import { SignInScreen } from './shop/sign-in';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
-import { closeTop, LISTS, openList, openRoute, openTab, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
+import { closeTop, LISTS, openForWalk, openList, openRoute, openTab, placeInView, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
 import { addPaperBills, addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
-import { HelpContext, SectionContext, ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
+import { HelpContext, SectionContext, ShopContext, useKeyboard, WalkContext, type Route, type Shop, type Tab, type Walks } from './shop/use-shop';
+import { Spot } from './shop/spots';
 import { Tick } from './shop/touches';
+import { Walkthrough } from './shop/walkthrough';
+import { walkOf, type Walk } from '@vyavora/contracts';
 import { palette, setLook, themed, type Look } from './theme';
 
 const DEFAULT_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:3000';
@@ -179,11 +182,41 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
     [apiBaseUrl, session, version, changed, toast],
   );
 
+  // Leaving its screen ends a walkthrough.
+  const [walk, setWalk] = useState<Walk | null>(null);
+  const [offered, setOffered] = useState(() => !savedTour());
+  const walkHere = walk !== null && walkOf(walk.id)?.place === placeInView(place);
+  const walkNow = useRef(walkHere);
+  walkNow.current = walkHere;
+  useEffect(() => {
+    if (walk && !walkHere) setWalk(null);
+  }, [walk, walkHere]);
+  const walks = useMemo<Walks>(() => {
+    const answer = () => {
+      setOffered(false);
+      keepTour();
+    };
+    return {
+      offered,
+      answer,
+      stop: () => setWalk(null),
+      start: (id) => {
+        const to = walkOf(id);
+        if (!to) return;
+        Keyboard.dismiss();
+        if (id === 'tour') answer();
+        setWalk({ id, at: 0 });
+        setPlace((p) => openForWalk(p, to.place));
+      },
+    };
+  }, [offered]);
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const next = closeTop(placeNow.current);
       if (next) setPlace(next);
-      return next !== null;
+      else if (walkNow.current) setWalk(null);
+      return next !== null || walkNow.current;
     });
     return () => sub.remove();
   }, []);
@@ -274,6 +307,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
   const covered = place.stack.length > 0;
   return (
     <ShopContext.Provider value={shop}>
+      <WalkContext.Provider value={walks}>
       {/* A new look draws every screen again; where you are is kept above. */}
       <View key={look} style={styles.fill}>
         {VIEWS.filter((v) => opened.includes(v.id)).map(({ id, Screen }) => (
@@ -291,16 +325,20 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
           </HelpContext.Provider>
         ))}
         {!covered && !typing && (
+          <Spot name="sections">
           <View accessibilityRole="tablist" style={styles.tabs}>
             {TABS.slice(0, 2).map(tabButton)}
             <View style={styles.tab}>
-              <AddButton open={adding} onPress={() => setAdding(true)} />
+              <Spot name="add"><AddButton open={adding} onPress={() => setAdding(true)} /></Spot>
             </View>
             {TABS.slice(2).map(tabButton)}
           </View>
+          </Spot>
         )}
+        {walkHere && <Walkthrough walk={walk} typing={typing} onMove={setWalk} />}
         <AddMenu open={adding} onClose={closeAdding} />
       </View>
+      </WalkContext.Provider>
     </ShopContext.Provider>
   );
 }

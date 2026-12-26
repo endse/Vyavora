@@ -71,6 +71,18 @@ export const SectionContext = createContext<{ lists: ReadonlyArray<{ id: List; l
 /** Which screen this is, for the ? in its header. Null shows none. */
 export const HelpContext = createContext<HelpPlace | null>(null);
 
+/** Starts and ends a walkthrough on the real screens. */
+export interface Walks {
+  start: (id: GuideId) => void;
+  /** Ends it, for a save that stays on its screen. */
+  stop: () => void;
+  /** Whether Today still offers the tour. */
+  offered: boolean;
+  answer: () => void;
+}
+export const WalkContext = createContext<Walks>({ start: () => {}, stop: () => {}, offered: false, answer: () => {} });
+export const useWalk = (): Walks => useContext(WalkContext);
+
 export function useShop() {
   const shop = useContext(ShopContext);
   if (!shop) throw new Error('useShop needs the shop screens around it');

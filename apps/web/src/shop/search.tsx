@@ -7,16 +7,10 @@ import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { BillSummary } from './bills';
 import type { Party } from './parties';
+import { PAGES } from './sections';
 import { Btn, Notice, SearchBox } from './ui';
 import { useLoad } from './use-shop';
 
-const PAGES: Record<QuickPage, string> = {
-  'new-bill': '/bill/new', receive: '/payments/receive', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
-  'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
-  bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
-  stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',
-  reports: '/reports', opening: '/opening', accounts: '/accounts', settings: '/settings', help: '/help',
-};
 const KINDS: Record<QuickFound['kind'], { icon: LucideIcon; href: (id: string) => string }> = {
   customer: { icon: UserRound, href: (id) => `/customers/${id}` },
   supplier: { icon: Truck, href: (id) => `/suppliers/${id}` },

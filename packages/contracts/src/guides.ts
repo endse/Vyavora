@@ -38,8 +38,10 @@ export interface Guide {
   also: string;
   steps: readonly GuideStep[];
   /** Where its walkthrough runs. Only the major jobs have one. */
-  walk?: QuickPage | 'today';
+  walk?: WalkPlace;
 }
+/** A screen a walkthrough can run on. */
+export type WalkPlace = 'today' | Extract<QuickPage, 'new-bill' | 'paper-bills' | 'receive' | 'new-item' | 'new-purchase' | 'new-expense' | 'day-end'>;
 
 /** The words of the help screens themselves. */
 export const HELP_WORDS = {
@@ -53,6 +55,13 @@ export const HELP_WORDS = {
   none: 'No guide matches. Try another word, like bill, stock or payment.',
   missing: 'This guide is not here any more.',
   step: (n: number, of: number) => `Step ${n} of ${of}`,
+  showMe: 'Show me',
+  next: 'Next',
+  back: 'Back',
+  done: 'Done',
+  stop: 'Stop showing me',
+  offer: 'New here? Take a quick look around.',
+  notNow: 'Not now',
 } as const;
 
 // --- Short ways to write a picture ---
@@ -152,7 +161,7 @@ const ALL = [
     steps: [
       { say: { web: 'Press Add photos of bills and choose the photos.', phone: 'Tap Take photos and photograph each bill.' }, more: { web: 'Photos taken on the phone show here too.', phone: 'Photos you already have are under Gallery.' }, spot: 'add-photos', picture: screen('Paper bills', lit(button({ web: 'Add photos of bills', phone: 'Take photos' })), photo) },
       { say: 'The bills wait in this list until you have time.', more: 'They are not counted as sales yet.', spot: 'paper-list', picture: screen('Paper bills', lit(row('Paper bill', 'Added today')), row('Paper bill', 'Added today')) },
-      { say: 'Open one, and type in what the paper says.', more: 'Put the date from the paper. If you type its total, the app checks yours against it.', picture: screen('Paper bill', photo, lit(field('Bill date', 'Yesterday')), search('Search item to add')) },
+      { say: 'Open one, and type in what the paper says.', more: 'Put the date from the paper. If you type its total, the app checks yours against it.', spot: 'paper-list', picture: screen('Paper bill', photo, lit(field('Bill date', 'Yesterday')), search('Search item to add')) },
       { say: 'Press Save bill.', more: 'The photo stays with the saved bill.', picture: screen('Paper bill', photo, BULB, lit(button('Save bill'))) },
     ],
   },
@@ -200,7 +209,7 @@ const ALL = [
     id: 'receive-payment', group: 'Sell', title: 'Receive a payment', also: 'customer money dues udhaar collect paid', walk: 'receive',
     steps: [
       { say: 'Choose the customer who is paying.', spot: 'party', picture: screen('Receive payment', lit(search('Ramesh')), row('Ramesh Kumar', 'Owes ₹2,000')) },
-      { say: 'Type the amount.', more: 'The button beside it fills in all they owe.', spot: 'amount', picture: screen('Receive payment', row('Ramesh Kumar', 'Owes ₹2,000'), lit(field('Amount (₹)', '1500'))) },
+      { say: 'Type the amount.', more: { web: 'The button beside it fills in all they owe.', phone: 'The button under it fills in all they owe.' }, spot: 'amount', picture: screen('Receive payment', row('Ramesh Kumar', 'Owes ₹2,000'), lit(field('Amount (₹)', '1500'))) },
       { say: 'Choose how you received it.', spot: 'mode', picture: screen('Receive payment', field('Amount (₹)', '1500'), lit(choices(PAY, 1))) },
       { say: 'Press Save payment.', more: 'What they owe goes down by this much.', spot: 'save', picture: screen('Receive payment', field('Amount (₹)', '1500'), lit(button('Save payment'))) },
     ],

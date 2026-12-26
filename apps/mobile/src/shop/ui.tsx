@@ -3,6 +3,7 @@ import { ArrowLeft, CircleHelp, Search, X, type LucideIcon } from 'lucide-react-
 import { useContext, type ReactElement, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
+import { Scroller, Spot } from './spots';
 import { Drawing } from './touches';
 import { HelpContext, SectionContext, ShopContext } from './use-shop';
 
@@ -52,7 +53,7 @@ export function Header({ title, onBack, children }: { title: string; onBack?: ()
         <View style={[styles.header, styles.headerPlain, styles.headerSection]}>
           <ShopBadge />
           <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
-          <IconBtn icon={Search} label="Search" color={palette.text} onPress={() => shop?.go({ name: 'search' })} />
+          <Spot name="search"><IconBtn icon={Search} label="Search" color={palette.text} onPress={() => shop?.go({ name: 'search' })} /></Spot>
           {children}
           {section.lists.length === 0 && <HelpBtn />}
         </View>
@@ -76,7 +77,7 @@ function HelpBtn(): ReactElement | null {
   const place = useContext(HelpContext);
   const shop = useContext(ShopContext);
   if (!place || !shop) return null;
-  return <IconBtn icon={CircleHelp} label={HELP_WORDS.button} onPress={() => shop.go({ name: 'help', place })} />;
+  return <Spot name="help"><IconBtn icon={CircleHelp} label={HELP_WORDS.button} onPress={() => shop.go({ name: 'help', place })} /></Spot>;
 }
 
 /** The shop's first letter. Opens settings, other shops and signing out. */
@@ -113,7 +114,7 @@ export function Page({ title, onBack, actions, footer, children }: { title: stri
   return (
     <View style={styles.page}>
       <Header title={title} {...(onBack ? { onBack } : {})}>{actions}</Header>
-      <ScrollView style={styles.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      <Scroller contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">{children}</Scroller>
       {footer}
     </View>
   );

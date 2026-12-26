@@ -24,6 +24,9 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Hide the amounts on Today | Yes | Yes | UX 2 | Kept on each device until the eye is pressed again. Other screens still show amounts. |
 | Show the accounts behind a bill, purchase or payment | Yes | Yes | UX 3 | Read only. A payment's accounts open beneath it in the list. |
 | Find a customer, supplier, item, bill or page from one place | Yes | Yes | UX 2 | Ctrl+K or the search button on the web, the search button on the phone. |
+| Read how to do each job, with drawn pictures | Yes | Yes | Help 1 | `?` on every screen, the Help page, and quick search. Not yet tried on a phone. |
+| Be shown a job step by step on the real screen | Yes | Yes | Help 2 | New bill, receive payment, add purchase, paper bills, add item, add expense and day end. Not yet tried on a phone. |
+| Take a short tour of the app | Yes | Yes | Help 2 | Offered once on Today, then always in Help. Not yet tried on a phone. |
 
 ## Products, customers and suppliers
 

@@ -1,10 +1,10 @@
 import { GUIDES, GUIDES_FOR, GUIDE_GROUPS, HELP_WORDS, guideOf, guideText, searchByWords, wordsFor, type Guide, type GuideId, type HelpPlace, type Picture, type PictureBlock, type Words } from '@vyavora/contracts';
-import { ChevronRight, Image, Search } from 'lucide-react-native';
+import { ChevronRight, Image, Play, Search } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { Btn, Nothing, Page, SearchBox, styles as ui } from './ui';
-import { useShop } from './use-shop';
+import { useShop, useWalk } from './use-shop';
 
 const say = (words: Words) => wordsFor(words, 'phone');
 
@@ -59,9 +59,12 @@ function Block({ block }: { block: PictureBlock }): ReactElement {
   }
 }
 
-function GuideSteps({ guide }: { guide: Guide }): ReactElement {
+/** The steps of one guide. A major job can also be shown on its real screen. */
+function GuideSteps({ guide }: { guide: Guide & { id: GuideId } }): ReactElement {
+  const { start } = useWalk();
   return (
     <>
+      {guide.walk && <Btn label={HELP_WORDS.showMe} icon={Play} look="primary" big onPress={() => start(guide.id)} />}
       {guide.steps.map((step, i) => (
         <View key={i} style={ui.card}>
           <View accessible style={styles.words}>

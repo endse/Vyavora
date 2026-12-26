@@ -14,7 +14,7 @@ import { PartyEditor, type Party } from './parties';
 import { failureText } from './payments';
 import { usePeriod } from './period';
 import { PartyPicker, Pills, Sum } from './pickers';
-import { Btn, Card, Field, LinkBtn, Loading, Nothing, Notice, Page, money, showDate } from './ui';
+import { Btn, Card, Field, LinkBtn, Loading, Nothing, Notice, Page, money, showDate, spot, type Spot } from './ui';
 import { useLoad, useShop } from './use-shop';
 
 const list = 'm-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0';
@@ -183,7 +183,7 @@ export function NewExpensePage() {
           void save(again);
         }}
       >
-        <Card title="What was it for?">
+        <Card title="What was it for?" mark={spot('kind', form.typeId)}>
           {!types.data ? (
             <Loading error={types.error} onRetry={types.reload} />
           ) : (
@@ -204,10 +204,10 @@ export function NewExpensePage() {
         </Card>
         <Card>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Amount (₹)" inputMode="decimal" value={form.amount} onChange={(e) => put({ amount: e.target.value })} />
+            <Field mark={spot('amount')} label="Amount (₹)" inputMode="decimal" value={form.amount} onChange={(e) => put({ amount: e.target.value })} />
             <Field label="Date" type="date" max={today} value={form.date || today} onChange={(e) => put({ date: e.target.value })} />
           </div>
-          <Labelled text="Paid by">
+          <Labelled text="Paid by" mark={spot('mode', form.mode)}>
             <Pills label="Paid by" options={[...PAYMENT_MODES, 'LATER' as const].map((m) => [m, PAYMENT_LABELS[m]] as const)} value={form.mode} onChange={(mode) => put({ mode })} />
           </Labelled>
           <Labelled text="Did they give a GST bill?">
@@ -235,10 +235,10 @@ export function NewExpensePage() {
         {twin ? (
           <Notice look="careful" className="flex flex-wrap items-center justify-between gap-3">
             <span>The same expense is already saved for this day ({twin}). Save another one?</span>
-            <Btn look="primary" disabled={saving} onClick={() => void save(true)}>{saving ? 'Saving…' : 'Yes, save another'}</Btn>
+            <Btn {...spot('save')} look="primary" disabled={saving} onClick={() => void save(true)}>{saving ? 'Saving…' : 'Yes, save another'}</Btn>
           </Notice>
         ) : (
-          <Btn type="submit" look="primary" big disabled={saving}>{saving ? 'Saving…' : 'Save expense'}</Btn>
+          <Btn type="submit" {...spot('save')} look="primary" big disabled={saving}>{saving ? 'Saving…' : 'Save expense'}</Btn>
         )}
       </form>
       <Modal open={addingGstin} onClose={() => setAddingGstin(false)} title="Add GST number">
@@ -260,8 +260,8 @@ export function NewExpensePage() {
   );
 }
 
-const Labelled = ({ text, children }: { text: string; children: ReactNode }) => (
-  <div className="mt-4">
+const Labelled = ({ text, children, mark }: { text: string; children: ReactNode; mark?: Spot }) => (
+  <div {...mark} className="mt-4">
     <p className="m-0 mb-1.5 text-[15px] font-medium">{text}</p>
     {children}
   </div>

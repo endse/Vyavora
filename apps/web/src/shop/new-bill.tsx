@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { CustomerPicker } from './customer-picker';
 import { BillFiles, DraftFiles, PaperPhotos } from './files';
 import { ProductEditor } from './products';
-import { Btn, Card, Field, Notice, Page, SearchBox, money } from './ui';
+import { Btn, Card, Field, Notice, Page, SearchBox, money, spot } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -160,15 +160,17 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
       {paper && <PaperPhotos id={paper.photo.id} saved={paper.files} className="sticky top-2 z-10 h-[36vh] lg:top-6 lg:h-[calc(100vh-48px)]" />}
       <div className={cn('grid items-start gap-5', !paper && 'xl:grid-cols-[1fr_400px]')}>
         <div className="grid gap-4">
-          <ItemSearch
-            items={items}
-            loading={!products.data}
-            error={products.error}
-            onRetry={products.reload}
-            onAdd={add}
-            onNew={setNewItem}
-            inputRef={search}
-          />
+          <div {...spot('item-search', justAdded?.variantId ?? null)}>
+            <ItemSearch
+              items={items}
+              loading={!products.data}
+              error={products.error}
+              onRetry={products.reload}
+              onAdd={add}
+              onNew={setNewItem}
+              inputRef={search}
+            />
+          </div>
           {bill.paper && (
             <Card title="On the paper">
               <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
@@ -183,7 +185,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
               Search for an item above and press Enter to add it.
             </p>
           ) : (
-            <ul className="m-0 grid list-none gap-2.5 p-0">
+            <ul {...spot('bill-lines')} className="m-0 grid list-none gap-2.5 p-0">
               {bill.lines.map((line) => (
                 <Line
                   key={line.variantId}
@@ -209,7 +211,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
 
         <div className={cn('grid gap-4', !paper && 'xl:sticky xl:top-6')}>
           <CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} />
-          <Card title="Payment">
+          <Card title="Payment" mark={spot('pay', bill.payMode === 'SPLIT' ? null : bill.payMode)}>
             <div role="group" aria-label="How the customer pays" className="grid grid-cols-2 gap-2">
               {PAY_MODES.map((mode) => (
                 <button
@@ -250,7 +252,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
             )}
           </Card>
           <Card>
-            <div className="flex items-baseline justify-between">
+            <div {...spot('save')} className="flex items-baseline justify-between">
               <span className="text-[17px] font-semibold">Total</span>
               <span data-testid="bill-total" className={cn('text-[34px] font-bold tracking-[-0.02em]', !quote && 'text-faint')}>
                 {money(quote?.totalPaise ?? lastTotal ?? 0)}
@@ -289,7 +291,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
                 className="mt-3"
               />
             )}
-            <Btn look="primary" big className="mt-4 w-full" disabled={Boolean(problem) || saving || failure?.kind === 'ALREADY_SAVED'} onClick={() => void save()}>
+            <Btn {...spot('save')} look="primary" big className="mt-4 w-full" disabled={Boolean(problem) || saving || failure?.kind === 'ALREADY_SAVED'} onClick={() => void save()}>
               {saving ? 'Saving…' : 'Save bill'}
             </Btn>
             {problem && bill.lines.length > 0 && !quoteError && <p role="status" className="m-0 mt-2 text-center text-[15px] text-muted">{problem}</p>}

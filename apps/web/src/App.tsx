@@ -31,6 +31,7 @@ import { ReportsPage } from './shop/reports';
 import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
 import { SettingsPage } from './shop/settings';
 import { CountPage, CountsPage, StockPage } from './shop/stock';
+import { WalkProvider } from './shop/walkthrough';
 
 export interface AppProps {
   apiStatus?: ApiHealthStatus;
@@ -146,10 +147,12 @@ function Screens({ apiStatus }: AppProps): ReactElement {
   if (!session) return <SignInPage onAuthenticated={setSession} />;
   if (EARLIER.includes(section(pathname))) return <EarlierScreen name={section(pathname)} />;
   return (
+    <WalkProvider>
     <ShopLayout offline={status === 'degraded'}>
       {/* Another shop starts every page afresh. */}
       <ShopScreen key={activeBusinessId || session.businessId} pathname={pathname} />
     </ShopLayout>
+    </WalkProvider>
   );
 }
 
