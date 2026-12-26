@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Camera, ChevronRight, IndianRupee, Plus, ReceiptText, Search, ShoppingCart, WalletCards } from 'lucide-react';
+import { Camera, ChevronRight, CircleHelp, IndianRupee, Plus, ReceiptText, Search, ShoppingCart, WalletCards } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { HELP_WORDS } from '@vyavora/contracts';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { QuickSearch, useSearchKey } from './search';
@@ -113,6 +114,11 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
             );
           })}
         </nav>
+        <div className="px-3 pb-3">
+          <Link href="/help" aria-current={isUnder(pathname, '/help') ? 'page' : undefined} className={cn('focus-ring flex h-12 items-center gap-3.5 rounded-2xl px-4 text-[16px] font-medium hover:bg-surface2 hover:text-ink', isUnder(pathname, '/help') ? 'text-lime' : 'text-muted')}>
+            <CircleHelp size={21} /> {HELP_WORDS.title}
+          </Link>
+        </div>
         <div className="border-t border-linesoft p-3">{shopLink}</div>
       </aside>
       <header className="flex items-center border-b border-linesoft bg-surface px-2 py-1 lg:hidden">

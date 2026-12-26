@@ -1,10 +1,10 @@
-import { formatPaiseToInr, type DrawingName } from '@vyavora/contracts';
-import { ArrowLeft, Search, X, type LucideIcon } from 'lucide-react-native';
+import { formatPaiseToInr, HELP_WORDS, type DrawingName } from '@vyavora/contracts';
+import { ArrowLeft, CircleHelp, Search, X, type LucideIcon } from 'lucide-react-native';
 import { useContext, type ReactElement, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
 import { Drawing } from './touches';
-import { SectionContext, ShopContext } from './use-shop';
+import { HelpContext, SectionContext, ShopContext } from './use-shop';
 
 export const money = formatPaiseToInr;
 
@@ -54,8 +54,10 @@ export function Header({ title, onBack, children }: { title: string; onBack?: ()
           <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
           <IconBtn icon={Search} label="Search" color={palette.text} onPress={() => shop?.go({ name: 'search' })} />
           {children}
+          {section.lists.length === 0 && <HelpBtn />}
         </View>
-        {section.lists.length > 0 && <SectionLists />}
+        {/* The title row of a list is already full on a small phone. */}
+        {section.lists.length > 0 && <View style={styles.listsRow}><SectionLists /><HelpBtn /></View>}
       </View>
     );
   }
@@ -64,8 +66,17 @@ export function Header({ title, onBack, children }: { title: string; onBack?: ()
       {onBack && <IconBtn icon={ArrowLeft} label="Back" color={palette.text} onPress={onBack} />}
       <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, !onBack && styles.headerBig]}>{title}</Text>
       {children}
+      <HelpBtn />
     </View>
   );
+}
+
+/** The ? of a screen. */
+function HelpBtn(): ReactElement | null {
+  const place = useContext(HelpContext);
+  const shop = useContext(ShopContext);
+  if (!place || !shop) return null;
+  return <IconBtn icon={CircleHelp} label={HELP_WORDS.button} onPress={() => shop.go({ name: 'help', place })} />;
 }
 
 /** The shop's first letter. Opens settings, other shops and signing out. */
@@ -213,8 +224,9 @@ export const styles = themed(() =>
     headerSection: { gap: 4 },
     badge: { marginRight: 8, width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.limeFill },
     badgeText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
-    lists: { flexGrow: 0 },
-    listsBody: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
+    listsRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6, paddingBottom: 10 },
+    lists: { flex: 1 },
+    listsBody: { paddingHorizontal: 16, gap: 8 },
     listTab: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 24, backgroundColor: palette.surface2 },
     listTabOn: { backgroundColor: palette.text },
     listTabText: { color: palette.muted, fontSize: 15, fontWeight: '600' },

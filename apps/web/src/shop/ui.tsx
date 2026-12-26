@@ -3,6 +3,7 @@ import { ArrowLeft, Search } from 'lucide-react';
 import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 import type { DrawingName } from '@vyavora/contracts';
+import { HelpButton } from './help';
 import { Drawing } from './touches';
 
 export { formatPaiseToInr as money } from '@vyavora/contracts';
@@ -52,7 +53,10 @@ export function Page({ title, back, actions, children, wide }: { title: string; 
         </Link>
       )}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="m-0 text-[26px] font-bold tracking-[-0.02em]">{title}</h1>
+        <div className="flex min-w-0 items-center gap-1">
+          <h1 className="m-0 min-w-0 text-[26px] font-bold tracking-[-0.02em]">{title}</h1>
+          <HelpButton />
+        </div>
         {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
       {children}

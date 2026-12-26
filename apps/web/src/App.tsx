@@ -14,6 +14,7 @@ import { usePathname } from './lib/next-navigation-shim';
 import { AccountsPage } from './shop/accounts';
 import { BillPage, BillsPage } from './shop/bills';
 import { DayEndPage } from './shop/day-end';
+import { HelpPage } from './shop/help';
 import { HomePage } from './shop/home';
 import { ImportProductsPage } from './shop/import-products';
 import { ShopLayout } from './shop/layout';
@@ -113,6 +114,8 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return <ReportsPage key={pathname} report={id} />;
     case 'accounts':
       return <AccountsPage />;
+    case 'help':
+      return <HelpPage key={id ?? ''} id={id} />;
     case 'settings':
       return <SettingsPage />;
     default:

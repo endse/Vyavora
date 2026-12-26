@@ -1,5 +1,5 @@
 import { quickSearch, shopItems, type QuickFound, type QuickPage, type ShopProduct } from '@vyavora/contracts';
-import { ChevronRight, ClipboardList, Package, ReceiptText, Truck, UserRound, type LucideIcon } from 'lucide-react-native';
+import { ChevronRight, CircleHelp, ClipboardList, Package, ReceiptText, Truck, UserRound, type LucideIcon } from 'lucide-react-native';
 import { useMemo, useState, type ReactElement } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
@@ -35,10 +35,11 @@ const PAGES: Record<QuickPage, Route | List> = {
   opening: { name: 'opening' },
   accounts: { name: 'earlier', show: 'accounting' },
   settings: { name: 'settings' },
+  help: { name: 'help' },
 };
-const ICONS: Record<QuickFound['kind'], LucideIcon> = { customer: UserRound, supplier: Truck, item: Package, bill: ReceiptText, page: ClipboardList };
+const ICONS: Record<QuickFound['kind'], LucideIcon> = { customer: UserRound, supplier: Truck, item: Package, bill: ReceiptText, page: ClipboardList, guide: CircleHelp };
 
-/** Finds a customer, supplier, item, bill or page. */
+/** Finds a customer, supplier, item, bill, page or guide. */
 export function SearchScreen(): ReactElement {
   const { back, go, goList } = useShop();
   const [query, setQuery] = useState('');
@@ -60,6 +61,7 @@ export function SearchScreen(): ReactElement {
       const page = PAGES[found.id];
       return typeof page === 'string' ? goList(page) : go(page);
     }
+    if (found.kind === 'guide') return go({ name: 'help', guide: found.id });
     if (found.kind === 'item') return go({ name: 'product', id: found.id });
     if (found.kind === 'bill') return go({ name: 'bill', id: found.id });
     return go({ name: 'party', kind: found.kind, id: found.id });

@@ -8,6 +8,8 @@ import { AddButton, AddMenu } from './shop/add-menu';
 import { BillScreen, BillsScreen } from './shop/bills';
 import { DayEndScreen } from './shop/day-end';
 import { EarlierScreen } from './shop/earlier';
+import { HelpScreen } from './shop/help';
+import { helpPlaceOf, VIEW_HELP } from './shop/help-places';
 import { HomeScreen } from './shop/home';
 import { BooksScreen, SettingsScreen } from './shop/more';
 import { ExpensesScreen, MoneyScreen, MoveMoneyScreen, NewExpenseScreen } from './shop/money';
@@ -29,7 +31,7 @@ import { SignInScreen } from './shop/sign-in';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
 import { closeTop, LISTS, openList, openRoute, openTab, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
 import { addPaperBills, addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
-import { SectionContext, ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
+import { HelpContext, SectionContext, ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
 import { Tick } from './shop/touches';
 import { palette, setLook, themed, type Look } from './theme';
 
@@ -226,6 +228,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'product': return <ProductScreen id={route.id} />;
       case 'running-low': return <ProductsScreen low onBack={shop.back} />;
       case 'search': return <SearchScreen />;
+      case 'help': return <HelpScreen guide={route.guide} place={route.place} />;
       case 'settings':
         return (
           <SettingsScreen
@@ -276,12 +279,16 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
         {VIEWS.filter((v) => opened.includes(v.id)).map(({ id, Screen }) => (
           <SectionContext.Provider key={id} value={SECTIONS[id] ?? null}>
             <InViewContext.Provider value={!covered && view === id}>
-              <View style={!covered && view === id ? styles.fill : styles.hidden}><Screen /></View>
+              <HelpContext.Provider value={VIEW_HELP[id]}>
+                <View style={!covered && view === id ? styles.fill : styles.hidden}><Screen /></View>
+              </HelpContext.Provider>
             </InViewContext.Provider>
           </SectionContext.Provider>
         ))}
         {place.stack.map((entry, i) => (
-          <View key={entry.key} style={i === place.stack.length - 1 ? styles.fill : styles.hidden}>{screenOf(entry.route)}</View>
+          <HelpContext.Provider key={entry.key} value={helpPlaceOf(entry.route)}>
+            <View style={i === place.stack.length - 1 ? styles.fill : styles.hidden}>{screenOf(entry.route)}</View>
+          </HelpContext.Provider>
         ))}
         {!covered && !typing && (
           <View accessibilityRole="tablist" style={styles.tabs}>
