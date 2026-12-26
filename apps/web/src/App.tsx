@@ -15,6 +15,7 @@ import { AccountsPage } from './shop/accounts';
 import { AnswerPage, AnswersPage } from './shop/answers';
 import { BillPage, BillsPage } from './shop/bills';
 import { CollectPage } from './shop/collect';
+import { BusinessCardPage } from './shop/business-card';
 import { DayEndPage } from './shop/day-end';
 import { HomePage } from './shop/home';
 import { ImportProductsPage } from './shop/import-products';
@@ -128,6 +129,8 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return <ReportsPage key={pathname} report={id} />;
     case 'accounts':
       return <AccountsPage />;
+    case 'business-card':
+      return <BusinessCardPage />;
     case 'settings':
       return <SettingsPage />;
     default:

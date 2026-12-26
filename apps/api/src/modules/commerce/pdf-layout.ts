@@ -4,7 +4,7 @@ import PDFDocument from 'pdfkit';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 
 // The same depth from src/ and dist/. Mukta covers English, Hindi and the rupee sign.
-const FONT_DIR = path.resolve(__dirname, '../../../assets/fonts');
+export const FONT_DIR = path.resolve(__dirname, '../../../assets/fonts');
 const INK = '#111111';
 export const MUTED = '#555555';
 const RULE = '#BBBBBB';

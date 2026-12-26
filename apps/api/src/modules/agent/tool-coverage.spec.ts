@@ -56,6 +56,8 @@ const COVERAGE: Record<string, Cover> = {
   'GET commerce/upi/test-qr': none(SETUP),
   'POST commerce/upi/checked': none('Only the person who saw the ₹1 arrive may say so'),
   'POST commerce/upi/qr': none(PART),
+  'GET commerce/business-card': tool('get_business_card'),
+  'GET commerce/business-card.png': tool('get_business_card'),
 
   // Reminders, answers and notifications
   'GET commerce/reminders/rules': none(SETUP),

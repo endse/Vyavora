@@ -71,6 +71,16 @@ export function upiText(shop: ShopUpiDto, payment: { id: string; amountPaise: nu
   ].join('&')}`;
 }
 
+/** The shop's QR for any amount, for a card that is kept. The payer types what they pay. */
+export function upiShopText(shop: ShopUpiDto): string {
+  return `upi://pay?${[
+    `pa=${shop.upiId}`,
+    `pn=${encodeURIComponent(shop.name)}`,
+    ...(shop.merchantCode ? [`mc=${shop.merchantCode}`] : []),
+    'cu=INR',
+  ].join('&')}`;
+}
+
 const USUAL_UPI_LIMIT_PAISE = 10_000_000; // ₹1 lakh
 
 /** Said beside a QR that many banks will refuse. */

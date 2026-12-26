@@ -1,7 +1,8 @@
-import { Download, Printer, Share2 } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import type { BillPaper } from '@vyavora/contracts';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { ShareBtn, download } from './send-file';
 import { Btn, Notice } from './ui';
 import { errorText, useShop } from './use-shop';
 
@@ -60,25 +61,13 @@ export function PdfFile({ path, name, what }: { path: string; name: string; what
     frame.dataset.bill = '';
     document.body.append(frame);
   };
-  const download = () => {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(pdf!);
-    link.download = pdf!.name;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-  };
-  const share = () => {
-    navigator.share({ files: [pdf!], title: pdf!.name }).catch((e: unknown) => {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError('Sharing did not work here. Download the PDF and send that instead.');
-    });
-  };
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2.5">
         <Btn look="primary" big disabled={!pdf} onClick={print}><Printer size={20} /> Print</Btn>
-        {pdf && navigator.canShare?.({ files: [pdf] }) && <Btn big onClick={share}><Share2 size={20} /> Share</Btn>}
-        <Btn big disabled={!pdf} onClick={download}><Download size={20} /> Download PDF</Btn>
+        <ShareBtn file={pdf} what="PDF" onProblem={setError} />
+        <Btn big disabled={!pdf} onClick={() => download(pdf!)}><Download size={20} /> Download PDF</Btn>
         <div role="group" aria-label="Paper size" className="flex rounded-xl border border-line p-1">
           {(['A4', 'A5'] as const).map((size) => (
             <button

@@ -1,3 +1,4 @@
+import { CARD_WORDS } from '@vyavora/contracts';
 import { BarChart3, BookOpenText, CalendarCheck, ChevronRight, Flag, FlaskConical, Landmark, WalletCards, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -56,7 +57,7 @@ export function SettingsScreen({ look, onLook, lock, onSwitch, onSignOut }: {
   onSwitch: (shop: { id: string; displayName: string }) => void;
   onSignOut: () => void;
 }): ReactElement {
-  const { apiBaseUrl, session, back, toast } = useShop();
+  const { apiBaseUrl, session, back, go, toast } = useShop();
   const shops = useLoad<{ businesses: Array<{ id: string; displayName: string }> }>('/businesses');
   const [details, setDetails] = useState(false);
   const signOut = () => {
@@ -77,6 +78,10 @@ export function SettingsScreen({ look, onLook, lock, onSwitch, onSignOut }: {
         <Btn label="Change shop details" onPress={() => setDetails(true)} />
       </Card>
       <ShopQrCard />
+      <Card title="Business card">
+        <Text style={ui.muted}>{CARD_WORDS.about}</Text>
+        <Btn label="See and share" accessibilityLabel="See and share the business card" onPress={() => go({ name: 'business-card' })} />
+      </Card>
       <ReminderRulesCard />
       <NotificationSettingsCard />
       {others.length > 0 && (

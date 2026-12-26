@@ -15,7 +15,7 @@ const PAGES: Record<QuickPage, string> = {
   'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
   bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
   stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',
-  reports: '/reports', opening: '/opening', accounts: '/accounts', settings: '/settings',
+  reports: '/reports', opening: '/opening', accounts: '/accounts', 'business-card': '/business-card', settings: '/settings',
 };
 const KINDS: Record<QuickFound['kind'], { icon: LucideIcon; href: (id: string) => string }> = {
   customer: { icon: UserRound, href: (id) => `/customers/${id}` },

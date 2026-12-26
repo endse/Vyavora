@@ -17,6 +17,7 @@ export * from './day-end.js';
 export * from './shop-reports.js';
 export * from './collections.js';
 export * from './upi.js';
+export * from './shop-card.js';
 export * from './messaging.js';
 export * from './customer-page.js';
 export * from './answers.js';

@@ -16,6 +16,7 @@ import {
   type PaymentRequest,
   type PaymentRequestStatus,
   type PaymentRequestWithQr,
+  type ShopCard,
   type ShopUpi,
   type ShopUpiDto,
 } from '@vyavora/contracts';
@@ -31,6 +32,7 @@ import { settleAnswerInTx, type ShopActor } from './customer-answers';
 import { documentDueInTx, outstandingByPartyInTx } from './counterparties.service';
 import { ownUpi, printedId, qrFile, qrPicture } from './payment-provider';
 import { readQrs } from './qr-reader';
+import { canWrite, cardPicture } from './shop-card';
 
 type Row = typeof paymentRequests.$inferSelect;
 type Actor = ShopActor;
@@ -75,6 +77,27 @@ export class PaymentRequestsService {
 
   async getUpi(businessId: string): Promise<{ upi: ShopUpi | null }> {
     return this.db.withTenant(businessId, async (tx) => ({ upi: await this.upiInTx(tx, businessId) }));
+  }
+
+  /** What the business card shows. The QR is on it only once a payment to it has arrived. */
+  async shopCard(businessId: string): Promise<{ card: ShopCard; upi: ShopUpi | null }> {
+    return this.db.withTenant(businessId, async (tx) => {
+      const [shop] = await tx.select().from(businesses).where(eq(businesses.id, businessId));
+      if (!shop) throw notFound('Shop not found');
+      const upi = upiOf(shop);
+      for (const [what, text] of [['shop name', shop.displayName], ['address', shop.address], ['name on the UPI QR', upi?.checkedAt ? upi.name : null]] as const) {
+        if (text && !canWrite(text)) throw invalid(`The card can be written in English and Hindi letters only. The ${what} has other letters`);
+      }
+      return {
+        card: { name: shop.displayName, phone: shop.phone, address: shop.address, qr: upi?.checkedAt ? 'ON' : upi ? 'NOT_TESTED' : 'NOT_ADDED' },
+        upi: upi?.checkedAt ? upi : null,
+      };
+    });
+  }
+
+  async shopCardPicture(businessId: string): Promise<Buffer> {
+    const { card, upi } = await this.shopCard(businessId);
+    return cardPicture(card, upi);
   }
 
   /** What the shop's own QR says. Nothing is saved until the owner has looked at it. */

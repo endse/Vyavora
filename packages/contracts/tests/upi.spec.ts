@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReceiveCustomerPaymentSchema, needsYou, newBill, readUpiText, upiAmount, upiLimitNote, upiPart, upiText, whenAsked } from '../src/index';
+import { ReceiveCustomerPaymentSchema, needsYou, newBill, readUpiText, upiAmount, upiLimitNote, upiPart, upiShopText, upiText, whenAsked } from '../src/index';
 
 const shop = { upiId: 'test.shop@okbank', name: 'Test Kirana & Sons', merchantCode: '5411' };
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -34,6 +34,12 @@ describe('the text of a payment QR', () => {
     expect(odd.match(/[?&]am=/g)).toHaveLength(1);
     expect(readUpiText(odd)).toEqual({ ...shop, name: 'A&am=1#x' });
     expect(upiText({ ...shop, merchantCode: null }, { id: ID, amountPaise: 100, note: 'x' })).not.toContain('mc=');
+  });
+
+  it('leaves the amount to the payer on a card that is kept', () => {
+    expect(upiShopText(shop)).toBe('upi://pay?pa=test.shop@okbank&pn=Test%20Kirana%20%26%20Sons&mc=5411&cu=INR');
+    expect(readUpiText(upiShopText({ ...shop, name: 'A&am=1' }))).toEqual({ ...shop, name: 'A&am=1' });
+    expect(upiShopText({ ...shop, merchantCode: null })).not.toMatch(/mc=|am=/);
   });
 
   it('warns only above one lakh', () => {

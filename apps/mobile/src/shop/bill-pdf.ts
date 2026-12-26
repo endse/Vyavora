@@ -1,4 +1,4 @@
-import type { BillPaper, DateRange } from '@vyavora/contracts';
+import { shopCardFile, type BillPaper, type DateRange } from '@vyavora/contracts';
 import * as FileSystem from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -33,6 +33,14 @@ export const fetchStatement = (baseUrl: string, kind: 'customer' | 'supplier', i
 /** Every bill a customer has not paid in full, with the total on the first page. */
 export const fetchUnpaidBills = (baseUrl: string, customerId: string, name: string, paper: BillPaper): Promise<string> =>
   fetchFile(baseUrl, `/commerce/customers/${customerId}/unpaid-bills.pdf?paper=${paper}`, `unpaid/${customerId}/${paper}`, `Unpaid-bills-${name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, 'unpaid bills');
+
+/** The shop's business card. Each fetch has its own folder, or the phone would show the picture it already knows. */
+export async function fetchCard(baseUrl: string, name: string): Promise<string> {
+  await FileSystem.deleteAsync(`${FileSystem.cacheDirectory}card/`, { idempotent: true });
+  return fetchFile(baseUrl, '/commerce/business-card.png', `card/${Date.now()}`, shopCardFile(name).replace(/[^\p{L}\p{M}\p{N}.]+/gu, '-'), 'business card');
+}
+
+export const shareCard = (uri: string): Promise<void> => Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share the business card' });
 
 /** The shop's books as an Excel file for the CA. */
 export const fetchBooks = (baseUrl: string, { from, to }: DateRange): Promise<string> =>

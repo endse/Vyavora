@@ -104,6 +104,7 @@ export const QUICK_PAGES = [
   { id: 'reports', title: 'Reports', also: 'profit gst dues' },
   { id: 'opening', title: 'Starting balances', also: 'opening' },
   { id: 'accounts', title: 'For your CA', also: 'accounts trial balance entries journal' },
+  { id: 'business-card', title: 'Business card', also: 'share shop phone address upi qr visiting' },
   { id: 'settings', title: 'Settings', also: 'shop sign out dark look' },
 ] as const;
 export type QuickPage = (typeof QUICK_PAGES)[number]['id'];

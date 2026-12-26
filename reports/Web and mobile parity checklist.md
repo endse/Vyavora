@@ -74,6 +74,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | See when a customer last opened their own page | Yes | Yes | Dues 3b | On the customer's page. The page itself is on the web only, for the customer's own phone. |
 | Bell with notifications, and quiet hours | Yes | Yes | Dues 3 | |
 | Morning summary: one push with what waits, with its own switch | Switch only | Yes | Dues 5 | The push itself is for the phone. |
+| Business card: one picture with name, phone, address and UPI QR | Yes | Yes | Dues 5 | Web can share or download it, the phone shares it. |
 | Push notification on the phone | No | Yes | Dues 3 | Needs the Firebase key's location on the server. Browser push waits for the https server. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 

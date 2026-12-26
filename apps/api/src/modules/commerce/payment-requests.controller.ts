@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, ParseUUIDPipe, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MAX_ATTACHMENT_BYTES } from '@vyavora/contracts';
 import type { AuthenticatedRequest } from '../identity/auth.types';
@@ -55,6 +55,19 @@ export class PaymentRequestsController {
   @HttpCode(HttpStatus.OK)
   counterQr(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.payments.counterQr(req.auth!.businessId!, body);
+  }
+
+  @Get('business-card')
+  @RequirePermissions('business.read')
+  async card(@Req() req: AuthenticatedRequest) {
+    const { card } = await this.payments.shopCard(req.auth!.businessId!);
+    return { card };
+  }
+
+  @Get('business-card.png')
+  @RequirePermissions('business.read')
+  async cardPicture(@Req() req: AuthenticatedRequest) {
+    return new StreamableFile(await this.payments.shopCardPicture(req.auth!.businessId!), { type: 'image/png', disposition: 'attachment; filename="business-card.png"' });
   }
 
   @Get('payment-requests')

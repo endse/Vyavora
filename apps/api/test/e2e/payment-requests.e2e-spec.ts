@@ -306,6 +306,43 @@ describe('Paying by the shop’s UPI QR', () => {
     expect((await read('/commerce/dashboard', till)).kpis.paymentsToCheckCount ?? null).toBeNull();
   });
 
+  it('draws a business card, with the QR only after its ₹1 test', async () => {
+    const mine = await api.createShop(owner, `Card ${short()}`);
+    const here = api.as(owner, mine.id);
+    const card = async (as = here) => (await read('/commerce/business-card', as)).card;
+    const codes = async (as = here) => {
+      const res = await as('get', '/commerce/business-card.png').buffer(true).parse((r, done) => {
+        const parts: Buffer[] = [];
+        r.on('data', (part: Buffer) => parts.push(part));
+        r.on('end', () => done(null, Buffer.concat(parts)));
+      }).expect(200);
+      expect(res.headers['content-type']).toBe('image/png');
+      return readQrs(res.body as Buffer);
+    };
+    expect(await card()).toMatchObject({ qr: 'NOT_ADDED' });
+    expect(await codes()).toEqual([]);
+
+    await here('patch', `/businesses/${mine.id}`).send({ displayName: 'शर्मा किराना', phone: '98220 12345', address: 'Main Road, Pune' }).expect(200);
+    const upi = { upiId: 'card@okbank', name: 'Sharma', merchantCode: null };
+    await send('put', '/commerce/upi', { upi }, here);
+    expect(await card()).toMatchObject({ name: 'शर्मा किराना', address: 'Main Road, Pune', qr: 'NOT_TESTED' });
+    expect(await codes()).toEqual([]);
+    await send('post', '/commerce/upi/checked', { upiId: upi.upiId }, here);
+    expect(await card()).toMatchObject({ qr: 'ON' });
+    expect(await codes()).toEqual(['upi://pay?pa=card@okbank&pn=Sharma&cu=INR']);
+    // Another ID is off the card until it too was tested.
+    await send('put', '/commerce/upi', { upi: { ...upi, upiId: 'new@okbank' } }, here);
+    expect(await codes()).toEqual([]);
+
+    // Better no card than one with boxes for letters.
+    await here('patch', `/businesses/${mine.id}`).send({ displayName: 'ਸ਼ਰਮਾ ਕਰਿਆਨਾ' }).expect(200);
+    const refused = await here('get', '/commerce/business-card').expect(400);
+    expect(refused.body.error.message).toContain('The shop name has other letters');
+
+    const stranger = await api.register('card-stranger');
+    await api.as(stranger, mine.id)('get', '/commerce/business-card.png').expect(403);
+  });
+
   describe('the assistant', () => {
     let runId: string;
     beforeAll(async () => {
@@ -318,6 +355,14 @@ describe('Paying by the shop’s UPI QR', () => {
       api.app.get(AgentToolsService).run({ businessId: shop.id, userId: owner.id, email: owner.email, permissions, runId, sessionId: crypto.randomUUID() }, tool, args);
     const approve = (a: { id: string; payloadHash: string }) => call('post', `/assistant/actions/${a.id}/approve`).send({ payloadHash: a.payloadHash });
     type Prepared = { id: string; payloadHash: string; preview: { warnings: string[] } };
+
+    it('tells what the business card shows, and sends nothing', async () => {
+      const { summary, payload } = await run('get_business_card', {}, ['business.read']);
+      expect(summary).toContain('Nothing has been sent');
+      expect(summary).toContain('Open Settings');
+      expect(payload['card']).toEqual((await read('/commerce/business-card')).card);
+      await expect(run('get_business_card', {}, ['commerce.catalog.read'])).rejects.toThrow('access');
+    });
 
     it('asks and records only after a person approves, and each once', async () => {
       const { id } = await customer('Agent QR');

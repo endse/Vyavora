@@ -325,6 +325,17 @@ The order after this is the business card, then the app in Hindi.
 - Code: `morning.service.ts`, `notifications.service.ts`, migration `0024_morning_summary.sql`. Tests: `morning.e2e-spec.ts`.
 - **Real pushes work:** on 26 December 2026 the server sent a customer answer and a morning summary through Firebase to the owner's phone (Android 15), with the app open, in the background and closed, and with the phone locked. Each opened the right page.
 
+### As built, business card (26 December 2026)
+
+- One picture with the shop's name, phone number, address and UPI QR. It is under Settings, then Business card, and in search, on web and Android. The person shares it; on web it can also be downloaded.
+- The QR has no fixed amount, so the customer types what they pay. It is on the card only after the shop's ₹1 test. If the UPI ID changes, the new one needs its own test before it is on the card.
+- The page says what is missing: phone number, address or QR. The card can be shared without them.
+- Cards already sent stay as they were, so after a change the owner has to send the new one. The page says so.
+- Money paid with the card is not recorded by itself. The owner records it as an ordinary payment.
+- It can be written in English and Hindi letters. Small pictures (emoji) are left out. With other letters the page says which detail has them, and makes no card.
+- Assistant: `get_business_card` tells what is on the card, what is missing and where to share it. It cannot send it.
+- Code: `shop-card.ts` in the API, routes `commerce/business-card` and `commerce/business-card.png`. New packages: `@resvg/resvg-js` makes the picture, `fontkit` places the letters (already used by the bill PDFs). No migration.
+
 ## 4. What you need to do
 
 Start these early, because approval times are outside our control.

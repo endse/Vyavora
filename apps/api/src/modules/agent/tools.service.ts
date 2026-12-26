@@ -18,6 +18,8 @@ import {
   MESSAGE_KIND_LABELS,
   messageLine,
   qtyText,
+  shopCardMissing,
+  shopCardShows,
   shopItems,
   signInText,
   reminderStatusText,
@@ -347,6 +349,16 @@ export class AgentToolsService {
           summary: lines.length ? `Waiting for you now: ${lines.join('; ')}.` : 'Nothing waits for you now.',
           componentId: 'BusinessKPI',
           payload: { lines },
+          refs: [],
+        };
+      }
+      case 'get_business_card': {
+        const { card } = await this.payments.shopCard(businessId);
+        const missing = shopCardMissing(card);
+        return {
+          summary: `The business card of ${card.name} is ready with the ${shopCardShows(card).join(', ')}.${missing.length ? ` ${missing.join(' ')}` : ''} Open Settings, then Business card, to see and share it. Nothing has been sent.`,
+          componentId: 'BusinessKPI',
+          payload: { card, missing },
           refs: [],
         };
       }

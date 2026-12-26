@@ -11,6 +11,7 @@ import { AnswerScreen, AnswersScreen } from './shop/answers';
 import { LockScreen, useAppLock, type AppLock } from './shop/app-lock';
 import { BillScreen, BillsScreen } from './shop/bills';
 import { CollectScreen } from './shop/collect';
+import { BusinessCardScreen } from './shop/business-card';
 import { DayEndScreen } from './shop/day-end';
 import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
@@ -344,6 +345,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, lock, toast, t
       case 'new-expense': return <NewExpenseScreen />;
       case 'money': return <MoneyScreen />;
       case 'move-money': return <MoveMoneyScreen />;
+      case 'business-card': return <BusinessCardScreen />;
       case 'opening': return <OpeningScreen />;
       case 'day-end': return <DayEndScreen date={route.date} />;
       case 'reports': return <ReportsScreen />;

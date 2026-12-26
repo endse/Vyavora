@@ -37,6 +37,7 @@ const PAGES: Record<QuickPage, Route | List> = {
   reports: { name: 'reports' },
   opening: { name: 'opening' },
   accounts: { name: 'earlier', show: 'accounting' },
+  'business-card': { name: 'business-card' },
   settings: { name: 'settings' },
 };
 const ICONS: Record<QuickFound['kind'], LucideIcon> = { customer: UserRound, supplier: Truck, item: Package, bill: ReceiptText, page: ClipboardList };

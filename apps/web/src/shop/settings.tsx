@@ -1,3 +1,4 @@
+import { CARD_WORDS } from '@vyavora/contracts';
 import { BusinessDetailsForm } from '@/components/business-details-form';
 import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
@@ -6,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { NotificationSettingsCard } from './notifications';
 import { ShopQrCard } from './qr';
 import { ReminderRulesCard } from './reminders';
-import { Btn, Card, Page } from './ui';
+import { Btn, Card, LinkBtn, Page } from './ui';
 import { useLoad, useShop } from './use-shop';
 
 export function SettingsPage() {
@@ -49,6 +50,10 @@ export function SettingsPage() {
           <BusinessDetailsForm />
         </section>
         <ShopQrCard />
+        <Card title="Business card">
+          <p className="m-0 mb-3 text-[15px] text-muted">{CARD_WORDS.about}</p>
+          <LinkBtn href="/business-card">See and share</LinkBtn>
+        </Card>
         <ReminderRulesCard />
         <NotificationSettingsCard />
         {others.length > 0 && (

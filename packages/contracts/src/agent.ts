@@ -165,6 +165,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     'What waits for the owner now, in counts: customers to collect from, missed promises, failed reminders, answers to settle, a day not closed, items running low. The same as the push each morning.',
     {},
   ),
+  tool('get_business_card', 'READ', ['business.read'], 'What the shop’s business card shows, what is missing from it, and where the person finds it to share. It sends nothing.', {}),
   tool('list_notifications', 'READ', ['business.read'], 'The newest notifications of the person asking.', {}),
   tool('get_receivables_ageing', 'READ', ['accounting.reports.read'], 'Money owed by customers, by age.', {
     asOf: isoDate.optional(),

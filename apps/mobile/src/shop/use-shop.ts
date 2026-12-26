@@ -18,6 +18,7 @@ export type Route =
   | { name: 'running-low' }
   | { name: 'search' }
   | { name: 'settings' }
+  | { name: 'business-card' }
   | { name: 'sale-return'; id: string }
   | { name: 'payment'; kind: 'customer' | 'supplier'; partyId?: string }
   | { name: 'qr-payments' }

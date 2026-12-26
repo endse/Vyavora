@@ -96,6 +96,28 @@ describe('QR payments', () => {
     expect(screen.getByRole('link', { name: 'Money arrived' })).toBeTruthy();
   });
 
+  it('shows the business card to share, and says what is missing', async () => {
+    const card = { name: 'Test Hardware', phone: '9822012345', address: null, qr: 'NOT_TESTED' };
+    server.replies['GET /commerce/business-card'] = () => ({ card });
+    server.replies['GET /commerce/business-card.png'] = () => new Blob(['x']);
+    const shared: File[] = [];
+    Object.assign(URL, { createObjectURL: () => 'blob:card', revokeObjectURL: () => {} });
+    Object.assign(navigator, { canShare: () => true, share: async ({ files }: { files: File[] }) => void shared.push(...files) });
+    try {
+      open('/business-card');
+      expect((await screen.findByRole('img', { name: 'Business card with the shop name, phone number' })).getAttribute('src')).toBe('blob:card');
+      expect(screen.getByText(/address is not in the shop details.*not tested with ₹1 yet/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Add in Settings' }).getAttribute('href')).toBe('/settings');
+      expect(screen.queryByText(/no fixed amount/)).toBeNull();
+      press(/Share/);
+      expect(shared.map((f) => [f.name, f.type])).toEqual([['Business card Test Hardware.png', 'image/png']]);
+      expect(button(/Download picture/).disabled).toBe(false);
+    } finally {
+      Reflect.deleteProperty(navigator, 'canShare');
+      Reflect.deleteProperty(navigator, 'share');
+    }
+  });
+
   it('sets the shop’s QR up from a photo, and is on only after the ₹1', async () => {
     let saved: ShopUpi | null = null;
     server.replies['GET /commerce/upi'] = () => ({ upi: saved });
