@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 4 awaits the owner's review. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b. Stage 5 has not started.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2, 3, 3b and 4 are built. Stage 5 has started: the app lock is built and was tried on the owner's phone. **Decided later the same day: WhatsApp carries sign-in codes, reminders and updates, with email as the second way. SMS and its DLT registration wait.** Where this plan says SMS, read it as later. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. The messages after a bill or payment were moved from stage 4 into 3b.
 
 ## Context
 
@@ -283,6 +283,16 @@ The payment page gets a **See my bills and history** button.
 ### Stage 5. Later, each needing your go-ahead
 
 App lock with fingerprint or PIN; app in Hindi; cash given to a customer; cash taken out of the bank; business card.
+
+**As built, app lock (Android only)**
+- Off at first. Settings has a switch, and changing it needs an unlock.
+- It uses the phone's own fingerprint, face, PIN, pattern or password. Vyavora keeps no PIN of its own.
+- It asks when the app opens and after a minute away. The minute leaves time for the camera, sharing and payment apps. What was typed stays.
+- While the app is away its screens are covered. On Android 13 and later the list of recent apps shows no picture of it.
+- If the phone's own lock is removed, the lock screen says so and offers signing out, which switches the app lock off.
+- Tried on Android 15 with a fingerprint and the phone's PIN. Not tried: a phone whose lock was removed, and Android 14 or older. The picture in recent apps is still to be looked at.
+- Fixed on the way: leaving with Back and opening again could show the sign-in page although the person was still signed in.
+- **No agent tool:** it is a setting of one phone, and the assistant must not be able to open or change it.
 
 ## 4. What you need to do
 

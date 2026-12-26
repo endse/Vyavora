@@ -112,6 +112,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 |---|---|---|---|---|
 | Ask the assistant a typed question | Yes | Yes | 6 | |
 | Approve or reject what the assistant prepared | Yes | Yes | 6 | |
+| Lock the app with the phone's fingerprint or PIN | Not needed | Yes | | Android only. The browser and computer have their own lock. |
 | Speak to the assistant | No | No | Later | Both voice screens are simulated. They must be hidden or labelled before the pilot. |
 
 ## To clear up before the pilot

@@ -2,12 +2,13 @@ import { StatusBar } from 'expo-status-bar';
 import { BookOpenText, Package, ReceiptText, Store, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { AppState, BackHandler, Keyboard, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
-import { getCurrentSession, onSessionChange, setCurrentSession, shopRequest, type MobileSession } from './api/mobile-store';
+import { getCurrentSession, logoutMobile, onSessionChange, setCurrentSession, shopRequest, type MobileSession } from './api/mobile-store';
 import { loadSession, storeSession } from './api/session';
 import type { PushTarget } from './lib/push-target';
 import { clearPushes, onNewPushToken, onPushArrived, onPushTapped, startPush, type PushState } from './native/push';
 import { AddButton, AddMenu } from './shop/add-menu';
 import { AnswerScreen, AnswersScreen } from './shop/answers';
+import { LockScreen, useAppLock, type AppLock } from './shop/app-lock';
 import { BillScreen, BillsScreen } from './shop/bills';
 import { CollectScreen } from './shop/collect';
 import { DayEndScreen } from './shop/day-end';
@@ -54,6 +55,10 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   const [toast, setToast] = useState<{ id: number; text: string; problem: boolean } | null>(null);
   const showToast = useCallback((text: string, problem = false) => setToast({ id: Date.now(), text, problem }), []);
   useEffect(watchMotion, []);
+  const lock = useAppLock();
+  /** Nothing of the shop is loaded before the first unlock. Later the screens stay as they were left. */
+  const [begun, setBegun] = useState(!lock.locked);
+  if (!begun && !lock.locked) setBegun(true);
   /** A notification was tapped, and its page is still to be opened. */
   const [tapped, setTapped] = useState<PushTarget | null>(null);
   useEffect(() => onPushTapped(setTapped), []);
@@ -80,7 +85,9 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   );
   useEffect(() => {
     void loadSession().then((saved) => {
-      if (saved && !getCurrentSession()) setSession(saved);
+      // After leaving with Back, the app is drawn anew while the newest sign-in is still held here.
+      const kept = getCurrentSession() ?? saved;
+      if (kept) setSession(kept);
       setReady(true);
     });
   }, [setSession]);
@@ -89,6 +96,17 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
     const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  const signIn = (next: MobileSession) => {
+    lock.open();
+    setSession(next);
+  };
+  const signOutLocked = () => {
+    const latest = getCurrentSession();
+    if (latest) logoutMobile(apiBaseUrl, latest).catch(() => {});
+    lock.switchOff();
+    setSession(null);
+  };
 
   const changeLook = (next: Look) => {
     setLook(next);
@@ -99,12 +117,13 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   return (
     <SafeAreaView style={styles.app}>
       <StatusBar translucent={false} backgroundColor={palette.bg} style={look === 'dark' ? 'light' : 'dark'} />
-      {!ready ? null : session ? (
+      {!ready ? null : session ? begun && (
         // A new shop starts on its own home page.
-        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={showToast} tapped={tapped} onOpened={setTapped} />
+        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} lock={lock} toast={showToast} tapped={lock.locked ? null : tapped} onOpened={setTapped} />
       ) : (
-        <SignInScreen apiBaseUrl={apiBaseUrl} note={note} onSignedIn={setSession} />
+        <SignInScreen apiBaseUrl={apiBaseUrl} note={note} onSignedIn={signIn} />
       )}
+      {session && (lock.locked || lock.covered) && <LockScreen locked={lock.locked} onOpen={lock.open} onSignOut={signOutLocked} />}
       {toast && (
         <View pointerEvents="none" style={styles.toastWrap}>
           <View style={styles.toast}>
@@ -144,12 +163,13 @@ const SECTIONS = Object.fromEntries(
   }),
 );
 
-function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast, tapped, onOpened }: {
+function ShopApp({ apiBaseUrl, session, setSession, look, onLook, lock, toast, tapped, onOpened }: {
   apiBaseUrl: string;
   session: MobileSession;
   setSession: (session: MobileSession | null) => void;
   look: Look;
   onLook: (look: Look) => void;
+  lock: AppLock;
   toast: Shop['toast'];
   tapped: PushTarget | null;
   onOpened: (next: null) => void;
@@ -297,6 +317,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast, tapped,
           <SettingsScreen
             look={look}
             onLook={onLook}
+            lock={lock}
             onSwitch={(b) => setSession({ ...(getCurrentSession() ?? session), businessId: b.id, businessName: b.displayName })}
             onSignOut={() => setSession(null)}
           />

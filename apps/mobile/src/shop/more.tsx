@@ -5,6 +5,7 @@ import { getCurrentSession, logoutMobile } from '../api/mobile-store';
 import { ShopDetailsScreen } from '../components/ShopDetailsScreen';
 import { showDemo } from '../lib/demo';
 import { palette, themed, type Look } from '../theme';
+import { AppLockCard, type AppLock } from './app-lock';
 import { NotificationSettingsCard } from './notifications';
 import { ShopQrCard } from './qr';
 import { ReminderRulesCard } from './reminders';
@@ -48,9 +49,10 @@ function Links({ links }: { links: typeof DAILY }): ReactElement {
   );
 }
 
-export function SettingsScreen({ look, onLook, onSwitch, onSignOut }: {
+export function SettingsScreen({ look, onLook, lock, onSwitch, onSignOut }: {
   look: Look;
   onLook: (look: Look) => void;
+  lock: AppLock;
   onSwitch: (shop: { id: string; displayName: string }) => void;
   onSignOut: () => void;
 }): ReactElement {
@@ -69,6 +71,7 @@ export function SettingsScreen({ look, onLook, onSwitch, onSignOut }: {
       <Card title="Look">
         <Choices label="Look" value={look} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={onLook} />
       </Card>
+      <AppLockCard lock={lock} />
       <Card title="Shop">
         <Text style={ui.rowTitle}>{session.businessName}</Text>
         <Btn label="Change shop details" onPress={() => setDetails(true)} />
