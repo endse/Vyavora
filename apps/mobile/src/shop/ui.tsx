@@ -52,7 +52,7 @@ export function Header({ title, onBack, children }: { title: string; onBack?: ()
       <View>
         <View style={[styles.header, styles.headerPlain, styles.headerSection]}>
           <ShopBadge />
-          <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
+          <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
           <Spot name="search"><IconBtn icon={Search} label="Search" color={palette.text} onPress={() => shop?.go({ name: 'search' })} /></Spot>
           {children}
           {section.lists.length === 0 && <HelpBtn />}

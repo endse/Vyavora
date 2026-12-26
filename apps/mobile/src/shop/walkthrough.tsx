@@ -9,12 +9,23 @@ import { marksOf, measure, type Area } from './spots';
 import { Btn, IconBtn, styles as ui } from './ui';
 import { useWalk } from './use-shop';
 
+/** The dimming is one very wide border around the lit control, so the hole in it has round corners. */
+const DIM = 2000;
+const ROUND = 16;
+
 /** The part of a box that shows inside its scrolling area. */
 function inside(box: Box, area: Box | null): Box | null {
   if (!area) return box;
   const top = Math.max(box.top, area.top);
   const height = Math.min(box.top + box.height, area.top + area.height) - top;
   return height > 0 ? { ...box, top, height } : null;
+}
+
+/** A little larger than the control, but never past the edge of the screen. */
+function frame(box: Box, view: { width: number; height: number }): Box {
+  const left = Math.max(3, box.left - 5);
+  const top = Math.max(3, box.top - 5);
+  return { left, top, width: Math.min(view.width - 3, box.left + box.width + 5) - left, height: Math.min(view.height - 3, box.top + box.height + 5) - top };
 }
 
 /** Scrolls so the control is in view with room for the card. */
@@ -27,6 +38,7 @@ interface Seen {
   box: Box | null;
   /** The control has not been on the screen for a while, so the drawn picture is shown. */
   missing: boolean;
+  width: number;
   height: number;
 }
 
@@ -79,7 +91,7 @@ export function Walkthrough({ walk, typing, onMove }: { walk: Walk; typing: bool
       const part = all && inside(all, area);
       const box = part && { ...part, left: part.left - whole.left, top: part.top - whole.top };
       if (box) missingSince = Date.now();
-      const next: Seen = { box, missing: !box && Date.now() - missingSince > 700, height: whole.height };
+      const next: Seen = { box, missing: !box && Date.now() - missingSince > 700, width: whole.width, height: whole.height };
       setSeen((s) => (JSON.stringify(s) === JSON.stringify(next) ? s : next));
     };
     void look();
@@ -102,16 +114,13 @@ export function Walkthrough({ walk, typing, onMove }: { walk: Walk; typing: bool
       </View>
     );
   }
-  const box = seen?.box && { left: seen.box.left - 5, top: seen.box.top - 5, width: seen.box.width + 10, height: seen.box.height + 10 };
+  const box = seen?.box && frame(seen.box, seen);
   const ready = seen !== null && card > 0;
   return (
-    <View ref={root} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+    <View ref={root} collapsable={false} pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.clip]}>
       {box && (
         <>
-          <View pointerEvents="none" style={[styles.dim, { top: 0, left: 0, right: 0, height: Math.max(0, box.top) }]} />
-          <View pointerEvents="none" style={[styles.dim, { top: box.top + box.height, left: 0, right: 0, bottom: 0 }]} />
-          <View pointerEvents="none" style={[styles.dim, { top: box.top, height: box.height, left: 0, width: Math.max(0, box.left) }]} />
-          <View pointerEvents="none" style={[styles.dim, { top: box.top, height: box.height, left: box.left + box.width, right: 0 }]} />
+          <View pointerEvents="none" style={[styles.dim, { left: box.left - DIM, top: box.top - DIM, width: box.width + 2 * DIM, height: box.height + 2 * DIM }]} />
           <View pointerEvents="none" style={[styles.light, box]} />
         </>
       )}
@@ -151,8 +160,9 @@ export function TourOffer(): ReactElement | null {
 
 const styles = themed(() =>
   StyleSheet.create({
-    dim: { position: 'absolute', backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-    light: { position: 'absolute', borderWidth: 3, borderColor: palette.lime, borderRadius: 16 },
+    clip: { overflow: 'hidden' },
+    dim: { position: 'absolute', borderWidth: DIM, borderColor: 'rgba(0, 0, 0, 0.5)', borderRadius: DIM + ROUND },
+    light: { position: 'absolute', borderWidth: 3, borderColor: palette.lime, borderRadius: ROUND },
     card: { position: 'absolute', left: 12, right: 12, maxWidth: 460, padding: 14, gap: 12, borderRadius: 18, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, elevation: 8 },
     head: { flexDirection: 'row', alignItems: 'flex-start' },
     words: { gap: 4 },
