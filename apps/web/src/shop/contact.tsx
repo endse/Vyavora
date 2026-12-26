@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ArrowUp } from 'lucide-react';
 import {
   CHANNEL_LABELS, CONSENT_WAYS, CONSENT_WAY_LABELS, LANGUAGE_LABELS, MESSAGE_LANGUAGES, channelNote,
@@ -48,7 +49,7 @@ function ContactForm({ path, saved, onSaved }: { path: string; saved: ContactSet
 
   return (
     <div className="grid gap-4">
-      <p className="m-0 text-[15px] text-muted">Nothing is sent yet. Sending comes in a later update and will follow what you set here.</p>
+      <p className="m-0 text-[15px] text-muted">Reminders go only by the ways they agreed to, and follow the shop’s <Link href="/settings" className="focus-ring rounded font-semibold text-lime underline">reminder rules</Link>.</p>
       <fieldset className="m-0 grid gap-2 border-0 p-0">
         <legend className="mb-1.5 p-0 text-[15px] font-medium">Where they agreed to get reminders, the first one to try on top</legend>
         {order.map((channel, i) => {

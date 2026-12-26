@@ -1,16 +1,18 @@
 import Link from 'next/link';
 import { greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
-import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, MessageCircleQuestion, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { BillRows, type BillSummary } from './bills';
 import { useHiddenAmounts } from './hide';
 import { usePaperWaiting } from './paper-bills';
 import { Btn, LinkBtn, Loading, Nothing, Page } from './ui';
+import { useNews } from './notifications';
 import { useCountUp } from './touches';
 import { useLoad, useShop } from './use-shop';
 
 const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
+  answers: { icon: MessageCircleQuestion, href: '/answers' },
   paper: { icon: Camera, href: '/paper-bills' },
   collect: { icon: HandCoins, href: '/collect' },
   qr: { icon: QrCode, href: '/payments/requests' },
@@ -22,6 +24,7 @@ const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
 export function HomePage() {
   const { session } = useShop();
   const figures = useLoad<TodayFigures>('/commerce/dashboard');
+  useNews(figures.reload);
   const bills = useLoad<{ sales: BillSummary[] }>('/commerce/sales');
   const { hidden, toggle, show } = useHiddenAmounts();
   const paper = usePaperWaiting(figures.data?.kpis.photoBillsToCompleteCount ?? 0);
@@ -87,7 +90,7 @@ export function HomePage() {
               const { icon: Icon, href } = NEEDS[need.id];
               return (
                 <li key={need.id}>
-                  <Link href={need.id === 'day' ? `${href}/${need.date}` : href} className="focus-ring flex min-h-14 items-center gap-3.5 px-5 py-2.5 text-[16px] font-semibold hover:bg-surface2">
+                  <Link href={need.id === 'day' ? `${href}/${need.date}` : need.id === 'answers' && need.answerId ? `${href}/${need.answerId}` : href} className="focus-ring flex min-h-14 items-center gap-3.5 px-5 py-2.5 text-[16px] font-semibold hover:bg-surface2">
                     <Icon size={21} className="shrink-0 text-warning" /> <span className="flex-1">{need.text}</span> <ChevronRight size={19} className="shrink-0 text-faint" />
                   </Link>
                 </li>

@@ -27,6 +27,8 @@ export const PERMISSION_CATALOG = [
   { code: 'commerce.procurement.return', description: 'Post purchase returns and debit notes' },
   { code: 'commerce.expenses.read', description: 'View expense categories and expenses' },
   { code: 'commerce.expenses.write', description: 'Create expense categories and post expenses' },
+  { code: 'commerce.messages.read', description: 'View reminders sent to customers and the rules for them' },
+  { code: 'commerce.messages.send', description: 'Send, pause and switch off reminders to customers' },
   { code: 'agent.use', description: 'Ask the assistant and prepare actions within your own permissions' },
   { code: 'agent.activity.read', description: 'View other members’ assistant activity and prepared actions' },
 ] as const;
@@ -76,6 +78,8 @@ export const PREDEFINED_ROLES: PredefinedRoleSpec[] = [
       'commerce.procurement.return',
       'commerce.expenses.read',
       'commerce.expenses.write',
+      'commerce.messages.read',
+      'commerce.messages.send',
       'agent.use',
       'agent.activity.read',
     ],

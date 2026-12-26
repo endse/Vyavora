@@ -9,6 +9,7 @@ import {
   UPI_CHECK_PAISE,
   canStillArrive,
   customerNumberText,
+  isToCheck,
   readUpiText,
   type CreatePaymentRequestDto,
   type PaymentQr,
@@ -18,24 +19,30 @@ import {
   type ShopUpi,
   type ShopUpiDto,
 } from '@vyavora/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuditService } from '../../common/audit.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
-import { businessCustomers, businesses, paymentRequests, sales, subledgerDocuments } from '../../database/schema';
+import { businessCustomers, businesses, customerAnswers, paymentRequests, sales, subledgerDocuments } from '../../database/schema';
 import { parseWithZod } from '../accounting/accounting.types';
 import { conflict, invalid, notFound } from './commerce-errors';
+import { settleAnswerInTx, type ShopActor } from './customer-answers';
 import { documentDueInTx, outstandingByPartyInTx } from './counterparties.service';
 import { ownUpi, printedId, qrFile, qrPicture } from './payment-provider';
 import { readQrs } from './qr-reader';
 
 type Row = typeof paymentRequests.$inferSelect;
-interface Actor {
+type Actor = ShopActor;
+/** A customer on the payment page. */
+export interface PageCaller {
   businessId: string;
-  actorId: string;
+  linkId: string;
   correlationId: string;
 }
+
+const whoDid = (by: Actor | PageCaller) =>
+  'linkId' in by ? ({ actorType: 'SYSTEM', source: 'payment_page' } as const) : ({ actorType: 'USER', actorId: by.actorId } as const);
 
 const CheckedSchema = z.object({ upiId: z.string().min(1) }).strict();
 const NOT_READY = 'Set up the shop’s UPI QR in Settings first';
@@ -212,53 +219,59 @@ export class PaymentRequestsService {
    */
   async create(actor: Actor, rawBody: unknown, id: string = crypto.randomUUID()): Promise<PaymentRequestWithQr> {
     const dto = parseWithZod(CreatePaymentRequestSchema, rawBody);
-    const { businessId, actorId, correlationId } = actor;
-    return this.db.withTenant(businessId, async (tx) => {
-      // Two screens asking at once take turns here.
-      await this.customerInTx(tx, businessId, dto.customerId);
-      const [made] = await tx.select().from(paymentRequests).where(and(eq(paymentRequests.businessId, businessId), eq(paymentRequests.id, id)));
-      if (made) return this.withQrInTx(tx, businessId, id);
+    return this.db.withTenant(actor.businessId, (tx) => this.createInTx(tx, actor, dto, id));
+  }
 
-      const { customer, upi, amountPaise, reference } = await this.askInTx(tx, businessId, dto);
-      const payText = ownUpi.payText(upi, { id, amountPaise, note: reference });
-      const waiting = await this.waitingInTx(tx, businessId, customer.id);
-      if (waiting) {
-        // All but its own reference is the same.
-        const same = ownUpi.payText(upi, { id: waiting.id, amountPaise, note: reference }) === waiting.payText && waiting.saleId === (dto.saleId ?? null);
-        if (same) return this.withQrInTx(tx, businessId, waiting.id);
-        await this.closeInTx(tx, actor, waiting, 'REPLACED');
-      }
-      await tx.insert(paymentRequests).values({
-        id, businessId, customerId: customer.id, saleId: dto.saleId ?? null, amountPaise: paiseToBigint(amountPaise), reference,
-        provider: ownUpi.id, payText, createdByActorId: actorId,
-      });
-      await this.audit.record(tx, {
-        businessId, actorType: 'USER', actorId, action: 'PAYMENT_REQUEST_CREATED', entityType: 'payment_request', entityId: id, correlationId,
-        metadata: { customerId: customer.id, saleId: dto.saleId ?? null, amountPaise, replaces: waiting?.id ?? null },
-      });
-      return this.withQrInTx(tx, businessId, id);
+  async createInTx(tx: DbTransaction, by: Actor | PageCaller, dto: CreatePaymentRequestDto, id: string = crypto.randomUUID()): Promise<PaymentRequestWithQr> {
+    const { businessId, correlationId } = by;
+    const [actorId, linkId] = 'linkId' in by ? [null, by.linkId] : [by.actorId, null];
+    // Two screens asking at once take turns here.
+    await this.customerInTx(tx, businessId, dto.customerId);
+    const [made] = await tx.select().from(paymentRequests).where(and(eq(paymentRequests.businessId, businessId), eq(paymentRequests.id, id)));
+    if (made) return this.withQrInTx(tx, businessId, id);
+
+    const { customer, upi, amountPaise, reference } = await this.askInTx(tx, businessId, dto);
+    const payText = ownUpi.payText(upi, { id, amountPaise, note: reference });
+    const waiting = await this.waitingInTx(tx, businessId, customer.id);
+    if (waiting) {
+      // All but its own reference is the same.
+      const same = ownUpi.payText(upi, { id: waiting.id, amountPaise, note: reference }) === waiting.payText && waiting.saleId === (dto.saleId ?? null);
+      if (same) return this.withQrInTx(tx, businessId, waiting.id);
+      await this.closeInTx(tx, by, waiting, 'REPLACED');
+    }
+    await tx.insert(paymentRequests).values({
+      id, businessId, customerId: customer.id, saleId: dto.saleId ?? null, amountPaise: paiseToBigint(amountPaise), reference,
+      provider: ownUpi.id, payText, createdByActorId: actorId, linkId,
     });
+    await this.audit.record(tx, {
+      businessId, ...whoDid(by), action: 'PAYMENT_REQUEST_CREATED', entityType: 'payment_request', entityId: id, correlationId,
+      metadata: { customerId: customer.id, saleId: dto.saleId ?? null, amountPaise, replaces: waiting?.id ?? null, linkId },
+    });
+    return this.withQrInTx(tx, businessId, id);
   }
 
   private async rowsInTx(tx: DbTransaction, businessId: string, where: { id?: string; status?: PaymentRequestStatus | undefined }): Promise<Array<PaymentRequest & { payText: string }>> {
     const rows = await tx
       .select({
         r: paymentRequests, customerNumber: businessCustomers.customerNumber, customerName: businessCustomers.displayName,
-        invoiceNumber: sales.invoiceNumber, receiptNumber: subledgerDocuments.docNumber,
+        invoiceNumber: sales.invoiceNumber, receiptNumber: subledgerDocuments.docNumber, answerId: customerAnswers.id,
       })
       .from(paymentRequests)
       .innerJoin(businessCustomers, and(eq(businessCustomers.businessId, paymentRequests.businessId), eq(businessCustomers.id, paymentRequests.customerId)))
       .leftJoin(sales, and(eq(sales.businessId, paymentRequests.businessId), eq(sales.id, paymentRequests.saleId)))
       .leftJoin(subledgerDocuments, and(eq(subledgerDocuments.businessId, paymentRequests.businessId), eq(subledgerDocuments.id, paymentRequests.receiptDocumentId)))
+      .leftJoin(customerAnswers, and(eq(customerAnswers.businessId, paymentRequests.businessId), eq(customerAnswers.paymentRequestId, paymentRequests.id)))
       .where(
         and(
           eq(paymentRequests.businessId, businessId),
           where.id ? eq(paymentRequests.id, where.id) : undefined,
           where.status ? eq(paymentRequests.status, where.status) : undefined,
+          // One a customer only looked at on the payment page tells the shop nothing.
+          where.id ? undefined : sql`(${paymentRequests.linkId} IS NULL OR ${paymentRequests.status} IN ('SAID_PAID', 'ARRIVED', 'NOT_RECEIVED'))`,
         ),
       )
       // Those still waiting always come, however many were closed since.
-      .orderBy(sql`(${paymentRequests.status} = 'WAITING') DESC`, desc(paymentRequests.createdAt), desc(paymentRequests.id))
+      .orderBy(sql`(${paymentRequests.status} IN ('WAITING', 'SAID_PAID')) DESC`, desc(paymentRequests.createdAt), desc(paymentRequests.id))
       .limit(200);
     return rows.map(({ r, ...names }) => ({
       id: r.id, customerId: r.customerId, ...names, saleId: r.saleId, amountPaise: bigintToPaise(r.amountPaise), reference: r.reference,
@@ -285,18 +298,49 @@ export class PaymentRequestsService {
     return this.db.withTenant(businessId, (tx) => this.withQrInTx(tx, businessId, id));
   }
 
-  private async closeInTx(tx: DbTransaction, actor: Actor, row: Row, status: PaymentRequestStatus, receiptDocumentId: string | null = null) {
+  /** Closes one, and with it what the customer said about it. The customer must be locked. */
+  async closeInTx(tx: DbTransaction, by: Actor | PageCaller, row: Row, status: Exclude<PaymentRequestStatus, 'WAITING' | 'SAID_PAID'>, receiptDocumentId: string | null = null) {
     await tx
       .update(paymentRequests)
       .set({ status, receiptDocumentId, closedAt: new Date() })
       .where(and(eq(paymentRequests.businessId, row.businessId), eq(paymentRequests.id, row.id)));
     await this.audit.record(tx, {
-      businessId: row.businessId, actorType: 'USER', actorId: actor.actorId, action: `PAYMENT_REQUEST_${status}`, entityType: 'payment_request',
-      entityId: row.id, correlationId: actor.correlationId, metadata: { customerId: row.customerId, from: row.status, receiptDocumentId },
+      businessId: row.businessId, ...whoDid(by), action: `PAYMENT_REQUEST_${status}`, entityType: 'payment_request',
+      entityId: row.id, correlationId: by.correlationId, metadata: { customerId: row.customerId, from: row.status, receiptDocumentId },
     });
+    if ('linkId' in by || status === 'REPLACED') return;
+    const [answer] = await tx
+      .select()
+      .from(customerAnswers)
+      .where(
+        and(
+          eq(customerAnswers.businessId, row.businessId), eq(customerAnswers.paymentRequestId, row.id),
+          // Money called not received may come after all.
+          inArray(customerAnswers.status, status === 'ARRIVED' ? ['WAITING', 'NOT_RECEIVED'] : ['WAITING']),
+        ),
+      );
+    if (answer) await settleAnswerInTx(tx, this.audit, by, answer, status === 'CANCELLED' ? 'ALREADY_RECORDED' : status, receiptDocumentId);
   }
 
-  private async lockInTx(tx: DbTransaction, businessId: string, id: string): Promise<Row> {
+  /** The customer says they paid by this QR. Nobody has looked yet, so nothing is recorded. */
+  async saidPaidInTx(tx: DbTransaction, by: PageCaller, id: string, customerId: string): Promise<Row> {
+    const row = await this.lockInTx(tx, by.businessId, id);
+    if (row.customerId !== customerId) throw notFound('This QR payment was not found');
+    if (row.status === 'SAID_PAID') return row;
+    if (row.status === 'ARRIVED') throw conflict('The shop has already recorded this payment');
+    if (row.status === 'NOT_RECEIVED') throw conflict('The shop has checked this payment and did not find it. Please speak to the shop');
+    await tx
+      .update(paymentRequests)
+      .set({ status: 'SAID_PAID', closedAt: null })
+      .where(and(eq(paymentRequests.businessId, by.businessId), eq(paymentRequests.id, id)));
+    await this.audit.record(tx, {
+      businessId: by.businessId, ...whoDid(by), action: 'PAYMENT_REQUEST_SAID_PAID', entityType: 'payment_request', entityId: id,
+      correlationId: by.correlationId, metadata: { customerId, from: row.status, linkId: by.linkId },
+    });
+    return row;
+  }
+
+  async lockInTx(tx: DbTransaction, businessId: string, id: string): Promise<Row> {
     const [found] = await tx
       .select({ customerId: paymentRequests.customerId })
       .from(paymentRequests)
@@ -319,7 +363,8 @@ export class PaymentRequestsService {
       const row = await this.lockInTx(tx, actor.businessId, id);
       if (row.status !== as) {
         if (row.status === 'ARRIVED') throw conflict('The money for this QR is already recorded');
-        if (row.status !== 'WAITING') throw conflict('This QR payment is already closed');
+        if (row.status === 'SAID_PAID' && as === 'CANCELLED') throw conflict('The customer says they paid this. Say whether the money came');
+        if (!isToCheck(row.status as PaymentRequestStatus)) throw conflict('This QR payment is already closed');
         await this.closeInTx(tx, actor, row, as);
       }
       return this.withQrInTx(tx, actor.businessId, id);

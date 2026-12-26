@@ -14,12 +14,15 @@ import {
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
+import { AuditService } from '../../common/audit.service';
 import { IdempotencyService } from '../../common/idempotency.service';
 import { bigintToPaise, paiseToBigint } from '../../common/money';
 import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import {
+  businessCustomers,
   businesses,
   businessSuppliers,
+  customerAnswers,
   goodsReceiptLines,
   goodsReceipts,
   products,
@@ -37,6 +40,7 @@ import { CatalogService } from './catalog.service';
 import { computeInclusiveLineTax, resolveTaxMode, takeShare, unitCostDecimal } from './commerce-rules';
 import { conflict, invalid, notFound, notInFuture } from './commerce-errors';
 import { documentDueInTx, outstandingByPartyInTx } from './counterparties.service';
+import { settleAnswerInTx } from './customer-answers';
 import { PaymentRequestsService } from './payment-requests.service';
 import {
   addDecimals,
@@ -75,6 +79,7 @@ export class PurchasesService {
     @Inject(SubledgerService) private readonly subledger: SubledgerService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(PaymentRequestsService) private readonly requests: PaymentRequestsService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   async quote(businessId: string, rawBody: unknown): Promise<PurchaseQuote> {
@@ -397,9 +402,11 @@ export class PurchasesService {
     const dto = parseWithZod(ReceiveCustomerPaymentSchema, rawBody);
     notInFuture(dto.date);
     return this.payment(actor, 'payment.received', dto, idempotencyKey, async (tx) => {
-      const request = dto.paymentRequestId
-        ? await this.requests.lockForMoneyInTx(tx, actor.businessId, dto.paymentRequestId, dto.customerId)
-        : null;
+      const answer = dto.answerId ? await this.answerForMoneyInTx(tx, actor.businessId, dto.answerId, dto.customerId) : null;
+      // What was paid by a QR is closed through that QR, whichever of the two was named.
+      const requestId = answer?.paymentRequestId ?? dto.paymentRequestId;
+      if (answer?.paymentRequestId && dto.mode !== 'UPI') throw invalid('Money that came by a UPI QR is received by UPI');
+      const request = requestId ? await this.requests.lockForMoneyInTx(tx, actor.businessId, requestId, dto.customerId) : null;
       const { receipt } = await this.subledger.recordReceiptInTx(tx, actor, {
         customerId: dto.customerId,
         cashBankAccountId: await this.accountId(tx, actor.businessId, MODE_ACCOUNT[dto.mode]),
@@ -411,9 +418,24 @@ export class PurchasesService {
         memo: `Received by ${dto.mode}`,
       });
       if (request) await this.requests.arrivedInTx(tx, actor, request, receipt.id);
+      else if (answer) await settleAnswerInTx(tx, this.audit, actor, answer, 'ARRIVED', receipt.id);
       const due = await outstandingByPartyInTx(tx, actor.businessId, 'AR');
       return { id: receipt.id, number: receipt.docNumber, outstandingPaise: due.get(dto.customerId) ?? 0 };
     });
+  }
+
+  /** Holds what a customer said while its money is recorded, so it is recorded once. */
+  private async answerForMoneyInTx(tx: DbTransaction, businessId: string, answerId: string, customerId: string) {
+    // The customer first, always, as everywhere else that settles an answer.
+    await tx.select({ id: businessCustomers.id }).from(businessCustomers)
+      .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, customerId))).for('update');
+    const [answer] = await tx.select().from(customerAnswers)
+      .where(and(eq(customerAnswers.businessId, businessId), eq(customerAnswers.id, answerId))).for('update');
+    if (!answer || answer.customerId !== customerId) throw notFound('This answer was not found for this customer');
+    if (answer.kind === 'AMOUNT_WRONG') throw invalid('This customer did not say that they paid');
+    if (answer.status === 'ARRIVED') throw conflict('This money is already recorded');
+    if (answer.status === 'ALREADY_RECORDED') throw conflict('This was settled as already in the books');
+    return answer;
   }
 
   /** Money to a supplier, against their oldest bills first; any extra goes to their next bill. */

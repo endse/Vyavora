@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { AccountingModule } from '../accounting/accounting.module';
+import { BusinessModule } from '../business/business.module';
+import { CommerceModule } from '../commerce/commerce.module';
+import { StorageModule } from '../storage/storage.module';
+import { AnswersService } from './answers.service';
+import { HooksController } from './hooks.controller';
+import { MessagingController } from './messaging.controller';
+import { MessagingWorker } from './messaging.worker';
+import { NotificationsService } from './notifications.service';
+import { PageLimits } from './page-limits';
+import { PageLimitGuard, PayController } from './pay.controller';
+import { PayPageService } from './pay-page.service';
+import { RemindersService } from './reminders.service';
+import { PUSH_SENDER, SENDERS, makePushSender, makeSenders } from './senders';
+
+@Module({
+  imports: [AccountingModule, BusinessModule, CommerceModule, StorageModule],
+  controllers: [MessagingController, PayController, HooksController],
+  providers: [
+    AnswersService, NotificationsService, PayPageService, RemindersService, MessagingWorker, PageLimits, PageLimitGuard,
+    { provide: SENDERS, useFactory: makeSenders },
+    { provide: PUSH_SENDER, useFactory: makePushSender },
+  ],
+  exports: [AnswersService, NotificationsService, RemindersService, MessagingWorker],
+})
+export class MessagingModule {}

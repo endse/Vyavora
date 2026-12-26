@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { MobileApiError, shopPage, shopRequest, type MobileSession } from '../api/mobile-store';
+import type { PushState } from '../native/push';
 import type { PurchaseSource } from './drafts';
 import type { List } from './navigation';
 
@@ -23,6 +24,11 @@ export type Route =
   | { name: 'qr-payment'; id: string }
   /** The money for this QR came: the usual form, filled in. */
   | { name: 'qr-arrived'; id: string }
+  | { name: 'answers' }
+  /** What one customer said, to check. A notification opens this. */
+  | { name: 'answer'; id: string }
+  | { name: 'answer-arrived'; id: string }
+  | { name: 'notifications' }
   | { name: 'purchases' }
   | ({ name: 'new-purchase' } & PurchaseSource)
   | { name: 'purchase'; id: string }
@@ -63,6 +69,8 @@ export interface Shop {
   /** Goes up when something was saved; every open list then loads again. */
   version: number;
   changed: () => void;
+  /** Whether notifications show on this phone. Null until that is known. */
+  push: PushState | null;
 }
 
 export const ShopContext = createContext<Shop | null>(null);

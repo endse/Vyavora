@@ -82,6 +82,8 @@ export const ReceiveCustomerPaymentSchema = z
     ...paymentFields,
     /** The QR this money came by. It is closed together with the payment, once. */
     paymentRequestId: z.string().uuid().optional(),
+    /** What the customer said on the payment page about this money. It is settled together with the payment, once. */
+    answerId: z.string().uuid().optional(),
   })
   .refine((p) => !p.paymentRequestId || p.mode === 'UPI', { message: 'Money that came by a UPI QR is received by UPI', path: ['mode'] });
 export type ReceiveCustomerPaymentDto = z.infer<typeof ReceiveCustomerPaymentSchema>;

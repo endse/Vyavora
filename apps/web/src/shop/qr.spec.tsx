@@ -8,7 +8,7 @@ const ramesh = { id: 'c1', customerNumber: 1, displayName: 'Ramesh Kumar', phone
 const upi: ShopUpi = { upiId: 'shop@okbank', name: 'Test Hardware', merchantCode: '5411', checkedAt: '2026-12-26T04:00:00.000Z' };
 const request: PaymentRequestWithQr = {
   id: 'q1', customerId: 'c1', customerNumber: 1, customerName: 'Ramesh Kumar', saleId: null, invoiceNumber: null, amountPaise: 50000, reference: 'C-0001',
-  status: 'WAITING', createdAt: '2026-12-26T10:35:00.000Z', closedAt: null, receiptNumber: null, qr: PIC,
+  status: 'WAITING', createdAt: '2026-12-26T10:35:00.000Z', closedAt: null, receiptNumber: null, answerId: null, qr: PIC,
 };
 const server = fakeServer(() => ({
   'GET /commerce/upi': () => ({ upi }),

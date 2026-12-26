@@ -1,8 +1,9 @@
 import { countFiles, fileSize, filesLeft, inPageOrder, type BillFileInfo } from '@vyavora/contracts';
 import { Camera, FileText, Image as ImageIcon, Images, X } from 'lucide-react-native';
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useContext, useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { palette, themed } from '../theme';
+import { InViewContext } from './motion';
 import { openPdf, pickFiles, savedFileUri, type FileSource } from './pick-files';
 import { Btn, Card, Header, IconBtn, Notice, styles as ui } from './ui';
 import { addUploads, dropUpload, isWaiting, sendAgain, setChoosing, uriOf, useUploads, type FileOwner, type Upload } from './uploads';
@@ -169,8 +170,8 @@ const FileName = ({ name, note, bad }: { name: string; note: string; bad?: boole
   </View>
 );
 
-export const Thumb = ({ uri, isPdf }: { uri: string; isPdf: boolean }): ReactElement => (
-  <View style={styles.thumb}>
+export const Thumb = ({ uri, isPdf, large }: { uri: string; isPdf: boolean; large?: boolean }): ReactElement => (
+  <View style={[styles.thumb, large && styles.large]}>
     {isPdf ? <FileText size={24} color={palette.muted} /> : uri ? <Image source={{ uri }} resizeMethod="resize" style={styles.picture} /> : <ImageIcon size={24} color={palette.muted} />}
   </View>
 );
@@ -193,8 +194,8 @@ function useSavedPhoto(file: BillFileInfo) {
   return { uri, error, retry: useCallback(() => setRound((n) => n + 1), []) };
 }
 
-export function SavedThumb({ file }: { file: BillFileInfo }): ReactElement {
-  return <Thumb uri={useSavedPhoto(file).uri} isPdf={file.kind === 'pdf'} />;
+export function SavedThumb({ file, large = false }: { file: BillFileInfo; large?: boolean }): ReactElement {
+  return <Thumb uri={useSavedPhoto(file).uri} isPdf={file.kind === 'pdf'} large={large} />;
 }
 
 /** The photos of a paper bill, one at a time, in a window that stays in view while it is typed in. */
@@ -276,7 +277,7 @@ function Zoomable({ uri, onLarge }: { uri: string; onLarge?: (large: boolean) =>
 export function PhotoView({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }): ReactElement {
   const [large, setLarge] = useState(false);
   return (
-    <Modal visible statusBarTranslucent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={useContext(InViewContext)} statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <SafeAreaView style={styles.viewer}>
         {/* Opened over a section too, where the header would show the section and not the way back. */}
         <SectionContext.Provider value={null}><Header title={name} onBack={onClose} /></SectionContext.Provider>
@@ -293,7 +294,8 @@ const styles = themed(() =>
     coming: { borderStyle: 'dashed', borderColor: palette.line },
     open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8 },
     thumb: { width: 56, height: 56, borderRadius: 8, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surface2 },
-    picture: { width: 56, height: 56 },
+    large: { width: 104, height: 148 },
+    picture: { width: '100%', height: '100%' },
     name: { color: palette.text, fontSize: 15, fontWeight: '500' },
     undo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     waiting: { color: palette.amber, fontSize: 15, lineHeight: 21, fontWeight: '500' },

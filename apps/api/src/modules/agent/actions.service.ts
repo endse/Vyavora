@@ -2,13 +2,19 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   AGENT_POLICY_KEY,
   AGENT_TOOLS,
+  ANSWER_STATUS_LABELS,
   AgentPolicySchema,
+  CHANNEL_LABELS,
   PAYMENT_LABELS,
+  SETTLE_NOTES,
+  answerTitle,
   canStillArrive,
   customerNumberText,
+  skipText,
   type AgentActionType,
   type AgentPolicy,
   type PaymentMode,
+  type SettleWay,
 } from '@vyavora/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -29,6 +35,8 @@ import { ProcurementService } from '../commerce/procurement.service';
 import { PaymentRequestsService } from '../commerce/payment-requests.service';
 import { PurchasesService } from '../commerce/purchases.service';
 import { SalesService } from '../commerce/sales.service';
+import { AnswersService } from '../messaging/answers.service';
+import { RemindersService } from '../messaging/reminders.service';
 import { TotpService } from '../identity/totp.service';
 import { hashOf, rupees, rupeesToPaise, type AgentContext } from './agent-util';
 
@@ -40,6 +48,9 @@ export const WRITE_TOOL_ACTIONS: Record<string, AgentActionType> = {
   request_stocktake_adjustment: 'STOCKTAKE',
   record_promise_to_pay: 'CUSTOMER_PROMISE',
   prepare_payment_request: 'PAYMENT_REQUEST',
+  send_customer_reminder: 'CUSTOMER_REMINDER',
+  pause_customer_reminders: 'REMINDER_PAUSE',
+  settle_customer_answer: 'ANSWER_SETTLEMENT',
 };
 
 /** Whoever approves must hold the permission needed to do the same thing by hand. */
@@ -93,6 +104,8 @@ export class AgentActionsService {
     @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
     @Inject(PurchasesService) private readonly purchases: PurchasesService,
+    @Inject(RemindersService) private readonly reminders: RemindersService,
+    @Inject(AnswersService) private readonly answers: AnswersService,
     @Inject(TotpService) private readonly totp: TotpService,
   ) {}
 
@@ -148,6 +161,7 @@ export class AgentActionsService {
         date: today,
         ...(args['reference'] ? { reference: args['reference'] } : {}),
         ...(args['paymentRequestId'] ? { paymentRequestId: args['paymentRequestId'] } : {}),
+        ...(args['answerId'] ? { answerId: args['answerId'] } : {}),
       };
     }
     if (type === 'EXPENSE') {
@@ -187,12 +201,24 @@ export class AgentActionsService {
         ...(args['note'] ? { note: args['note'] } : {}),
       };
     }
+    if (type === 'CUSTOMER_REMINDER') {
+      const [reminder] = (await this.reminders.review(ctx.businessId, { customerIds: [args['customerId']] })).reminders;
+      return { customerId: args['customerId'], amountPaise: reminder!.duePaise };
+    }
+    if (type === 'REMINDER_PAUSE') {
+      return { customerId: args['customerId'], paused: true, ...(args['until'] ? { until: args['until'] } : {}), ...(args['reason'] ? { reason: args['reason'] } : {}) };
+    }
+    if (type === 'ANSWER_SETTLEMENT') return { answerId: args['answerId'], as: args['as'] };
     return {
       stocktakeDate: today,
       blindCount: true,
       variantIds: args['variantIds'],
       ...(args['note'] ? { notes: args['note'] } : {}),
     };
+  }
+
+  private caller({ businessId, userId, permissions }: ActionActor, correlationId = 'assistant') {
+    return { businessId, actorId: userId, permissions, correlationId };
   }
 
   private async purchaseCosts(businessId: string): Promise<Map<string, number>> {
@@ -236,7 +262,11 @@ export class AgentActionsService {
       const request = payload['paymentRequestId'] ? await this.payments.get(businessId, payload['paymentRequestId']) : null;
       if (request && request.customerId !== customer.id) throw invalid('This QR was made for another customer');
       if (request && !canStillArrive(request.status)) throw conflict('The money for this QR is already recorded');
-      const waiting = request
+      const answer = payload['answerId'] ? await this.answers.get(this.caller(actor), payload['answerId']) : null;
+      if (answer && (answer.customerId !== customer.id || answer.kind === 'AMOUNT_WRONG')) throw invalid('This customer did not say that they paid');
+      if (answer && (answer.status === 'ARRIVED' || answer.status === 'ALREADY_RECORDED')) throw conflict('The money for this is already recorded');
+      if (answer?.paymentRequestId && payload['mode'] !== 'UPI') throw invalid('Money that came by a UPI QR is received by UPI');
+      const waiting = request || answer
         ? null
         : (await this.payments.list(businessId, { status: 'WAITING' })).requests.find((r) => r.customerId === customer.id);
       const after = customer.outstandingPaise - payload['amountPaise'];
@@ -247,13 +277,14 @@ export class AgentActionsService {
           row('Customer', `${customer.displayName} (${customerNumberText(customer.customerNumber)})`),
           row('Amount', rupees(payload['amountPaise'])),
           ...(request ? [row('By QR', `${rupees(request.amountPaise)}, ${request.reference}`)] : []),
+          ...(answer ? [row('They told you', answerTitle(answer))] : []),
           row('Received by', PAYMENT_LABELS[payload['mode'] as PaymentMode]),
           row('Owes now', rupees(customer.outstandingPaise)),
           row('Date', payload['date']),
         ],
         warnings: [
           ...(after < 0 ? [`${rupees(-after)} more than is owed will be kept as an advance`] : []),
-          ...(request ? ['Approve only after you have seen this money in the bank or UPI app'] : []),
+          ...(request || answer ? ['Approve only after you have seen this money in the bank or UPI app'] : []),
           ...(waiting ? [`A QR for ${rupees(waiting.amountPaise)} is still waiting. If this money came by it, record it from that QR instead`] : []),
         ],
       };
@@ -308,6 +339,46 @@ export class AgentActionsService {
           'It records no payment. Someone still checks that the money arrived',
           ...(ask.waitingPaise !== null && ask.waitingPaise !== ask.amountPaise ? [`It replaces the QR for ${rupees(ask.waitingPaise)}`] : []),
         ],
+      };
+    }
+    if (type === 'CUSTOMER_REMINDER') {
+      const [r] = (await this.reminders.review(businessId, { customerIds: [payload['customerId']] })).reminders;
+      if (!r!.check.send) throw conflict(`${r!.name}: ${skipText(r!.check)}`);
+      return {
+        title: 'Send a payment reminder',
+        // No money moves, so the limit for a second approver does not apply.
+        amountPaise: null,
+        rows: [
+          row('Customer', `${r!.name} (${customerNumberText(r!.customerNumber)})`), row('Owes now', rupees(r!.duePaise)),
+          row('Goes by', `${CHANNEL_LABELS[r!.channel!]} to ${r!.contact}`), row('Message', r!.text),
+        ],
+        warnings: ['It goes to the customer as soon as you approve'],
+      };
+    }
+    if (type === 'REMINDER_PAUSE') {
+      const { customer } = await this.parity.getCustomerDetail(businessId, payload['customerId']);
+      if (payload['until'] && payload['until'] <= getCurrentIstDateString()) throw invalid('Choose a day after today');
+      return {
+        title: 'Pause a customer’s reminders',
+        amountPaise: null,
+        rows: [
+          row('Customer', `${customer.displayName} (${customerNumberText(customer.customerNumber)})`), row('Until', payload['until'] ?? 'Someone ends the pause'),
+          ...(payload['reason'] ? [row('Why', payload['reason'])] : []),
+        ],
+        warnings: ['What they owe does not change'],
+      };
+    }
+    if (type === 'ANSWER_SETTLEMENT') {
+      const answer = await this.answers.check(this.caller(actor), payload['answerId'], payload['as']);
+      return {
+        title: 'Settle what a customer said',
+        amountPaise: null,
+        rows: [
+          row('Customer', `${answer.customerName} (${customerNumberText(answer.customerNumber)})`), row('They said', answerTitle(answer)),
+          ...(answer.note ? [row('Their note', answer.note)] : []), row('Close it as', ANSWER_STATUS_LABELS[payload['as'] as SettleWay]),
+          row('Owes now', rupees(answer.duePaise)),
+        ],
+        warnings: ['It records no money', SETTLE_NOTES[payload['as'] as SettleWay]],
       };
     }
     const names = await this.variantNames(businessId);
@@ -602,6 +673,20 @@ export class AgentActionsService {
       case 'PAYMENT_REQUEST': {
         const r = await this.payments.create({ businessId, actorId: userId, correlationId: row.runId }, payload, row.id);
         return done('payment_request', r.id, r.reference);
+      }
+      case 'CUSTOMER_REMINDER': {
+        const r = await this.reminders.sendApproved({ businessId, actorId: userId, correlationId: row.runId }, payload['customerId'], payload['amountPaise'], row.id);
+        return done('customer_message', r.id, null);
+      }
+      case 'REMINDER_PAUSE': {
+        const { customerId, ...pause } = payload;
+        await this.reminders.pause({ businessId, actorId: userId, correlationId: row.runId }, customerId, pause);
+        return done('business_customer', customerId, null);
+      }
+      case 'ANSWER_SETTLEMENT': {
+        const { answerId, as } = payload;
+        await this.answers.settle({ businessId, actorId: userId, correlationId: row.runId }, this.caller(actor, row.runId), answerId, { as });
+        return done('customer_answer', answerId, null);
       }
     }
   }

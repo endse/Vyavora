@@ -1,6 +1,6 @@
 # Khatabook comparison, and the plan to add what is missing
 
-**Status on 26 December 2026:** agreed with the owner. Stages 1 and 2 are built on web and Android. Stage 2 awaits the owner's review, and two checks need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. Later stages have not started.
+**Status on 26 December 2026:** agreed with the owner. Stages 1, 2 and 3 are built on web and Android. Stage 3 awaits the owner's review. **No message or push has really been sent yet:** the server writes them to its log until the accounts in section 4 exist. Two checks from stage 2 still need the owner: a real ₹1 payment to the shop's merchant QR, and the fixed amount in Google Pay, PhonePe, Paytm and BHIM. Stages 3b, 4 and 5 have not started.
 
 ## Context
 
@@ -180,6 +180,52 @@ Each ends with tests, a check on web and your phone, and your review. I ask befo
 
 **Agent tools:** `list_customer_messages`, `list_customer_answers` (including payment claims and whether proof was added), `explain_reminder_status` (read); `send_customer_reminder`, `pause_customer_reminders`, `settle_customer_answer` (approval). Settling an answer never records money; that stays with `stage_customer_receipt`.
 
+### Stage 3, addition: notifications for the owner (agreed 26 December 2026)
+
+When a customer answers on the payment page, the owner hears about it at once, in the app and as a push on the phone.
+
+| Topic | Decision |
+|---|---|
+| What notifies | "I have paid", "I already paid" and "Amount is wrong", with or without proof. "I'll pay later" shows in the app only |
+| Proof added later | Updates the same notification. A push that has already gone is replaced quietly |
+| Wording | "Ramesh says they paid ₹2,000. Check your bank." Never "received", because the shop's own QR tells us nothing |
+| Tapping it | Opens the check screen of that answer: amount, proof, the customer and their unpaid bills, with Money arrived and Not received |
+| Lock screen | Name and amount. Never the phone number, UPI number, note or screenshot |
+| Quiet hours | No push from 10 pm to 8 am, then one push for what is still unsettled. The owner can change the hours. The app shows it straight away |
+| Push route | Android through Firebase, straight from our server. Browser push later, on the same service |
+| Who gets it | People with the Owner role, on every phone where they are signed in. Signing out stops it |
+| Effect on the books | None. Reading one settles nothing, and the Today row stays until the answer is settled |
+
+- One record per event and person, read or unread. The list in the app and the push both use it, and later features can too.
+- If Firebase is down the notification is still in the app.
+- The assistant can list notifications, and can't send or dismiss them.
+- Out of scope for now: browser push, iPhone, and notifications about anything else.
+- The owner creates the Firebase project; its private key goes only in the server's settings. A log-only sender is used until then.
+
+**As built, stage 3**
+- One table, `customer_answers`, holds all of a customer's answers, instead of `customer_answers` and `payment_claims`. The payment page, Today, notifications and the assistant treat them alike, so two tables would only repeat each other.
+- Sending by hand follows the same checks as the rules, except the main switch, the days before and after, the smallest amount, the most reminders and the gap. Sending hours apply to both. Nobody gets two reminders on one day.
+- SMS has no provider yet, so it stays "not set up" even in production.
+- A link never goes out in a real message unless the payment page's address starts with https.
+- The bell looks for news every 30 seconds while the page is open, and Today then loads again.
+- On Android a tapped notification opens the answer also when the app was closed, or belongs to another of the person's shops. Taps were checked on a real phone by imitating them; a real push waits for Firebase.
+- The Android app needs a new full build, because notifications add native code.
+
+**WhatsApp templates to submit.** The server fills the values by position: {{1}} customer, {{2}} amount, {{3}} shop, {{4}} link. Make each in English (`en`) and Hindi (`hi`).
+
+| Name | English | Hindi |
+|---|---|---|
+| `payment_reminder` | Namaste {{1}}, {{2}} is due at {{3}}. To pay or reply: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} में आपके {{2}} बाकी हैं। भुगतान करने या जवाब देने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
+| `payment_reminder_bills`, with a document header | Namaste {{1}}, {{2}} is due at {{3}}. Your unpaid bills are attached. To pay or reply: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} में आपके {{2}} बाकी हैं। बाकी बिल साथ में हैं। भुगतान करने या जवाब देने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
+| `payment_not_received` | Namaste {{1}}, {{3}} has not received {{2}} yet. Please check with your bank. To reply: {{4}} Reply STOP to stop. | नमस्ते {{1}}, {{3}} को {{2}} अभी तक नहीं मिले हैं। कृपया अपने बैंक से पता करें। जवाब देने के लिए: {{4}} बंद करने के लिए STOP लिखकर भेजें। |
+
+**Firebase, for real pushes**
+1. At console.firebase.google.com, create a project. Google Analytics is not needed.
+2. Add an Android app with the package name `com.vyavora.app`. Download `google-services.json` and put it in `apps/mobile/`. Git ignores it.
+3. Under Project settings, Service accounts, choose Generate new private key. Keep that file on the server only, outside the project folder. Never send it to anyone or paste it in a chat.
+4. Set `FIREBASE_SERVICE_ACCOUNT_FILE` on the server to that file's full path, and restart it with `MESSAGING_WORKER_ENABLED=true`.
+5. Build the Android app again with the Google services step added to its Android project, then check a real push with the app open, in the background and closed.
+
 ### Stage 3b. The customer's own page, behind an OTP
 
 The payment page gets a **See my bills and history** button.
@@ -237,11 +283,11 @@ Suggested order for stage 3: email first to prove the system, then WhatsApp, the
 | `customer_notification_preferences` | Reminders on/off, channel order, language, pause and reason |
 | `customer_consents` | Channel, given or withdrawn, when, how. Add-only |
 | `customer_promises` | Date, amount, note, status, set by owner or customer, payment request if any |
-| `customer_answers` (stage 3) | "Amount is wrong": note, status, how and when the owner settled it |
+| `customer_answers` (stage 3) | Everything a customer says on the payment page: kind, amount, payment request if any, UPI reference number, note, status, how and when the owner settled it, and the receipt. Proof files are `document_attachments` of type `PAYMENT_CLAIM`, recorded as made through a link, not by a user |
 | `customer_messages` | Kind, channel, exact recipient, amount and text, status, provider ID, unique key |
 | `payment_requests` (stage 2) | Customer, bill if any, fixed amount, unique reference, status, provider, receipt that closed it. Amount and customer cannot be changed after creation |
 | `payment_links` (stage 3) | Hashed token, customer, the message it was sent in, expiry, switched off when. One link can make several payment requests |
-| `payment_claims` (stage 3) | "I have paid" or "I already paid": payment request if any, UPI reference number, status, receipt that settled it. Proof files are `document_attachments` with a new `PAYMENT_CLAIM` type; the upload is recorded as made through a link, not by a user |
+| `notifications`, `notification_settings`, `push_devices` (stage 3) | One record per event and person; push on or off and quiet hours; the phones where each person is signed in |
 | `customer_otps`, `customer_sessions` (stage 3b) | Hashed code or token, customer, contact used, tries, expiry |
 
 **Main files**

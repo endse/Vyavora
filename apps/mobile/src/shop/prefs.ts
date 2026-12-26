@@ -19,3 +19,11 @@ export const savedHidden = (): boolean => read('vyavora.hideAmounts') === 'yes';
 export const keepHidden = (hidden: boolean) => write('vyavora.hideAmounts', hidden ? 'yes' : 'no');
 export const savedPaper = (): BillPaper => (read('vyavora.paper') === 'A5' ? 'A5' : 'A4');
 export const keepPaper = (paper: BillPaper) => write('vyavora.paper', paper);
+
+let lastPush = read('vyavora.lastPush');
+/** The notification tapped last, so one tap opens its page once. */
+export const handledPush = (): string | null => lastPush;
+export const keepHandledPush = (id: string) => {
+  lastPush = id;
+  write('vyavora.lastPush', id);
+};

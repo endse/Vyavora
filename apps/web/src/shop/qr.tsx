@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, ImageUp, QrCode } from 'lucide-react';
 import {
-  PAYMENT_REQUEST_LABELS, QR_WORDS, customerNumberText, canStillArrive, parseRupees, upiLimitNote, whenAsked,
+  PAYMENT_REQUEST_LABELS, QR_WORDS, canStillArrive, customerNumberText, isToCheck, parseRupees, upiLimitNote, whenAsked,
   type PaymentQr, type PaymentRequest, type PaymentRequestWithQr, type ShopUpi, type ShopUpiDto,
 } from '@vyavora/contracts';
 import { useRef, useState } from 'react';
@@ -98,14 +98,16 @@ export function CounterQr({ amountPaise }: { amountPaise: number }) {
   );
 }
 
+/** What the customer sent with it shows on the answer's own page. */
+const openQr = (r: PaymentRequest) => (r.status === 'SAID_PAID' && r.answerId ? `/answers/${r.answerId}` : `/payments/requests/${r.id}`);
 const nameOf = (r: PaymentRequest) => `${r.customerName} · ${customerNumberText(r.customerNumber)}`;
 
 /** Every QR made for a customer, those nobody has checked yet first. */
 export function QrPaymentsPage() {
   const { data, error, reload } = useLoad<{ requests: PaymentRequest[] }>('/commerce/payment-requests');
   const upi = useUpi();
-  const waiting = data?.requests.filter((r) => r.status === 'WAITING') ?? [];
-  const closed = data?.requests.filter((r) => r.status !== 'WAITING') ?? [];
+  const waiting = data?.requests.filter((r) => isToCheck(r.status)) ?? [];
+  const closed = data?.requests.filter((r) => !isToCheck(r.status)) ?? [];
   return (
     <Page title="QR payments" back={{ href: '/collect', label: 'Collect dues' }}>
       {!data ? (
@@ -135,14 +137,14 @@ function List({ id, title, rows, none }: { id: string; title: string; rows: Paym
         <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
           {rows.map((r) => (
             <li key={r.id} aria-label={r.customerName} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-              <Link href={`/payments/requests/${r.id}`} className="focus-ring min-w-0 flex-1 rounded hover:text-lime">
+              <Link href={openQr(r)} className="focus-ring min-w-0 flex-1 rounded hover:text-lime">
                 <span className="block truncate text-[17px] font-semibold">{nameOf(r)}</span>
                 <span className="block text-[14px] text-muted">
                   {[whenAsked(r.createdAt), r.invoiceNumber, r.status !== 'WAITING' && PAYMENT_REQUEST_LABELS[r.status]].filter(Boolean).join(' · ')}
                 </span>
               </Link>
               <span className="text-[19px] font-bold">{money(r.amountPaise)}</span>
-              {r.status === 'WAITING' && <LinkBtn href={`/payments/requests/${r.id}/arrived`}><Check size={18} /> Money arrived</LinkBtn>}
+              {isToCheck(r.status) && <LinkBtn href={`/payments/requests/${r.id}/arrived`}><Check size={18} /> Money arrived</LinkBtn>}
             </li>
           ))}
         </ul>
@@ -214,10 +216,11 @@ export function QrPaymentPage({ id }: { id: string }) {
           {problem && <Notice look="problem">{problem}</Notice>}
           {canStillArrive(request.status) && (
             <>
-              <LinkBtn href={`/payments/requests/${id}/arrived`} look={request.status === 'WAITING' ? 'primary' : 'secondary'} big><Check size={20} /> Money arrived</LinkBtn>
-              <p className="m-0 text-[15px] text-muted">{request.status === 'WAITING' ? QR_WORDS.check : QR_WORDS.late}</p>
+              <LinkBtn href={`/payments/requests/${id}/arrived`} look={isToCheck(request.status) ? 'primary' : 'secondary'} big><Check size={20} /> Money arrived</LinkBtn>
+              <p className="m-0 text-[15px] text-muted">{isToCheck(request.status) ? QR_WORDS.check : QR_WORDS.late}</p>
             </>
           )}
+          {request.status === 'SAID_PAID' && request.answerId && <LinkBtn href={`/answers/${request.answerId}`}>See what they sent</LinkBtn>}
           {request.status === 'WAITING' && (
             <>
               <div className="flex flex-wrap gap-2.5">

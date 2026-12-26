@@ -9,6 +9,7 @@ import { Btn, Card, Field, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, m
 import { ContactCard } from './contact';
 import { CustomerHistory } from './history';
 import { PromiseCard } from './promise';
+import { MessagesCard } from './reminders';
 import { SupplierPayments } from './purchases';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -134,6 +135,7 @@ export function PartyPage({ kind, id }: { kind: PartyKind; id: string }) {
             </Card>
           )}
           {kind === 'customer' && party.outstandingPaise !== undefined && <PromiseCard customerId={party.id} owedPaise={party.outstandingPaise} />}
+          {kind === 'customer' && <MessagesCard key={party.outstandingPaise} customerId={party.id} name={party.displayName} owedPaise={party.outstandingPaise ?? 0} />}
           {kind === 'customer' ? (
             <CustomerHistory customerId={party.id} />
           ) : (

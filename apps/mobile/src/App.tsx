@@ -2,9 +2,12 @@ import { StatusBar } from 'expo-status-bar';
 import { BookOpenText, Package, ReceiptText, Store, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { AppState, BackHandler, Keyboard, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
-import { getCurrentSession, onSessionChange, setCurrentSession, type MobileSession } from './api/mobile-store';
+import { getCurrentSession, onSessionChange, setCurrentSession, shopRequest, type MobileSession } from './api/mobile-store';
 import { loadSession, storeSession } from './api/session';
+import type { PushTarget } from './lib/push-target';
+import { clearPushes, onNewPushToken, onPushArrived, onPushTapped, startPush, type PushState } from './native/push';
 import { AddButton, AddMenu } from './shop/add-menu';
+import { AnswerScreen, AnswersScreen } from './shop/answers';
 import { BillScreen, BillsScreen } from './shop/bills';
 import { CollectScreen } from './shop/collect';
 import { DayEndScreen } from './shop/day-end';
@@ -15,11 +18,12 @@ import { ExpensesScreen, MoneyScreen, MoveMoneyScreen, NewExpenseScreen } from '
 import { InViewContext, watchMotion } from './shop/motion';
 import { NewBillScreen } from './shop/new-bill';
 import { NewPurchaseScreen } from './shop/new-purchase';
+import { NotificationsScreen } from './shop/notifications';
 import { OpeningScreen } from './shop/opening';
 import { photosLeftBehind } from './shop/pick-files';
 import { PaperBillScreen, PaperBillsScreen } from './shop/paper-bills';
 import { PartiesScreen, PartyScreen } from './shop/parties';
-import { ArrivedScreen, PaymentScreen } from './shop/payments';
+import { AnswerArrivedScreen, ArrivedScreen, PaymentScreen } from './shop/payments';
 import { keepLook, savedLook } from './shop/prefs';
 import { ProductScreen, ProductsScreen } from './shop/products';
 import { OrderScreen, PurchaseScreen, PurchasesScreen } from './shop/purchases';
@@ -50,12 +54,19 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   const [toast, setToast] = useState<{ id: number; text: string; problem: boolean } | null>(null);
   const showToast = useCallback((text: string, problem = false) => setToast({ id: Date.now(), text, problem }), []);
   useEffect(watchMotion, []);
+  /** A notification was tapped, and its page is still to be opened. */
+  const [tapped, setTapped] = useState<PushTarget | null>(null);
+  useEffect(() => onPushTapped(setTapped), []);
 
   /** Shows a sign-in, uses it for requests and keeps it on the phone. Null signs out. */
   const setSession = useCallback((next: MobileSession | null) => {
     setCurrentSession(next);
     showSession(next);
     setNote('');
+    if (!next) {
+      clearPushes();
+      setTapped(null);
+    }
     storeSession(next).catch(() => showToast('The phone could not keep you signed in.', true));
   }, [showToast]);
 
@@ -90,7 +101,7 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
       <StatusBar translucent={false} backgroundColor={palette.bg} style={look === 'dark' ? 'light' : 'dark'} />
       {!ready ? null : session ? (
         // A new shop starts on its own home page.
-        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={showToast} />
+        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={showToast} tapped={tapped} onOpened={setTapped} />
       ) : (
         <SignInScreen apiBaseUrl={apiBaseUrl} note={note} onSignedIn={setSession} />
       )}
@@ -133,13 +144,15 @@ const SECTIONS = Object.fromEntries(
   }),
 );
 
-function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
+function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast, tapped, onOpened }: {
   apiBaseUrl: string;
   session: MobileSession;
   setSession: (session: MobileSession | null) => void;
   look: Look;
   onLook: (look: Look) => void;
   toast: Shop['toast'];
+  tapped: PushTarget | null;
+  onOpened: (next: null) => void;
 }): ReactElement {
   const [place, setPlace] = useState<Place>(START);
   // Views opened once stay as they were left.
@@ -148,6 +161,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
   if (!opened.includes(view)) setOpened([...opened, view]);
   const [adding, setAdding] = useState(false);
   const [version, setVersion] = useState(0);
+  const [push, setPush] = useState<PushState | null>(null);
   const typing = useKeyboard();
   const placeNow = useRef(place);
   placeNow.current = place;
@@ -159,6 +173,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       session,
       version,
       changed,
+      push,
       toast,
       go: (route) => {
         Keyboard.dismiss();
@@ -178,8 +193,54 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
         setPlace((p) => openList(p, list));
       },
     }),
-    [apiBaseUrl, session, version, changed, toast],
+    [apiBaseUrl, session, version, changed, push, toast],
   );
+
+  // This phone gets the shop's notifications for as long as it is signed in.
+  useEffect(() => {
+    let current = true;
+    const register = (token: string) => shopRequest(apiBaseUrl, '/commerce/notifications/device', { method: 'PUT', body: { token, platform: 'ANDROID' } });
+    const start = (ask: boolean) => void startPush(register, ask).then((state) => current && setPush(state));
+    start(true);
+    const stops = [onNewPushToken((token) => void register(token).catch(() => {})), onPushArrived(changed)];
+    // They may have been allowed in the phone's settings meanwhile.
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && start(false));
+    return () => {
+      current = false;
+      sub.remove();
+      stops.forEach((stop) => stop());
+    };
+  }, [apiBaseUrl, changed]);
+
+  // A tapped notification opens the customer's answer, in the shop it is about.
+  useEffect(() => {
+    if (!tapped) return;
+    if (tapped.businessId === session.businessId) {
+      onOpened(null);
+      setAdding(false);
+      changed();
+      return shop.go(tapped.answerId ? { name: 'answer', id: tapped.answerId } : { name: 'notifications' });
+    }
+    let current = true;
+    shopRequest<{ businesses: Array<{ id: string; displayName: string }> }>(apiBaseUrl, '/businesses').then(
+      ({ businesses }) => {
+        if (!current) return;
+        const other = businesses.find((b) => b.id === tapped.businessId);
+        if (other) return setSession({ ...(getCurrentSession() ?? session), businessId: other.id, businessName: other.displayName });
+        onOpened(null);
+        toast('This notification is for a shop you are not signed in to.', true);
+      },
+      () => {
+        if (!current) return;
+        onOpened(null);
+        toast('The notification could not be opened. Look under the bell on Today.', true);
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // The rest is as it was when the notification was tapped.
+  }, [tapped]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -245,6 +306,10 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'qr-payments': return <QrPaymentsScreen />;
       case 'qr-payment': return <QrPaymentScreen id={route.id} />;
       case 'qr-arrived': return <ArrivedScreen id={route.id} />;
+      case 'answers': return <AnswersScreen />;
+      case 'answer': return <AnswerScreen key={route.id} id={route.id} />;
+      case 'answer-arrived': return <AnswerArrivedScreen id={route.id} />;
+      case 'notifications': return <NotificationsScreen />;
       case 'purchases': return <PurchasesScreen />;
       case 'new-purchase': return <NewPurchaseScreen source={route} />;
       case 'purchase': return <PurchaseScreen id={route.id} />;
@@ -289,7 +354,9 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
           </SectionContext.Provider>
         ))}
         {place.stack.map((entry, i) => (
-          <View key={entry.key} style={i === place.stack.length - 1 ? styles.fill : styles.hidden}>{screenOf(entry.route)}</View>
+          <InViewContext.Provider key={entry.key} value={i === place.stack.length - 1}>
+            <View style={i === place.stack.length - 1 ? styles.fill : styles.hidden}>{screenOf(entry.route)}</View>
+          </InViewContext.Provider>
         ))}
         {!covered && !typing && (
           <View accessibilityRole="tablist" style={styles.tabs}>

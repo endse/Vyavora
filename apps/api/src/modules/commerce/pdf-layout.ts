@@ -73,10 +73,13 @@ export function startPdf(opts: { title: string; paper: BillPaper; footer: string
     doc.text(text, x, top, options);
     return top + doc.heightOfString(text, options);
   };
-  const newPageIfNeeded = (height: number) => {
-    if (at.y + height <= bottom) return false;
+  const newPage = () => {
     doc.addPage();
     at.y = margin;
+  };
+  const newPageIfNeeded = (height: number) => {
+    if (at.y + height <= bottom) return false;
+    newPage();
     return true;
   };
   const row = (columns: Column[], cells: string[], bold = false) => {
@@ -165,5 +168,6 @@ export function startPdf(opts: { title: string; paper: BillPaper; footer: string
     return done;
   };
 
-  return { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, payByQr, finish };
+  return { at, margin, width, size, rule, block, newPage, newPageIfNeeded, table, heading, payByQr, finish };
 }
+export type Pdf = ReturnType<typeof startPdf>;

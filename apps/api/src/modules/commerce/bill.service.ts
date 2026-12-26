@@ -41,83 +41,81 @@ export class BillService {
 
   async renderSaleBill(businessId: string, saleId: string, rawPaper?: string) {
     const paper = parseWithZod(BillPaperSchema, rawPaper ?? 'A4');
-    const bill = await this.loadSaleBill(businessId, saleId);
+    const bill = await this.db.withTenant(businessId, (tx) => this.loadSaleBillInTx(tx, businessId, saleId, true));
     return {
       pdf: await renderBillPdf(bill, paper),
       fileName: `${bill.trialCopy ? 'Trial-copy-' : ''}${bill.invoiceNumber.replace(/[^A-Za-z0-9-]+/g, '-')}.pdf`,
     };
   }
 
-  private loadSaleBill(businessId: string, saleId: string): Promise<BillData> {
-    return this.db.withTenant(businessId, async (tx) => {
-      const [found] = await tx
-        .select({ sale: sales, business: businesses, customerPhone: businessCustomers.phone, customerNumber: businessCustomers.customerNumber })
-        .from(sales)
-        .innerJoin(businesses, eq(businesses.id, sales.businessId))
-        .leftJoin(
-          businessCustomers,
-          and(eq(businessCustomers.businessId, sales.businessId), eq(businessCustomers.id, sales.customerId)),
-        )
-        .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)));
-      if (!found) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
-      const { sale, business, customerPhone, customerNumber } = found;
+  async loadSaleBillInTx(tx: DbTransaction, businessId: string, saleId: string, withQr: boolean): Promise<BillData> {
+    const [found] = await tx
+      .select({ sale: sales, business: businesses, customerPhone: businessCustomers.phone, customerNumber: businessCustomers.customerNumber })
+      .from(sales)
+      .innerJoin(businesses, eq(businesses.id, sales.businessId))
+      .leftJoin(
+        businessCustomers,
+        and(eq(businessCustomers.businessId, sales.businessId), eq(businessCustomers.id, sales.customerId)),
+      )
+      .where(and(eq(sales.businessId, businessId), eq(sales.id, saleId)));
+    if (!found) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Sale not found');
+    const { sale, business, customerPhone, customerNumber } = found;
 
-      const lines = await tx
-        .select({ line: saleLines, unit: unitsOfMeasure.code })
-        .from(saleLines)
-        .innerJoin(
-          unitsOfMeasure,
-          and(eq(unitsOfMeasure.businessId, saleLines.businessId), eq(unitsOfMeasure.id, saleLines.uomId)),
-        )
-        .where(and(eq(saleLines.businessId, businessId), eq(saleLines.saleId, saleId)))
-        .orderBy(asc(saleLines.lineNo), asc(saleLines.id));
-      const tenders = await tx
-        .select()
-        .from(saleTenders)
-        .where(and(eq(saleTenders.businessId, businessId), eq(saleTenders.saleId, saleId)))
-        .orderBy(asc(saleTenders.tenderType), asc(saleTenders.id));
+    const lines = await tx
+      .select({ line: saleLines, unit: unitsOfMeasure.code })
+      .from(saleLines)
+      .innerJoin(
+        unitsOfMeasure,
+        and(eq(unitsOfMeasure.businessId, saleLines.businessId), eq(unitsOfMeasure.id, saleLines.uomId)),
+      )
+      .where(and(eq(saleLines.businessId, businessId), eq(saleLines.saleId, saleId)))
+      .orderBy(asc(saleLines.lineNo), asc(saleLines.id));
+    const tenders = await tx
+      .select()
+      .from(saleTenders)
+      .where(and(eq(saleTenders.businessId, businessId), eq(saleTenders.saleId, saleId)))
+      .orderBy(asc(saleTenders.tenderType), asc(saleTenders.id));
 
-      return {
-        trialCopy: business.billTrialCopy,
-        seller: {
-          name: business.displayName,
-          legalName: business.legalName,
-          address: business.address,
-          phone: business.phone,
-          // As it was on the day of the sale.
-          gstin: sale.sellerGstin,
-        },
-        buyer: { name: sale.buyerName, address: sale.buyerAddress, phone: customerPhone, gstin: sale.buyerGstin },
-        invoiceNumber: sale.invoiceNumber,
-        saleDate: sale.saleDate,
-        dueDate: sale.creditPaise > 0n ? sale.dueDate : null,
-        placeOfSupply: sale.placeOfSupply,
-        lines: lines.map(({ line, unit }) => ({
-          description: line.description ?? 'Item',
-          hsnSac: line.hsnSac,
-          quantity: line.quantity,
-          unit,
-          unitPricePaise: bigintToPaise(line.unitPricePaise),
-          priceIncludesTax: line.priceIncludesTax,
-          discountPaise: bigintToPaise(line.discountPaise),
-          taxablePaise: bigintToPaise(line.taxablePaise),
-          taxRatePercent: line.taxRatePercent,
-          cgstPaise: bigintToPaise(line.cgstPaise),
-          sgstPaise: bigintToPaise(line.sgstPaise),
-          igstPaise: bigintToPaise(line.igstPaise),
-          totalPaise: bigintToPaise(line.lineTotalPaise),
-        })),
-        taxablePaise: bigintToPaise(sale.subtotalPaise),
-        cgstPaise: bigintToPaise(sale.cgstPaise),
-        sgstPaise: bigintToPaise(sale.sgstPaise),
-        igstPaise: bigintToPaise(sale.igstPaise),
-        totalPaise: bigintToPaise(sale.totalPaise),
-        payments: tenders.map((t) => ({
-          label: TENDER_LABELS[t.tenderType] ?? t.tenderType,
-          amountPaise: bigintToPaise(t.amountPaise),
-        })),
-        qr: business.billTrialCopy ? null : await this.qrInTx(tx, sale, customerNumber),
-      };
-    });
+    return {
+      trialCopy: business.billTrialCopy,
+      seller: {
+        name: business.displayName,
+        legalName: business.legalName,
+        address: business.address,
+        phone: business.phone,
+        // As it was on the day of the sale.
+        gstin: sale.sellerGstin,
+      },
+      buyer: { name: sale.buyerName, address: sale.buyerAddress, phone: customerPhone, gstin: sale.buyerGstin },
+      invoiceNumber: sale.invoiceNumber,
+      saleDate: sale.saleDate,
+      dueDate: sale.creditPaise > 0n ? sale.dueDate : null,
+      placeOfSupply: sale.placeOfSupply,
+      lines: lines.map(({ line, unit }) => ({
+        description: line.description ?? 'Item',
+        hsnSac: line.hsnSac,
+        quantity: line.quantity,
+        unit,
+        unitPricePaise: bigintToPaise(line.unitPricePaise),
+        priceIncludesTax: line.priceIncludesTax,
+        discountPaise: bigintToPaise(line.discountPaise),
+        taxablePaise: bigintToPaise(line.taxablePaise),
+        taxRatePercent: line.taxRatePercent,
+        cgstPaise: bigintToPaise(line.cgstPaise),
+        sgstPaise: bigintToPaise(line.sgstPaise),
+        igstPaise: bigintToPaise(line.igstPaise),
+        totalPaise: bigintToPaise(line.lineTotalPaise),
+      })),
+      taxablePaise: bigintToPaise(sale.subtotalPaise),
+      cgstPaise: bigintToPaise(sale.cgstPaise),
+      sgstPaise: bigintToPaise(sale.sgstPaise),
+      igstPaise: bigintToPaise(sale.igstPaise),
+      totalPaise: bigintToPaise(sale.totalPaise),
+      payments: tenders.map((t) => ({
+        label: TENDER_LABELS[t.tenderType] ?? t.tenderType,
+        amountPaise: bigintToPaise(t.amountPaise),
+      })),
+      qr: business.billTrialCopy || !withQr ? null : await this.qrInTx(tx, sale, customerNumber),
+    };
   }
 }

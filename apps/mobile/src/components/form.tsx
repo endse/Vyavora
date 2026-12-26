@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useContext, type ReactElement, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -15,12 +15,14 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
+import { InViewContext } from '../shop/motion';
 import { palette, themed } from '../theme';
 
 /** A full screen with a title and a way back. The phone's back button works too. */
 export function Screen({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }): ReactElement {
+  // A notification can open another page while this shows, and that page must not stay beneath it.
   return (
-    <Modal visible statusBarTranslucent animationType="slide" onRequestClose={onBack}>
+    <Modal visible={useContext(InViewContext)} statusBarTranslucent animationType="slide" onRequestClose={onBack}>
       <SafeAreaView style={styles.screen}>
         <View style={styles.head}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.back} onPress={onBack}>

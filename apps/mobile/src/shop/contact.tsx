@@ -61,7 +61,7 @@ function ContactForm({ path, saved, onClose }: { path: string; saved: ContactSet
 
   return (
     <Screen title="Reminders" onBack={onClose}>
-      <Text style={ui.muted}>Nothing is sent yet. Sending comes in a later update and will follow what you set here.</Text>
+      <Text style={ui.muted}>Reminders go only by the ways they agreed to, and follow the shop’s reminder rules in Settings.</Text>
       <Text style={ui.label}>Where they agreed to get reminders, the first one to try on top</Text>
       {order.map((channel, i) => {
         const now = saved.channels.find((c) => c.channel === channel)!;

@@ -21,7 +21,7 @@ export const SECTIONS: Section[] = [
       { href: '/customers', label: 'Customers' },
       { href: '/collect', label: 'Collect dues' },
     ],
-    also: ['/bill', '/payments/receive', '/payments/requests'],
+    also: ['/bill', '/payments/receive', '/payments/requests', '/answers'],
   },
   {
     label: 'Stock',

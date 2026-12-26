@@ -6,6 +6,8 @@ import { BooksController } from '../commerce/books.controller';
 import { CommerceController } from '../commerce/commerce.controller';
 import { PaymentRequestsController } from '../commerce/payment-requests.controller';
 import { PurchasesController } from '../commerce/purchases.controller';
+import { MessagingController } from '../messaging/messaging.controller';
+import { PayController } from '../messaging/pay.controller';
 
 // Every shop feature is either open to the assistant through a tool, or says here why it is not.
 // Adding a route without a line below fails this test.
@@ -16,6 +18,7 @@ const PERSON = 'Corrects or decides something, so a person does it on screen';
 const COUNT = 'People count the stock; the tool request_stocktake_adjustment only starts it';
 const SUPPLIER_MONEY = 'Paying suppliers stays with people (decided in Phase 3)';
 const PAPER = 'A photo or file the person handles on screen';
+const CUSTOMER_PAGE = 'For customers, who never get the assistant (PD-101)';
 const PART = 'A step of the screen, not a feature of its own';
 
 type Cover = { tool: string } | { none: string };
@@ -51,6 +54,33 @@ const COVERAGE: Record<string, Cover> = {
   'GET commerce/upi/test-qr': none(SETUP),
   'POST commerce/upi/checked': none('Only the person who saw the ₹1 arrive may say so'),
   'POST commerce/upi/qr': none(PART),
+
+  // Reminders, answers and notifications
+  'GET commerce/reminders/rules': none(SETUP),
+  'PUT commerce/reminders/rules': none(SETUP),
+  'POST commerce/reminders/review': tool('send_customer_reminder'),
+  'POST commerce/reminders/send': tool('send_customer_reminder'),
+  'GET commerce/customers/:customerId/messages': tool('list_customer_messages'),
+  'PUT commerce/customers/:customerId/reminder-pause': tool('pause_customer_reminders'),
+  'POST commerce/customers/:customerId/links/switch-off': none('Planned with the customer page (stage 3b)'),
+  'GET commerce/customers/:customerId/unpaid-bills.pdf': none(PAPER),
+  'GET commerce/answers': tool('list_customer_answers'),
+  'GET commerce/answers/:id': tool('list_customer_answers'),
+  'POST commerce/answers/:id/settle': tool('settle_customer_answer'),
+  'POST commerce/answers/:id/tell': none(PERSON),
+  'GET commerce/notifications': tool('list_notifications'),
+  'POST commerce/notifications/read': none('Reading one is for the person it was sent to'),
+  'GET commerce/notifications/settings': none(SETUP),
+  'PUT commerce/notifications/settings': none(SETUP),
+  'PUT commerce/notifications/device': none(PART),
+  'GET pay/:token//': none(CUSTOMER_PAGE),
+  'POST pay/:token/qr': none(CUSTOMER_PAGE),
+  'POST pay/:token/paid': none(CUSTOMER_PAGE),
+  'POST pay/:token/paid-earlier': none(CUSTOMER_PAGE),
+  'POST pay/:token/wrong': none(CUSTOMER_PAGE),
+  'POST pay/:token/later': none(CUSTOMER_PAGE),
+  'POST pay/:token/answers/:answerId/number': none(CUSTOMER_PAGE),
+  'POST pay/:token/answers/:answerId/photo': none(CUSTOMER_PAGE),
 
   // Suppliers and purchases
   'GET commerce/suppliers': tool('search_suppliers'),
@@ -157,7 +187,7 @@ const COVERAGE: Record<string, Cover> = {
 };
 
 function routes(): string[] {
-  return [CommerceController, PurchasesController, BooksController, PaymentRequestsController].flatMap((controller) => {
+  return [CommerceController, PurchasesController, BooksController, PaymentRequestsController, MessagingController, PayController].flatMap((controller) => {
     const base = Reflect.getMetadata('path', controller) as string;
     return Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
       if (name === 'constructor') return [];

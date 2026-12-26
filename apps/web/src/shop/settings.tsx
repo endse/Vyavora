@@ -3,7 +3,9 @@ import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
 import { navigateTo } from '@/lib/next-navigation-shim';
 import { cn } from '@/lib/utils';
+import { NotificationSettingsCard } from './notifications';
 import { ShopQrCard } from './qr';
+import { ReminderRulesCard } from './reminders';
 import { Btn, Card, Page } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -47,6 +49,8 @@ export function SettingsPage() {
           <BusinessDetailsForm />
         </section>
         <ShopQrCard />
+        <ReminderRulesCard />
+        <NotificationSettingsCard />
         {others.length > 0 && (
           <Card title="Your other shops">
             <ul className="m-0 list-none divide-y divide-linesoft p-0">

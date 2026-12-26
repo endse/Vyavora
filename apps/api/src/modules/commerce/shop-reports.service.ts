@@ -13,7 +13,7 @@ import {
   type StockReport,
 } from '@vyavora/contracts';
 import { sql } from 'drizzle-orm';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type DbTransaction } from '../../database/database.service';
 import { ReportsService } from '../accounting/reports.service';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { addDecimals } from './pricing-tax';
@@ -29,7 +29,7 @@ const isZero = (a: GstAmounts) => AMOUNTS.every((key) => a[key] === 0);
 const ageOf = (days: number): DueAge => (days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+');
 const noDues = () => Object.fromEntries(DUE_AGES.map((age) => [age, 0])) as Record<DueAge, number>;
 
-interface OpenParty {
+export interface OpenParty {
   partyId: string;
   name: string;
   phone: string | null;
@@ -62,10 +62,13 @@ export class ShopReportsService {
    * What each person still has to pay, oldest date first. Money paid ahead is taken off the oldest
    * due first, and what is left of it is held for later.
    */
-  async openDues(businessId: string, who: DueReport['who'], asOf: string): Promise<OpenParty[]> {
+  openDues(businessId: string, who: DueReport['who'], asOf: string): Promise<OpenParty[]> {
+    return this.db.withTenant(businessId, (tx) => this.openDuesInTx(tx, businessId, who, asOf));
+  }
+
+  async openDuesInTx(tx: DbTransaction, businessId: string, who: DueReport['who'], asOf: string, partyId?: string): Promise<OpenParty[]> {
     const isCustomers = who === 'CUSTOMERS';
-    const res = await this.db.withTenant(businessId, (tx) =>
-      tx.execute(sql`
+    const res = await tx.execute(sql`
         SELECT d.party_id, p.display_name AS name, p.phone,
           d.doc_type IN ('INVOICE', 'BILL') AS is_due,
           COALESCE(d.due_date, d.doc_date)::text AS due_date,
@@ -82,9 +85,9 @@ export class ShopReportsService {
         WHERE d.business_id = ${businessId} AND d.ledger_type = ${isCustomers ? 'AR' : 'AP'} AND d.doc_date <= ${asOf}
           -- A receipt's part that settled nothing has its own ADVANCE document, which a refund uses up.
           AND d.doc_type NOT IN ('RECEIPT', 'REFUND', 'CANCELLATION')
+          ${partyId ? sql`AND d.party_id = ${partyId}` : sql``}
         ORDER BY COALESCE(d.due_date, d.doc_date), d.created_at
-      `),
-    );
+      `);
     const parties = new Map<string, OpenParty>();
     for (const r of res.rows as Array<{ party_id: string; name: string; phone: string | null; is_due: boolean; due_date: string; days: number; open: string }>) {
       const party = parties.get(r.party_id) ?? {

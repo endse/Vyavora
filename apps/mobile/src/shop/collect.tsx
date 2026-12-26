@@ -1,23 +1,34 @@
 import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
-import { CalendarClock, FileText, IndianRupee, Phone, QrCode } from 'lucide-react-native';
+import { CalendarClock, FileText, IndianRupee, MessageCircleQuestion, Phone, QrCode, Send } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { callPhone } from './parties';
 import { PromiseScreen } from './promise';
+import { SendScreen } from './reminders';
 import { Btn, Header, Loading, Nothing, money, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
+
+/** The most the server takes at a time. */
+const MOST = 100;
 
 /** Everyone who owes money, those to ask today first. */
 export function CollectScreen(): ReactElement {
   const { go } = useShop();
   const { data, error, reload } = useLoad<CollectList>('/commerce/books/collect');
   const [promising, setPromising] = useState<CollectRow | null>(null);
+  const [reminding, setReminding] = useState(false);
+  // Those to ask today. Others can be reminded from their own page.
+  const toRemind = (data?.rows ?? []).filter((r) => r.group === 'LATE' || r.group === 'TODAY').map((r) => r.customerId).slice(0, MOST);
   return (
     <View style={ui.page}>
       <Header title="Collect dues" />
       <ScrollView contentContainerStyle={ui.body} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
-        <Btn label="QR payments" icon={QrCode} onPress={() => go({ name: 'qr-payments' })} />
+        {toRemind.length > 0 && <Btn label="Send reminders" icon={Send} look="primary" onPress={() => setReminding(true)} />}
+        <View style={ui.pair}>
+          <Btn label="Answers" accessibilityLabel="Customer answers" icon={MessageCircleQuestion} style={ui.fill} onPress={() => go({ name: 'answers' })} />
+          <Btn label="UPI QR" accessibilityLabel="QR payments" icon={QrCode} style={ui.fill} onPress={() => go({ name: 'qr-payments' })} />
+        </View>
         {!data ? (
           <Loading error={error} onRetry={reload} />
         ) : data.rows.length === 0 ? (
@@ -44,6 +55,7 @@ export function CollectScreen(): ReactElement {
           </>
         )}
       </ScrollView>
+      {reminding && <SendScreen customerIds={toRemind} onClose={() => setReminding(false)} />}
       {promising && (
         <PromiseScreen
           customerId={promising.customerId}

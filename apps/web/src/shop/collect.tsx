@@ -1,18 +1,32 @@
 import Link from 'next/link';
-import { CalendarClock, FileText, IndianRupee, Phone, QrCode } from 'lucide-react';
+import { CalendarClock, FileText, IndianRupee, MessageCircleQuestion, Phone, QrCode, Send } from 'lucide-react';
 import { COLLECT_GROUPS, COLLECT_GROUP_LABELS, collectNote, partyLine, type CollectList, type CollectRow } from '@vyavora/contracts';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { PromiseWindow } from './promise';
+import { SendWindow } from './reminders';
 import { Btn, LinkBtn, Loading, Nothing, Page, money } from './ui';
 import { useLoad } from './use-shop';
+
+/** The most the server takes at a time. */
+const MOST = 100;
 
 /** Everyone who owes money, those to ask today first. */
 export function CollectPage() {
   const { data, error, reload } = useLoad<CollectList>('/commerce/books/collect');
   const [promising, setPromising] = useState<CollectRow | null>(null);
+  const [reminding, setReminding] = useState(false);
+  // Those to ask today. Others can be reminded from their own page.
+  const toRemind = (data?.rows ?? []).filter((r) => r.group === 'LATE' || r.group === 'TODAY').map((r) => r.customerId).slice(0, MOST);
   return (
-    <Page title="Collect dues" actions={<LinkBtn href="/payments/requests"><QrCode size={18} /> QR payments</LinkBtn>}>
+    <Page title="Collect dues" actions={
+        <>
+          {toRemind.length > 0 && <Btn look="primary" onClick={() => setReminding(true)}><Send size={18} /> Send reminders</Btn>}
+          <LinkBtn href="/answers"><MessageCircleQuestion size={18} /> Answers</LinkBtn>
+          <LinkBtn href="/payments/requests"><QrCode size={18} /> QR payments</LinkBtn>
+        </>
+      }
+    >
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : data.rows.length === 0 ? (
@@ -38,6 +52,7 @@ export function CollectPage() {
           })}
         </>
       )}
+      {reminding && <SendWindow customerIds={toRemind} onClose={() => setReminding(false)} onSent={reload} />}
       {promising && (
         <PromiseWindow
           customerId={promising.customerId}

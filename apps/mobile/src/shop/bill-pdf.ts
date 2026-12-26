@@ -30,6 +30,10 @@ export const fetchBillPdf = (baseUrl: string, id: string, number: string, paper:
 export const fetchStatement = (baseUrl: string, kind: 'customer' | 'supplier', id: string, { from, to }: DateRange, name: string, paper: BillPaper): Promise<string> =>
   fetchFile(baseUrl, `/commerce/${kind}s/${id}/statement.pdf?from=${from}&to=${to}&paper=${paper}`, `statements/${id}/${paper}`, `Statement-${name.replace(/[^A-Za-z0-9]+/g, '-')}-${from}-to-${to}.pdf`, 'statement');
 
+/** Every bill a customer has not paid in full, with the total on the first page. */
+export const fetchUnpaidBills = (baseUrl: string, customerId: string, name: string, paper: BillPaper): Promise<string> =>
+  fetchFile(baseUrl, `/commerce/customers/${customerId}/unpaid-bills.pdf?paper=${paper}`, `unpaid/${customerId}/${paper}`, `Unpaid-bills-${name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`, 'unpaid bills');
+
 /** The shop's books as an Excel file for the CA. */
 export const fetchBooks = (baseUrl: string, { from, to }: DateRange): Promise<string> =>
   fetchFile(baseUrl, `/commerce/books/books.xlsx?from=${from}&to=${to}`, 'books', `Books-${from}-to-${to}.xlsx`, 'Excel file');

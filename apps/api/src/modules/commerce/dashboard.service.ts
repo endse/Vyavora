@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { AnswerKind } from '@vyavora/contracts';
 import { desc, eq, sql } from 'drizzle-orm';
 import { bigintToPaise } from '../../common/money';
 import { DatabaseService } from '../../database/database.service';
@@ -215,7 +216,8 @@ export class DashboardService {
           (SELECT COUNT(*)::int FROM inventory_shortages WHERE business_id = ${businessId} AND status = 'OPEN') AS open_shortage_count,
           (SELECT COUNT(*)::int FROM stocktakes WHERE business_id = ${businessId} AND status IN ('DRAFT','OPEN','COUNTED')) AS pending_stocktake_count,
           (SELECT COUNT(*)::int FROM photo_bills WHERE business_id = ${businessId} AND status = 'PENDING') AS photo_bill_count,
-          (SELECT COUNT(*)::int FROM payment_requests WHERE business_id = ${businessId} AND status = 'WAITING') AS waiting_qr_count,
+          (SELECT COUNT(*)::int FROM payment_requests WHERE business_id = ${businessId} AND status = 'WAITING' AND link_id IS NULL) AS waiting_qr_count,
+          (SELECT COUNT(*)::int FROM customer_answers WHERE business_id = ${businessId} AND status = 'WAITING') AS answer_count,
           (SELECT COUNT(*)::int FROM product_variants v
             JOIN products p ON p.business_id = v.business_id AND p.id = v.product_id AND p.status = 'ACTIVE'
             WHERE v.business_id = ${businessId} AND v.is_active AND v.reorder_level >= COALESCE((
@@ -262,6 +264,14 @@ export class DashboardService {
         ORDER BY d.day ASC
       `);
 
+      const first = seeFinancials
+        ? ((await tx.execute(sql`
+            SELECT a.id, c.display_name AS "customerName", a.kind, a.amount_paise::text AS amount
+            FROM customer_answers a JOIN business_customers c ON c.business_id = a.business_id AND c.id = a.customer_id
+            WHERE a.business_id = ${businessId} AND a.status = 'WAITING' ORDER BY a.created_at, a.id LIMIT 1
+          `)).rows[0] as { id: string; customerName: string; kind: AnswerKind; amount: string | null } | undefined)
+        : undefined;
+
       const totalSalesPaise = bigintToPaise(BigInt(k.net_sales_paise ?? 0));
       const totalCogsPaise = bigintToPaise(BigInt(k.net_cogs_paise ?? 0));
       const totalExpensesPaise = bigintToPaise(BigInt(k.total_expenses_paise ?? 0));
@@ -294,6 +304,8 @@ export class DashboardService {
           toCollectCount: collect?.toCollectCount ?? null,
           /** Payment QRs still waiting for someone to say whether the money arrived. */
           paymentsToCheckCount: only(seeFinancials, Number(k.waiting_qr_count ?? 0)),
+          /** What customers said on the payment page that nobody has settled. */
+          answersToSettleCount: only(seeFinancials, Number(k.answer_count ?? 0)),
           /** Items at or under the limit their owner set. */
           runningLowCount: only(seeStock, Number(k.running_low_count ?? 0)),
         },
@@ -311,6 +323,7 @@ export class DashboardService {
         /** What came in today, old dues included, exactly as Day end counts it. */
         moneyIn: money?.moneyIn ?? null,
         dayToClose: money?.dayToClose ?? null,
+        firstAnswer: first ? { id: first.id, customerName: first.customerName, kind: first.kind, amountPaise: first.amount === null ? null : Number(first.amount) } : null,
         dailyTrend: (trendRes.rows as Array<Record<string, string>>).map((r) => {
           const s = bigintToPaise(BigInt(r.sales_paise ?? 0));
           const e = bigintToPaise(BigInt(r.expenses_paise ?? 0));

@@ -1,4 +1,4 @@
-import { PAYMENT_LABELS, PAYMENT_MODES, balanceAfter, emptyPayment, parseRupees, readPayment, rupeesText, type CustomerPromise, type PaymentForm, type PaymentRequest } from '@vyavora/contracts';
+import { PAYMENT_LABELS, PAYMENT_MODES, answerTitle, balanceAfter, emptyPayment, parseRupees, paymentFrom, readPayment, rupeesText, type AnswerToCheck, type CustomerPromise, type PaymentForm, type PaymentRequest } from '@vyavora/contracts';
 import { useRef, useState, type ReactElement } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Field, SubmitButton } from '../components/form';
@@ -17,21 +17,44 @@ const words = {
   supplier: { title: 'Pay supplier', api: '/commerce/payments/made', idField: 'supplierId', how: 'Paid by', done: 'paid' },
 };
 
+/** What the money came for: a QR, or something a customer said on the payment page. */
+interface Arrived {
+  name: string;
+  line: string;
+  form: PaymentForm;
+  /** Money by a QR is always UPI. */
+  byQr: boolean;
+  ids: { paymentRequestId: string } | { answerId: string };
+}
+
 /** Money arrived: the usual form, filled in from the QR. What is saved is what really came. */
 export function ArrivedScreen({ id }: { id: string }): ReactElement {
   const { back } = useShop();
   const { data, error, reload } = useLoad<PaymentRequest>(`/commerce/payment-requests/${id}`);
-  if (data) return <PaymentScreen kind="customer" partyId={data.customerId} request={data} />;
-  return <Page title="Receive payment" onBack={back}><Loading error={error} onRetry={reload} /></Page>;
+  if (!data) return <Page title="Receive payment" onBack={back}><Loading error={error} onRetry={reload} /></Page>;
+  const arrived: Arrived = {
+    name: data.customerName, line: `QR for ${money(data.amountPaise)} · ${data.reference}`,
+    form: { ...emptyPayment, mode: 'UPI', amount: rupeesText(data.amountPaise) }, byQr: true, ids: { paymentRequestId: id },
+  };
+  return <PaymentScreen kind="customer" partyId={data.customerId} arrived={arrived} />;
 }
 
-export function PaymentScreen({ kind, partyId, request }: { kind: PartyKind; partyId: string | null; request?: PaymentRequest }): ReactElement {
+/** The same, from what a customer said. */
+export function AnswerArrivedScreen({ id }: { id: string }): ReactElement {
+  const { back } = useShop();
+  const { data, error, reload } = useLoad<AnswerToCheck>(`/commerce/answers/${id}`);
+  if (!data) return <Page title="Receive payment" onBack={back}><Loading error={error} onRetry={reload} /></Page>;
+  const arrived: Arrived = { name: data.customerName, line: answerTitle(data), form: paymentFrom(data), byQr: data.kind === 'PAID', ids: { answerId: id } };
+  return <PaymentScreen kind="customer" partyId={data.customerId} arrived={arrived} />;
+}
+
+export function PaymentScreen({ kind, partyId, arrived }: { kind: PartyKind; partyId: string | null; arrived?: Arrived }): ReactElement {
   const w = words[kind];
   const { api, back, replace, toast, changed } = useShop();
   const parties = useLoad<Record<string, Party[]>>(`/commerce/${kind}s`);
   const [chosen, setChosen] = useState(partyId);
   const owed = parties.data?.[`${kind}s`]?.find((p) => p.id === chosen)?.outstandingPaise ?? 0;
-  const [form, setForm] = useState<PaymentForm>(request ? { ...emptyPayment, mode: 'UPI', amount: rupeesText(request.amountPaise) } : emptyPayment);
+  const [form, setForm] = useState<PaymentForm>(arrived?.form ?? emptyPayment);
   const [dateOk, setDateOk] = useState(true);
   const [key] = useState(newIdempotencyKey);
   const [problem, setProblem] = useState('');
@@ -67,7 +90,7 @@ export function PaymentScreen({ kind, partyId, request }: { kind: PartyKind; par
     setSaving(true);
     try {
       const saved = await api<{ outstandingPaise?: number }>(w.api, {
-        method: 'POST', idempotencyKey: key, body: { [w.idField]: chosen, ...read.body, ...(request ? { paymentRequestId: request.id } : {}) },
+        method: 'POST', idempotencyKey: key, body: { [w.idField]: chosen, ...read.body, ...arrived?.ids },
       });
       toast(`${money(read.body.amountPaise)} ${w.done}`);
       changed();
@@ -82,10 +105,10 @@ export function PaymentScreen({ kind, partyId, request }: { kind: PartyKind; par
 
   return (
     <Page title={w.title} onBack={back}>
-      {request ? (
+      {arrived ? (
         <Card>
-          <Text style={ui.rowTitle}>{request.customerName}</Text>
-          <Text style={ui.muted}>QR for {money(request.amountPaise)} · {request.reference}</Text>
+          <Text style={ui.rowTitle}>{arrived.name}</Text>
+          <Text style={ui.muted}>{arrived.line}</Text>
         </Card>
       ) : (
         <PartyPicker kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); setProblem(''); }} />
@@ -94,14 +117,14 @@ export function PaymentScreen({ kind, partyId, request }: { kind: PartyKind; par
         <Field label="Amount (₹)" keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => put({ amount: t })} />
         {owed > 0 && <Btn label={`All ${money(owed)}`} onPress={() => put({ amount: rupeesText(owed) })} />}
         {chosen !== null && Boolean(amount) && <Text accessibilityLiveRegion="polite" style={ui.muted}>{balanceAfter(kind, owed, amount!)}</Text>}
-        {!request && <View style={styles.group}>
+        {!arrived?.byQr && <View style={styles.group}>
           <Text style={styles.label}>{w.how}</Text>
           <Choices label={w.how} even value={form.mode} options={PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_LABELS[m] }))} onChange={(mode) => put({ mode })} />
         </View>}
         {form.mode !== 'CASH' && <Field label="Reference number (if any)" maxLength={120} autoCorrect={false} value={form.reference} onChangeText={(t) => put({ reference: t })} />}
         <DatePicker label="Date" value={form.date} onChange={(date, ok) => { put({ date }); setDateOk(ok); }} />
       </Card>
-      {kind === 'customer' && !request && chosen && <QrOnPayment customerId={chosen} amountPaise={amount} owedPaise={owed} byUpi={form.mode === 'UPI'} onProblem={setProblem} />}
+      {kind === 'customer' && !arrived && chosen && <QrOnPayment customerId={chosen} amountPaise={amount} owedPaise={owed} byUpi={form.mode === 'UPI'} onProblem={setProblem} />}
       {problem !== '' && <Notice look="problem">{problem}</Notice>}
       <SubmitButton label="Save payment" busy={saving} onPress={() => void save()} />
       {rest !== null && <PromiseScreen customerId={chosen!} title={`${money(rest)} is still owed. When will they pay?`} owedPaise={rest} promise={null} onClose={leave} />}

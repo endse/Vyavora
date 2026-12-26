@@ -1,13 +1,19 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   AGENT_TOOLS,
+  ANSWER_STATUS_LABELS,
   CHANNEL_LABELS,
   COLLECT_GROUPS,
   COLLECT_GROUP_LABELS,
   LANGUAGE_LABELS,
   PAYMENT_REQUEST_LABELS,
+  answerTitle,
   collectNote,
   customerNumberText,
+  messageLine,
+  reminderStatusText,
+  skipText,
+  type AnswerStatus,
   type AssistantComponentId,
   type CollectGroup,
   type PaymentRequestStatus,
@@ -25,6 +31,9 @@ import { InventoryService } from '../commerce/inventory.service';
 import { ParityService } from '../commerce/parity.service';
 import { PaymentRequestsService } from '../commerce/payment-requests.service';
 import { StatementService } from '../commerce/statement.service';
+import { AnswersService } from '../messaging/answers.service';
+import { NotificationsService } from '../messaging/notifications.service';
+import { RemindersService } from '../messaging/reminders.service';
 import { AgentActionsService, WRITE_TOOL_ACTIONS } from './actions.service';
 import { rupees, type AgentContext, type RecordRef } from './agent-util';
 
@@ -48,6 +57,9 @@ export class AgentToolsService {
     @Inject(PaymentRequestsService) private readonly payments: PaymentRequestsService,
     @Inject(StatementService) private readonly statements: StatementService,
     @Inject(ReportsService) private readonly reports: ReportsService,
+    @Inject(RemindersService) private readonly reminders: RemindersService,
+    @Inject(AnswersService) private readonly answers: AnswersService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(AgentActionsService) private readonly actions: AgentActionsService,
   ) {}
 
@@ -79,10 +91,10 @@ export class AgentToolsService {
         refs: [{ type: 'action', id: prepared.id, label: prepared.preview.title }],
       };
     }
-    return this.read(ctx.businessId, toolId, args);
+    return this.read(ctx, toolId, args);
   }
 
-  private async read(businessId: string, toolId: string, args: Record<string, any>): Promise<ToolResult> {
+  private async read({ businessId, userId }: AgentContext, toolId: string, args: Record<string, any>): Promise<ToolResult> {
     const today = getCurrentIstDateString();
     const report = (id: string, label: string): RecordRef => ({ type: 'report', id, label });
     const matches = (query: string, ...fields: Array<string | null | undefined>) =>
@@ -235,6 +247,56 @@ export class AgentToolsService {
             ...shown.map((r): RecordRef => ({ type: 'customer', id: r.customerId, label: named(r.customerName, r.customerNumber) })),
             report('qr-payments', 'QR payments'),
           ],
+        };
+      }
+      case 'list_customer_messages': {
+        const { customer } = await this.parity.getCustomerDetail(businessId, args['customerId']);
+        const { messages } = await this.reminders.messages(businessId, customer.id);
+        const label = named(customer.displayName, customer.customerNumber);
+        const shown = messages.slice(0, 10);
+        return {
+          summary: shown.length
+            ? `Messages to ${label}, newest first: ${shown.map((m) => `${m.createdAt.slice(0, 10)} ${messageLine(m)}, ${rupees(m.amountPaise)}${m.why ? ` (${m.why})` : ''}`).join('; ')}.`
+            : `No messages to ${label} yet.`,
+          componentId: 'CustomerLedger',
+          payload: { messages: shown },
+          refs: [{ type: 'customer', id: customer.id, label }],
+        };
+      }
+      case 'explain_reminder_status': {
+        const { customer } = await this.parity.getCustomerDetail(businessId, args['customerId']);
+        const { status } = await this.reminders.messages(businessId, customer.id);
+        const label = named(customer.displayName, customer.customerNumber);
+        return {
+          summary: `${label} owes ${rupees(status.duePaise)}. ${reminderStatusText(status)} By hand: ${status.byHand.send ? `can go now by ${CHANNEL_LABELS[status.channel!]}.` : skipText(status.byHand)} ${status.sentCount} of at most ${status.maxCount} reminders sent for this due.`,
+          componentId: 'CustomerLedger',
+          payload: { ...status },
+          refs: [{ type: 'customer', id: customer.id, label }],
+        };
+      }
+      case 'list_customer_answers': {
+        const status = (args['status'] ?? 'WAITING') as AnswerStatus;
+        const { answers } = await this.answers.list(businessId, { status, ...(args['customerId'] ? { customerId: args['customerId'] } : {}) });
+        const shown = answers.slice(0, 10);
+        return {
+          summary: shown.length
+            ? `${answers.length} customer ${answers.length === 1 ? 'answer' : 'answers'}, ${ANSWER_STATUS_LABELS[status].toLowerCase()}: ${shown
+                .map((a) => `${answerTitle(a)} (${customerNumberText(a.customerNumber)}${a.proofCount || a.upiReference ? ', proof added' : ''})`)
+                .join('; ')}${answers.length > shown.length ? `; and ${answers.length - shown.length} more` : ''}.${status === 'WAITING' ? ' A person has to check the bank or UPI app.' : ''}`
+            : `No customer answers: ${ANSWER_STATUS_LABELS[status].toLowerCase()}.`,
+          componentId: 'CustomerLedger',
+          payload: { status, answers: shown },
+          refs: shown.map((a): RecordRef => ({ type: 'customer', id: a.customerId, label: named(a.customerName, a.customerNumber) })),
+        };
+      }
+      case 'list_notifications': {
+        const { unread, notifications } = await this.notifications.list({ businessId, userId });
+        const shown = notifications.slice(0, 10);
+        return {
+          summary: shown.length ? `${unread} not read. Newest first: ${shown.map((n) => n.title).join('; ')}.` : 'No notifications.',
+          componentId: 'CustomerLedger',
+          payload: { unread, notifications: shown },
+          refs: [],
         };
       }
       case 'get_receivables_ageing': {

@@ -28,12 +28,14 @@ import { SalesService } from './sales.service';
 import { ShopReportsService } from './shop-reports.service';
 import { StatementService } from './statement.service';
 import { StockService } from './stock.service';
+import { UnpaidBillsService } from './unpaid-bills.service';
 
 @Module({
   imports: [AccountingModule, BusinessModule],
   controllers: [CommerceController, PurchasesController, BooksController, PaymentRequestsController, DevSeederController],
   providers: [
     BillService,
+    UnpaidBillsService,
     CollectionsService,
     PaymentRequestsService,
     StatementService,
@@ -57,6 +59,8 @@ import { StockService } from './stock.service';
     ParityService,
   ],
   exports: [
+    UnpaidBillsService,
+    ShopReportsService,
     CollectionsService,
     PaymentRequestsService,
     PurchasesService,

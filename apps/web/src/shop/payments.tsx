@@ -1,5 +1,5 @@
 import { useRouter } from 'next/navigation';
-import { PAYMENT_LABELS, PAYMENT_MODES, balanceAfter, emptyPayment, parseRupees, readPayment, rupeesText, saveFailure, type CustomerPromise, type PaymentForm, type PaymentRequest } from '@vyavora/contracts';
+import { PAYMENT_LABELS, PAYMENT_MODES, answerTitle, balanceAfter, emptyPayment, parseRupees, paymentFrom, readPayment, rupeesText, saveFailure, type AnswerToCheck, type CustomerPromise, type PaymentForm, type PaymentRequest } from '@vyavora/contracts';
 import { useState } from 'react';
 import { ApiClientError, newIdempotencyKey } from '@/lib/api-client';
 import { todayIst } from '@/lib/dates';
@@ -19,14 +19,40 @@ const words = {
   supplier: { title: 'Pay supplier', path: '/suppliers', api: '/commerce/payments/made', idField: 'supplierId', done: 'Payment saved', owed: 'You owe' },
 };
 
+/** What the money came for: a QR, or something a customer said on the payment page. */
+interface Arrived {
+  customerId: string;
+  name: string;
+  line: string;
+  form: PaymentForm;
+  /** Money by a QR is always UPI. */
+  byQr: boolean;
+  ids: { paymentRequestId: string } | { answerId: string };
+  back: string;
+}
+
 /** Money arrived: the usual form, filled in from the QR. What is saved is what really came. */
 export function ArrivedPage({ id }: { id: string }) {
   const { data, error, reload } = useLoad<PaymentRequest>(`/commerce/payment-requests/${id}`);
-  if (data) return <PaymentPage kind="customer" partyId={data.customerId} request={data} />;
-  return <Page title="Receive payment" back={{ href: '/payments/requests', label: 'All QR payments' }}><Loading error={error} onRetry={reload} /></Page>;
+  if (!data) return <Page title="Receive payment" back={{ href: '/payments/requests', label: 'All QR payments' }}><Loading error={error} onRetry={reload} /></Page>;
+  const arrived: Arrived = {
+    customerId: data.customerId, name: data.customerName, line: `QR for ${money(data.amountPaise)} · ${data.reference}`,
+    form: { ...emptyPayment, mode: 'UPI', amount: rupeesText(data.amountPaise) }, byQr: true, ids: { paymentRequestId: id }, back: `/payments/requests/${id}`,
+  };
+  return <PaymentPage kind="customer" partyId={data.customerId} arrived={arrived} />;
 }
 
-export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; partyId?: string; request?: PaymentRequest }) {
+/** The same, from what a customer said. */
+export function AnswerArrivedPage({ id }: { id: string }) {
+  const { data, error, reload } = useLoad<AnswerToCheck>(`/commerce/answers/${id}`);
+  if (!data) return <Page title="Receive payment" back={{ href: '/answers', label: 'Customer answers' }}><Loading error={error} onRetry={reload} /></Page>;
+  const arrived: Arrived = {
+    customerId: data.customerId, name: data.customerName, line: answerTitle(data), form: paymentFrom(data), byQr: data.kind === 'PAID', ids: { answerId: id }, back: `/answers/${id}`,
+  };
+  return <PaymentPage kind="customer" partyId={data.customerId} arrived={arrived} />;
+}
+
+export function PaymentPage({ kind, partyId, arrived }: { kind: PartyKind; partyId?: string; arrived?: Arrived }) {
   const w = words[kind];
   const { api, pushToast } = useShop();
   const router = useRouter();
@@ -34,7 +60,7 @@ export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; party
   const [chosen, setChosen] = useState(partyId ?? null);
   const parties = useLoad<Record<string, Party[]>>(`/commerce/${kind}s`);
   const owed = parties.data?.[`${kind}s`]?.find((p) => p.id === chosen)?.outstandingPaise ?? 0;
-  const [form, setForm] = useState<PaymentForm>(request ? { ...emptyPayment, mode: 'UPI', amount: rupeesText(request.amountPaise) } : emptyPayment);
+  const [form, setForm] = useState<PaymentForm>(arrived?.form ?? emptyPayment);
   const [key] = useState(newIdempotencyKey);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
@@ -65,7 +91,7 @@ export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; party
     setSaving(true);
     try {
       const saved = await api<{ number: string; outstandingPaise?: number }>(w.api, {
-        method: 'POST', idempotencyKey: key, body: { [w.idField]: chosen, ...read.body, ...(request ? { paymentRequestId: request.id } : {}) },
+        method: 'POST', idempotencyKey: key, body: { [w.idField]: chosen, ...read.body, ...arrived?.ids },
       });
       pushToast(w.done, `${money(read.body.amountPaise)} · ${saved.number}`, 'success');
       if (kind === 'customer' && (saved.outstandingPaise ?? 0) > 0) await askForRest(saved.outstandingPaise!);
@@ -77,7 +103,7 @@ export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; party
   };
 
   return (
-    <Page title={w.title} back={request ? { href: `/payments/requests/${request.id}`, label: 'Back' } : chosen ? { href: `${w.path}/${chosen}`, label: 'Back' } : { href: '/', label: 'Home' }}>
+    <Page title={w.title} back={arrived ? { href: arrived.back, label: 'Back' } : chosen ? { href: `${w.path}/${chosen}`, label: 'Back' } : { href: '/', label: 'Home' }}>
       <form
         noValidate
         className="grid max-w-[620px] gap-4"
@@ -86,10 +112,10 @@ export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; party
           void save();
         }}
       >
-        {request ? (
+        {arrived ? (
           <Card>
-            <p className="m-0 text-[17px] font-semibold">{request.customerName}</p>
-            <p className="m-0 text-[15px] text-muted">QR for {money(request.amountPaise)} · {request.reference}</p>
+            <p className="m-0 text-[17px] font-semibold">{arrived.name}</p>
+            <p className="m-0 text-[15px] text-muted">{arrived.line}</p>
           </Card>
         ) : (
           <PartyPicker kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); }} />
@@ -100,7 +126,7 @@ export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; party
             {owed > 0 && <Btn className="h-12" onClick={() => put({ amount: rupeesText(owed) })}>All {money(owed)}</Btn>}
           </div>
           {chosen && Boolean(amount) && <p role="status" className="m-0 mt-2 text-[15px] text-muted">{balanceAfter(kind, owed, amount!)}</p>}
-          {!request && (
+          {!arrived?.byQr && (
             <>
               <p className="m-0 mb-1.5 mt-4 text-[15px] font-medium">{kind === 'customer' ? 'Received by' : 'Paid by'}</p>
               <Pills label="Payment mode" options={PAYMENT_MODES.map((m) => [m, PAYMENT_LABELS[m]] as const)} value={form.mode} onChange={(mode) => put({ mode })} />
@@ -111,7 +137,7 @@ export function PaymentPage({ kind, partyId, request }: { kind: PartyKind; party
             {form.mode !== 'CASH' && <Field label="Reference number (if any)" value={form.reference} maxLength={120} onChange={(e) => put({ reference: e.target.value })} />}
           </div>
         </Card>
-        {kind === 'customer' && !request && chosen && <QrOnPayment customerId={chosen} amountPaise={amount} owedPaise={owed} byUpi={form.mode === 'UPI'} onProblem={setProblem} />}
+        {kind === 'customer' && !arrived && chosen && <QrOnPayment customerId={chosen} amountPaise={amount} owedPaise={owed} byUpi={form.mode === 'UPI'} onProblem={setProblem} />}
         {problem && <Notice look="problem">{problem}</Notice>}
         <Btn type="submit" look="primary" big disabled={saving}>{saving ? 'Saving…' : kind === 'customer' ? 'Save payment' : 'Save payment to supplier'}</Btn>
       </form>

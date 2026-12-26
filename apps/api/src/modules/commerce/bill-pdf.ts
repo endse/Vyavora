@@ -1,5 +1,5 @@
 import type { BillPaper } from '@vyavora/contracts';
-import { MUTED, formatDate, formatDecimal, formatMoney, startPdf, type Column, type PrintedQr, type Seller } from './pdf-layout';
+import { MUTED, formatDate, formatDecimal, formatMoney, startPdf, type Column, type Pdf, type PrintedQr, type Seller } from './pdf-layout';
 
 export interface BillLine {
   description: string;
@@ -58,9 +58,13 @@ export function taxSummary(lines: BillLine[]) {
 }
 
 export function renderBillPdf(bill: BillData, paper: BillPaper): Promise<Buffer> {
-  const { at, margin, width, size, rule, block, newPageIfNeeded, table, heading, payByQr, finish } = startPdf({
-    title: `${bill.seller.name} ${bill.invoiceNumber}`, paper, footer: bill.invoiceNumber, trialCopy: bill.trialCopy,
-  });
+  const pdf = startPdf({ title: `${bill.seller.name} ${bill.invoiceNumber}`, paper, footer: bill.invoiceNumber, trialCopy: bill.trialCopy });
+  drawBill(pdf, bill);
+  return pdf.finish();
+}
+
+/** One whole bill, from where the paper is now. */
+export function drawBill({ at, margin, width, size, rule, block, newPageIfNeeded, table, heading, payByQr }: Pdf, bill: BillData): void {
   heading(bill.seller, billTitle(bill));
 
   // Buyer on the left, bill details on the right
@@ -158,6 +162,4 @@ export function renderBillPdf(bill: BillData, paper: BillPaper): Promise<Buffer>
   newPageIfNeeded(size * 6);
   at.y = block(`For ${bill.seller.legalName}`, margin + half, at.y + 6, half, { align: 'right' });
   block('Authorised signatory', margin + half, at.y + size * 2, half, { colour: MUTED, align: 'right' });
-
-  return finish();
 }

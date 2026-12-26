@@ -1,10 +1,11 @@
 import { HIDDEN_AMOUNT, greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
-import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react-native';
+import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, HandCoins, IndianRupee, MessageCircleQuestion, PackageMinus, QrCode, ReceiptText, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { BillRow, type BillSummary } from './bills';
 import { useCountUp } from './motion';
+import { BellBtn } from './notifications';
 import type { List } from './navigation';
 import { usePaperWaiting, usePhotographPaper } from './paper-bills';
 import { keepHidden, savedHidden } from './prefs';
@@ -12,6 +13,7 @@ import { Btn, Header, IconBtn, Loading, Nothing, Notice, money, styles as ui } f
 import { useLoad, useShop, type Route } from './use-shop';
 
 const NEEDS: Record<Need['id'], { icon: LucideIcon; route: Route | List }> = {
+  answers: { icon: MessageCircleQuestion, route: { name: 'answers' } },
   paper: { icon: Camera, route: { name: 'paper-bills' } },
   collect: { icon: HandCoins, route: 'collect' },
   qr: { icon: QrCode, route: { name: 'qr-payments' } },
@@ -38,6 +40,7 @@ export function HomeScreen(): ReactElement {
   return (
     <View style={ui.page}>
       <Header title={session.businessName}>
+        <BellBtn />
         <IconBtn
           icon={hidden ? Eye : EyeOff}
           label={hidden ? 'Show amounts' : 'Hide amounts'}
@@ -82,7 +85,8 @@ export function HomeScreen(): ReactElement {
             <Text accessibilityRole="header" style={ui.heading}>Needs you</Text>
             <View style={ui.list}>
               {needs.map((need, i) => {
-                const { icon: Icon, route } = NEEDS[need.id];
+                const { icon: Icon, route: usual } = NEEDS[need.id];
+                const route = need.id === 'day' ? { name: 'day-end' as const, date: need.date } : need.id === 'answers' && need.answerId ? { name: 'answer' as const, id: need.answerId } : usual;
                 return (
                   <Pressable
                     key={need.id}
@@ -90,7 +94,7 @@ export function HomeScreen(): ReactElement {
                     accessibilityLabel={need.text}
                     android_ripple={{ color: palette.surface2 }}
                     style={[styles.need, i > 0 && styles.divided]}
-                    onPress={() => (need.id === 'day' ? go({ name: 'day-end', date: need.date }) : typeof route === 'string' ? goList(route) : go(route))}
+                    onPress={() => (typeof route === 'string' ? goList(route) : go(route))}
                   >
                     <Icon size={22} color={palette.amber} />
                     <Text style={[ui.rowTitle, ui.fill]}>{need.text}</Text>

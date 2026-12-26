@@ -82,11 +82,11 @@ export const UPI_CHECK_PAISE = 100;
 
 // --- Requests ---
 
-export const PAYMENT_REQUEST_STATUSES = ['WAITING', 'ARRIVED', 'NOT_RECEIVED', 'REPLACED', 'CANCELLED'] as const;
+export const PAYMENT_REQUEST_STATUSES = ['WAITING', 'SAID_PAID', 'ARRIVED', 'NOT_RECEIVED', 'REPLACED', 'CANCELLED'] as const;
 export const PaymentRequestStatusSchema = z.enum(PAYMENT_REQUEST_STATUSES);
 export type PaymentRequestStatus = z.infer<typeof PaymentRequestStatusSchema>;
 export const PAYMENT_REQUEST_LABELS: Record<PaymentRequestStatus, string> = {
-  WAITING: 'Waiting', ARRIVED: 'Money arrived', NOT_RECEIVED: 'Not received', REPLACED: 'Replaced by a new QR', CANCELLED: 'Cancelled',
+  WAITING: 'Waiting', SAID_PAID: 'Customer says paid', ARRIVED: 'Money arrived', NOT_RECEIVED: 'Not received', REPLACED: 'Replaced by a new QR', CANCELLED: 'Cancelled',
 };
 
 export const CreatePaymentRequestSchema = z
@@ -120,12 +120,17 @@ export interface PaymentRequest {
   closedAt: string | null;
   /** The payment that closed it. */
   receiptNumber: string | null;
+  /** What the customer said about it on the payment page. */
+  answerId: string | null;
 }
 
 /** A QR ready to show: a picture as a data address. */
 export interface PaymentQr { qr: string; amountPaise: number }
 /** `qr` is null once nobody should pay by it: it is closed, or was made for a UPI ID the shop no longer uses. */
 export type PaymentRequestWithQr = PaymentRequest & { qr: string | null };
+
+/** Someone still has to look whether its money arrived. */
+export const isToCheck = (status: PaymentRequestStatus): boolean => status === 'WAITING' || status === 'SAID_PAID';
 
 /** Money can still arrive on a QR that was replaced or cancelled, so only a recorded payment is final. */
 export const canStillArrive = (status: PaymentRequestStatus): boolean => status !== 'ARRIVED';

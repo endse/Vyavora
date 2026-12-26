@@ -28,9 +28,9 @@ import { businessCustomers, customerConsents, customerNotificationPreferences, c
 import { parseWithZod } from '../accounting/accounting.types';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { outstandingByPartyInTx } from './counterparties.service';
-import { ShopReportsService } from './shop-reports.service';
+import { ShopReportsService, type OpenParty } from './shop-reports.service';
 
-type Customer = typeof businessCustomers.$inferSelect;
+export type Customer = typeof businessCustomers.$inferSelect;
 interface Actor {
   businessId: string;
   actorId: string;
@@ -39,6 +39,17 @@ interface Actor {
 
 const invalid = (message: string) => new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, message);
 const contactFor = (customer: Customer, channel: ReminderChannel) => (channel === 'EMAIL' ? customer.email : customer.phone);
+
+/** How much is owed, how much of it is late, and the next date. */
+export function dueDates({ dues }: Pick<OpenParty, 'dues'>, today: string) {
+  const late = dues.filter((d) => d.dueDate < today);
+  return {
+    duePaise: dues.reduce((sum, d) => sum + d.paise, 0),
+    latePaise: late.reduce((sum, d) => sum + d.paise, 0),
+    daysLate: Math.max(0, ...late.map((d) => d.days)),
+    nextDate: dues.find((d) => d.dueDate >= today)?.dueDate ?? null,
+  };
+}
 
 /** Who to collect from, when they said they would pay, and how the shop may reach them. */
 @Injectable()
@@ -49,7 +60,7 @@ export class CollectionsService {
     @Inject(ShopReportsService) private readonly reports: ShopReportsService,
   ) {}
 
-  private async customerInTx(tx: DbTransaction, businessId: string, customerId: string, lock = false): Promise<Customer> {
+  async customerInTx(tx: DbTransaction, businessId: string, customerId: string, lock = false): Promise<Customer> {
     const query = tx
       .select()
       .from(businessCustomers)
@@ -82,7 +93,7 @@ export class CollectionsService {
     );
   }
 
-  private async contactInTx(tx: DbTransaction, customer: Customer): Promise<ContactSettings> {
+  async contactInTx(tx: DbTransaction, customer: Customer): Promise<ContactSettings> {
     const { businessId, id: customerId } = customer;
     const [saved] = await tx
       .select()
@@ -162,7 +173,7 @@ export class CollectionsService {
   // --- Promises ---
 
   /** Each customer's latest promise, and whether they kept it. */
-  private async promisesInTx(tx: DbTransaction, businessId: string, today: string, customerId?: string): Promise<Map<string, CustomerPromise>> {
+  async promisesInTx(tx: DbTransaction, businessId: string, today: string, customerId?: string): Promise<Map<string, CustomerPromise>> {
     const res = await tx.execute(sql`
       WITH latest AS (
         SELECT DISTINCT ON (customer_id) id, customer_id, promised_on, amount_paise, note, created_at
@@ -176,6 +187,9 @@ export class CollectionsService {
         FROM subledger_documents d
         WHERE d.business_id = ${businessId} AND d.ledger_type = 'AR' AND d.party_id = p.customer_id
           AND d.doc_type IN ('RECEIPT', 'CREDIT_NOTE', 'CANCELLATION', 'REFUND') AND d.created_at > p.created_at
+          -- Money they had already told us about is not part of what they promised after it.
+          AND NOT EXISTS (SELECT 1 FROM customer_answers a WHERE a.business_id = d.business_id
+            AND a.receipt_document_id = d.id AND a.created_at < p.created_at)
       ), 0) AS settled
       FROM latest p WHERE p.promised_on IS NOT NULL
     `);
@@ -252,6 +266,20 @@ export class CollectionsService {
     });
   }
 
+  /** The date a customer chose on the payment page, for everything they have not already said they paid. */
+  async promiseByCustomerInTx(tx: DbTransaction, by: { businessId: string; linkId: string; correlationId: string }, customerId: string, promisedOn: string, amountPaise: number): Promise<string> {
+    const { businessId, linkId, correlationId } = by;
+    const [row] = await tx
+      .insert(customerPromises)
+      .values({ businessId, customerId, promisedOn, amountPaise: paiseToBigint(amountPaise), setBy: 'CUSTOMER' })
+      .returning();
+    await this.audit.record(tx, {
+      businessId, actorType: 'SYSTEM', action: 'CUSTOMER_PROMISE_RECORDED', entityType: 'customer_promise', entityId: row!.id,
+      source: 'payment_page', correlationId, metadata: { customerId, promisedOn, amountPaise, linkId },
+    });
+    return row!.id;
+  }
+
   // --- Who to collect from ---
 
   async collect(businessId: string, today = getCurrentIstDateString()): Promise<CollectList> {
@@ -271,17 +299,12 @@ export class CollectionsService {
     const rows: CollectRow[] = [];
     for (const party of parties) {
       if (party.dues.length === 0) continue;
-      const late = party.dues.filter((d) => d.dueDate < today);
-      const next = party.dues.find((d) => d.dueDate >= today);
       const row = {
         customerId: party.partyId,
         customerNumber: extra.numbers.get(party.partyId)!,
         name: party.name,
         phone: party.phone,
-        duePaise: party.dues.reduce((sum, d) => sum + d.paise, 0),
-        latePaise: late.reduce((sum, d) => sum + d.paise, 0),
-        daysLate: Math.max(0, ...late.map((d) => d.days)),
-        nextDate: next?.dueDate ?? null,
+        ...dueDates(party, today),
         promise: extra.promises.get(party.partyId) ?? null,
       };
       rows.push({ ...row, group: collectGroup(row, today) });

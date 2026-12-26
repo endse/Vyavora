@@ -98,6 +98,8 @@ function statusToErrorCode(status: number): ErrorCode {
       return ErrorCodes.NOT_FOUND;
     case HttpStatus.CONFLICT:
       return ErrorCodes.CONFLICT;
+    case HttpStatus.TOO_MANY_REQUESTS:
+      return ErrorCodes.TOO_MANY_REQUESTS;
     default:
       return ErrorCodes.INTERNAL_ERROR;
   }

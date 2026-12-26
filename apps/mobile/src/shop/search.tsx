@@ -15,6 +15,7 @@ const PAGES: Record<QuickPage, Route | List> = {
   receive: { name: 'payment', kind: 'customer' },
   collect: 'collect',
   'qr-payments': { name: 'qr-payments' },
+  answers: { name: 'answers' },
   'new-purchase': { name: 'new-purchase', kind: 'BILL' },
   'new-expense': { name: 'new-expense' },
   'day-end': { name: 'day-end' },

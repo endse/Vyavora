@@ -38,7 +38,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Add a customer | Yes | Yes | 3 | Also from inside a bill. |
 | Edit a customer: address, GSTIN, credit limit, email, usual days to pay | Yes | Yes | 3 | Email and usual days to pay came with Dues 1. |
 | Tell apart customers with the same name | Yes | Yes | Dues 1 | Each has a number such as C-0042. A similar name asks first. |
-| Record how a customer agreed to get reminders | Yes | Yes | Dues 1 | Nothing is sent yet; sending is Dues 3. |
+| Record how a customer agreed to get reminders | Yes | Yes | Dues 1 | Reminders go only by the ways recorded here. |
 | See a customer's bills, returns and payments with the balance after each | Yes | Yes | B | |
 | See suppliers | Yes | Yes | 3 | |
 | Add and edit a supplier | Yes | Yes | 3 |  |
@@ -65,6 +65,13 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Show a customer a UPI QR with the exact amount | Yes | Yes | Dues 2 | From Receive payment, a saved bill and a new bill. Still to be tried in the main UPI apps. |
 | Record that a QR's money arrived, or did not | Yes | Yes | Dues 2 | QR payments, from Collect dues and Today. Records one payment only, and asks when the rest will come. |
 | UPI QR on an unpaid bill's PDF and on a statement | Yes | Yes | Dues 2 | Not on trial copies. Says which day the amount is from. |
+| Set the shop's rules for reminders | Yes | Yes | Dues 3 | In Settings. Only a test list gets anything until live sending is on. No message has really been sent yet. |
+| Send a reminder now, to one customer or to all who are due | Yes | Yes | Dues 3 | Shows what each one gets before it goes. |
+| See messages to a customer, pause reminders, switch off payment links | Yes | Yes | Dues 3 | On the customer's page. |
+| PDF of all unpaid bills | Yes | Yes | Dues 3 | Its total equals what the customer owes. |
+| Check and settle what a customer said on the payment page, with their proof | Yes | Yes | Dues 3 | From Today, Collect dues, the bell or a notification. Never enters money by itself. |
+| Bell with notifications, and quiet hours | Yes | Yes | Dues 3 | |
+| Push notification on the phone | No | Built, not proved | Dues 3 | Waits for the shop's Firebase project. Browser push is not planned yet. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 
 ## Purchases and stock

@@ -1,3 +1,4 @@
+import { answerNeed, type CustomerAnswer } from './answers.js';
 import { partyLine, partyText } from './collections.js';
 import { countPaperBills, searchByWords, searchItems, showDay, type ShopItem } from './shop-billing.js';
 import { dayBefore } from './shop-purchasing.js';
@@ -17,25 +18,33 @@ export interface TodayFigures {
     toCollectCount?: number | null;
     /** Payment QRs nobody has said about yet whether the money arrived. */
     paymentsToCheckCount?: number | null;
+    /** What customers said on the payment page that nobody has settled. */
+    answersToSettleCount?: number | null;
   };
   /** Bills dated today, before any returns. */
   today?: { date: string; billCount: number; totalPaise: number; creditPaise: number } | null;
   /** From today's bills and from customers paying old dues, as Day end counts it. */
   moneyIn?: { totalPaise: number; cashPaise: number; bankPaise: number } | null;
+  /** The oldest of those answers. */
+  firstAnswer?: Pick<CustomerAnswer, 'id' | 'customerName' | 'kind' | 'amountPaise'> | null;
   /** An earlier day that still has to be closed, or closed again. */
   dayToClose?: { date: string; status: 'OPEN' | 'CHANGED' } | null;
 }
 
 export type Need =
   | { id: 'paper' | 'collect' | 'qr' | 'count' | 'low'; text: string }
-  | { id: 'day'; text: string; date: string };
+  | { id: 'day'; text: string; date: string }
+  /** `answerId` when there is just one. */
+  | { id: 'answers'; text: string; answerId: string | null };
 
 /** What waits for the owner, most pressing first. Paper bills also count those only this device has. */
 export function needsYou(figures: TodayFigures, paperBills: number): Need[] {
-  const { kpis, dayToClose, today } = figures;
+  const { kpis, dayToClose, today, firstAnswer = null } = figures;
   const counts = kpis.pendingStocktakeCount ?? 0;
   const low = kpis.runningLowCount ?? 0;
   const needs: Need[] = [];
+  const answers = kpis.answersToSettleCount ?? 0;
+  if (answers > 0) needs.push({ id: 'answers', text: answerNeed(answers, firstAnswer), answerId: answers === 1 ? (firstAnswer?.id ?? null) : null });
   if (paperBills > 0) needs.push({ id: 'paper', text: `${countPaperBills(paperBills)} to complete` });
   const qr = kpis.paymentsToCheckCount ?? 0;
   if (qr > 0) needs.push({ id: 'qr', text: `${qr} QR ${qr === 1 ? 'payment' : 'payments'} to check` });
@@ -65,6 +74,7 @@ export const QUICK_PAGES = [
   { id: 'receive', title: 'Receive payment', also: 'money customer paid dues' },
   { id: 'collect', title: 'Collect dues', also: 'late udhaar promise reminder khata' },
   { id: 'qr-payments', title: 'QR payments', also: 'upi money arrived check scan' },
+  { id: 'answers', title: 'Customer answers', also: 'paid proof screenshot wrong amount check' },
   { id: 'new-purchase', title: 'Add purchase', also: 'buy supplier bill' },
   { id: 'new-expense', title: 'Add expense', also: 'spend rent salary' },
   { id: 'day-end', title: 'Day end', also: 'close the day cash drawer count' },

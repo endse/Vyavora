@@ -17,5 +17,8 @@ export * from './day-end.js';
 export * from './shop-reports.js';
 export * from './collections.js';
 export * from './upi.js';
+export * from './messaging.js';
+export * from './answers.js';
+export * from './notifications.js';
 export * from './today.js';
 export * from './touches.js';

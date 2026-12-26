@@ -1,5 +1,5 @@
 import {
-  PAYMENT_REQUEST_LABELS, QR_WORDS, canStillArrive, customerNumberText, parseRupees, upiLimitNote, whenAsked,
+  PAYMENT_REQUEST_LABELS, QR_WORDS, canStillArrive, customerNumberText, isToCheck, parseRupees, upiLimitNote, whenAsked,
   type PaymentQr, type PaymentRequest, type PaymentRequestWithQr, type ShopUpi, type ShopUpiDto,
 } from '@vyavora/contracts';
 import { Camera, Check, Images, QrCode } from 'lucide-react-native';
@@ -105,8 +105,8 @@ export function QrPaymentsScreen(): ReactElement {
   const { back, go } = useShop();
   const { data, error, reload } = useLoad<{ requests: PaymentRequest[] }>('/commerce/payment-requests');
   const upi = useUpi();
-  const waiting = data?.requests.filter((r) => r.status === 'WAITING') ?? [];
-  const closed = data?.requests.filter((r) => r.status !== 'WAITING') ?? [];
+  const waiting = data?.requests.filter((r) => isToCheck(r.status)) ?? [];
+  const closed = data?.requests.filter((r) => !isToCheck(r.status)) ?? [];
   return (
     <Page title="QR payments" onBack={back}>
       {!data ? (
@@ -152,7 +152,8 @@ function Line({ request: r }: { request: PaymentRequest }): ReactElement {
       title={nameOf(r)}
       sub={[whenAsked(r.createdAt), r.invoiceNumber, r.status !== 'WAITING' && PAYMENT_REQUEST_LABELS[r.status]].filter(Boolean).join(' · ')}
       right={money(r.amountPaise)}
-      onPress={() => go({ name: 'qr-payment', id: r.id })}
+      // What the customer sent with it shows on the answer's own page.
+      onPress={() => go(r.status === 'SAID_PAID' && r.answerId ? { name: 'answer', id: r.answerId } : { name: 'qr-payment', id: r.id })}
     />
   );
 }
@@ -194,6 +195,7 @@ export function QrPaymentScreen({ id }: { id: string }): ReactElement {
     });
   };
   const waiting = request?.status === 'WAITING';
+  const toCheck = request !== null && isToCheck(request.status);
 
   return (
     <Page title="QR payment" onBack={back}>
@@ -219,10 +221,11 @@ export function QrPaymentScreen({ id }: { id: string }): ReactElement {
           {problem !== '' && <Notice look="problem">{problem}</Notice>}
           {canStillArrive(request.status) && (
             <>
-              <Btn label="Money arrived" icon={Check} look={waiting ? 'primary' : 'secondary'} big onPress={() => go({ name: 'qr-arrived', id })} />
-              <Text style={ui.muted}>{waiting ? QR_WORDS.check : QR_WORDS.late}</Text>
+              <Btn label="Money arrived" icon={Check} look={toCheck ? 'primary' : 'secondary'} big onPress={() => go({ name: 'qr-arrived', id })} />
+              <Text style={ui.muted}>{toCheck ? QR_WORDS.check : QR_WORDS.late}</Text>
             </>
           )}
+          {request.status === 'SAID_PAID' && request.answerId && <Btn label="See what they sent" onPress={() => go({ name: 'answer', id: request.answerId! })} />}
           {waiting && (
             <>
               <View style={ui.pair}>

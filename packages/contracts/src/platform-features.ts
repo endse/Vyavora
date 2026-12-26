@@ -11,6 +11,8 @@ export const ATTACHMENT_ENTITY_TYPES = [
   'EXPENSE',
   'GRN',
   'PHOTO_BILL',
+  /** What a customer added on the payment page. */
+  'PAYMENT_CLAIM',
 ] as const;
 export const AttachmentEntityTypeSchema = z.enum(ATTACHMENT_ENTITY_TYPES);
 export type AttachmentEntityType = z.infer<typeof AttachmentEntityTypeSchema>;

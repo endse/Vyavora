@@ -14,6 +14,8 @@ import {
   CreateAttachmentBase64Schema,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_PROOFS,
+  PROOF_MIME_TYPES,
   UploadAttachmentSchema,
   type AttachmentEntityType,
 } from '@vyavora/contracts';
@@ -35,6 +37,7 @@ const DOCUMENTS: Record<AttachmentEntityType, { table: string; read: string; wri
   SUPPLIER_BILL: { table: 'supplier_bills', read: 'commerce.procurement.read', write: 'commerce.procurement.write' },
   GRN: { table: 'goods_receipts', read: 'commerce.procurement.read', write: 'commerce.procurement.write' },
   EXPENSE: { table: 'expenses', read: 'commerce.expenses.read', write: 'commerce.expenses.write' },
+  PAYMENT_CLAIM: { table: 'customer_answers', read: 'accounting.reports.read', write: 'accounting.subledger.write' },
 };
 
 export interface FileCaller {
@@ -119,6 +122,7 @@ export class StorageService {
     entityType: AttachmentEntityType,
     entityId: string,
     sha256Hex: string,
+    most = MAX_ATTACHMENTS_PER_DOCUMENT,
   ): Promise<Attachment | null> {
     const status = entityType === 'PHOTO_BILL' ? sql`status` : sql`NULL`;
     const found = await tx.execute(sql`
@@ -143,8 +147,8 @@ export class StorageService {
       );
     const same = files.find((f) => f.sha256Hex === sha256Hex);
     if (same) return same;
-    if (files.length >= MAX_ATTACHMENTS_PER_DOCUMENT) {
-      throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, `A bill can have up to ${MAX_ATTACHMENTS_PER_DOCUMENT} files`);
+    if (files.length >= most) {
+      throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, entityType === 'PAYMENT_CLAIM' ? `Up to ${most} photos can be added` : `A bill can have up to ${most} files`);
     }
     return null;
   }
@@ -153,21 +157,36 @@ export class StorageService {
     caller: FileCaller,
     input: { entityType: AttachmentEntityType; entityId: string; fileName: string; bytes: Buffer },
   ) {
-    const { businessId, actorId, correlationId } = caller;
+    requireAccess(caller, input.entityType, 'write');
+    return this.serialize(await this.keep(caller, input));
+  }
+
+  /** A photo a customer adds on the payment page as proof. The page can add one but never show it back. */
+  async addProof(by: { businessId: string; linkId: string; correlationId: string }, answerId: string, file: { fileName: string; bytes: Buffer }): Promise<void> {
+    await this.keep(by, { entityType: 'PAYMENT_CLAIM', entityId: answerId, ...file });
+  }
+
+  private async keep(
+    by: { businessId: string; correlationId: string } & ({ actorId: string } | { linkId: string }),
+    input: { entityType: AttachmentEntityType; entityId: string; fileName: string; bytes: Buffer },
+  ): Promise<Attachment> {
+    const { businessId, correlationId } = by;
+    const [actorId, linkId] = 'linkId' in by ? [null, by.linkId] : [by.actorId, null];
+    const most = linkId ? MAX_PROOFS : MAX_ATTACHMENTS_PER_DOCUMENT;
     const { entityType, entityId, bytes } = input;
-    requireAccess(caller, entityType, 'write');
     if (bytes.length === 0) throw badFile('The file is empty');
     if (bytes.length > MAX_ATTACHMENT_BYTES) throw badFile('The file is larger than 10 MB');
     const mimeType = sniffFileType(bytes);
+    if (linkId && !(PROOF_MIME_TYPES as readonly unknown[]).includes(mimeType)) throw badFile('Only JPEG, PNG and WebP photos can be added');
     if (!mimeType) throw badFile('Only JPEG, PNG and WebP photos and PDF files can be added');
     const fileName = input.fileName.trim().slice(0, 240) || 'file';
     const sha256Hex = crypto.createHash('sha256').update(bytes).digest('hex');
 
     // Asked before storing, so a refused file is never written, and again below under the lock.
     const present = await this.db.withTenant(businessId, (tx) =>
-      this.openDocumentInTx(tx, businessId, entityType, entityId, sha256Hex),
+      this.openDocumentInTx(tx, businessId, entityType, entityId, sha256Hex, most),
     );
-    if (present) return this.serialize(present);
+    if (present) return present;
 
     await this.ensureBucket();
     const id = crypto.randomUUID();
@@ -184,7 +203,7 @@ export class StorageService {
 
     try {
       const row = await this.db.withTenant(businessId, async (tx) => {
-        const twin = await this.openDocumentInTx(tx, businessId, entityType, entityId, sha256Hex);
+        const twin = await this.openDocumentInTx(tx, businessId, entityType, entityId, sha256Hex, most);
         if (twin) return twin;
         const [inserted] = await tx
           .insert(documentAttachments)
@@ -201,12 +220,14 @@ export class StorageService {
             storageKey,
             sha256Hex,
             uploadedByActorId: actorId,
+            uploadedByLinkId: linkId,
           })
           .returning();
         await this.audit.record(tx, {
           businessId,
-          actorType: 'USER',
+          actorType: linkId ? 'SYSTEM' : 'USER',
           actorId,
+          ...(linkId ? { source: 'payment_page' } : {}),
           action: 'ATTACHMENT_UPLOADED',
           entityType: 'document_attachment',
           entityId: id,
@@ -216,7 +237,7 @@ export class StorageService {
         return inserted!;
       });
       if (row.id !== id) await this.dropUnused(storageKey);
-      return await this.serialize(row);
+      return row;
     } catch (error) {
       // A 4xx means nothing was recorded. After any other failure it may have been, so the file stays.
       if (error instanceof ApiException) await this.dropUnused(storageKey);

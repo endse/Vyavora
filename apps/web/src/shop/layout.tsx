@@ -4,6 +4,7 @@ import { Camera, ChevronRight, IndianRupee, Plus, ReceiptText, Search, ShoppingC
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { BellLink } from './notifications';
 import { QuickSearch, useSearchKey } from './search';
 import { SECTIONS, isUnder, sectionOf } from './sections';
 import { useFailedUploads } from './uploads';
@@ -103,6 +104,7 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
           <button type="button" onClick={openSearch} className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl border border-line px-4 text-[16px] text-muted hover:bg-surface2 hover:text-ink">
             <Search size={19} /> Search <kbd aria-hidden className="ml-auto font-sans text-[13px] text-faint">Ctrl K</kbd>
           </button>
+          <BellLink label className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl px-4 text-[16px] font-medium text-muted hover:bg-surface2 hover:text-ink" />
         </div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1.5 px-3">
           {SECTIONS.map((s) => {
@@ -126,6 +128,7 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
       </aside>
       <header className="flex items-center border-b border-linesoft bg-surface px-2 py-1 lg:hidden">
         {shopLink}
+        <BellLink className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2" />
         <button type="button" aria-label="Search" onClick={openSearch} className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2"><Search size={22} /></button>
       </header>
       {section && section.pages.length > 1 && (

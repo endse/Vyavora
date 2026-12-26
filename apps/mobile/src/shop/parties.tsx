@@ -10,6 +10,7 @@ import { ContactCard } from './contact';
 import { CustomerHistory } from './history';
 import { PromiseCard } from './promise';
 import { SupplierPayments } from './purchases';
+import { MessagesCard } from './reminders';
 import { Btn, Card, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -133,6 +134,7 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
                 <Text style={ui.muted}>{[partyLine(party), party.email, party.address, party.gstin && `GSTIN ${party.gstin}`, party.creditTermsDays != null && `Usually pays in ${party.creditTermsDays} ${party.creditTermsDays === 1 ? 'day' : 'days'}`].filter(Boolean).join('\n')}</Text>
                 <Btn label="Change details" onPress={() => setEditing(true)} />
               </Card>
+              <MessagesCard customerId={party.id} name={party.displayName} owedPaise={party.outstandingPaise ?? 0} />
               <ContactCard customerId={party.id} />
               <CustomerHistory customerId={party.id} />
               {editing && <Screen title="Change details" onBack={() => setEditing(false)}>{editor}</Screen>}

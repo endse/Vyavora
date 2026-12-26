@@ -1,4 +1,4 @@
-import { bigint, boolean, date, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, date, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 export const customerNotificationPreferences = pgTable(
   'customer_notification_preferences',
@@ -8,6 +8,10 @@ export const customerNotificationPreferences = pgTable(
     remindersOn: boolean('reminders_on').notNull().default(false),
     channelOrder: text('channel_order').array().notNull(),
     language: text('language').notNull().default('EN'),
+    /** Automatic reminders wait: until a day, or until someone ends it. */
+    paused: boolean('paused').notNull().default(false),
+    pausedUntil: date('paused_until'),
+    pauseReason: text('pause_reason'),
     updatedByActorId: uuid('updated_by_actor_id').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -22,7 +26,8 @@ export const customerConsents = pgTable('customer_consents', {
   given: boolean('given').notNull(),
   contact: text('contact'),
   how: text('how'),
-  recordedByActorId: uuid('recorded_by_actor_id').notNull(),
+  /** Null when the customer replied STOP. */
+  recordedByActorId: uuid('recorded_by_actor_id'),
   seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -34,7 +39,9 @@ export const customerPromises = pgTable('customer_promises', {
   promisedOn: date('promised_on'),
   amountPaise: bigint('amount_paise', { mode: 'bigint' }),
   note: text('note'),
-  createdByActorId: uuid('created_by_actor_id').notNull(),
+  setBy: text('set_by').notNull().default('SHOP'),
+  /** Null when the customer chose the date on the payment page. */
+  createdByActorId: uuid('created_by_actor_id'),
   seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -50,7 +57,108 @@ export const paymentRequests = pgTable('payment_requests', {
   payText: text('pay_text').notNull(),
   status: text('status').notNull().default('WAITING'),
   receiptDocumentId: uuid('receipt_document_id'),
-  createdByActorId: uuid('created_by_actor_id').notNull(),
+  /** Who made it: someone in the shop, or the customer through a payment link. */
+  createdByActorId: uuid('created_by_actor_id'),
+  linkId: uuid('link_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
+});
+
+/** The private address in one message. Only a hash of it is kept. */
+export const paymentLinks = pgTable('payment_links', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  switchedOffAt: timestamp('switched_off_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const customerMessages = pgTable('customer_messages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  kind: text('kind').notNull(),
+  startedBy: text('started_by').notNull(),
+  startedByActorId: uuid('started_by_actor_id'),
+  day: date('day').notNull(),
+  channel: text('channel'),
+  contact: text('contact'),
+  language: text('language'),
+  amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
+  /** What it said, with the private link left out. */
+  text: text('text'),
+  linkId: uuid('link_id'),
+  answerId: uuid('answer_id'),
+  /** What the attached PDF listed, so the next one is attached only when that changed. */
+  billsHash: text('bills_hash'),
+  status: text('status').notNull(),
+  /** A skip reason, or what the sending service said. */
+  reason: text('reason'),
+  providerId: text('provider_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** What a customer said on the payment page. It never changes the books by itself. */
+export const customerAnswers = pgTable('customer_answers', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  linkId: uuid('link_id').notNull(),
+  kind: text('kind').notNull(),
+  status: text('status').notNull().default('WAITING'),
+  paymentRequestId: uuid('payment_request_id'),
+  amountPaise: bigint('amount_paise', { mode: 'bigint' }),
+  paidOn: date('paid_on'),
+  paidHow: text('paid_how'),
+  upiReference: text('upi_reference'),
+  note: text('note'),
+  /** The date they gave for the rest, dropped if this money never came. */
+  promiseId: uuid('promise_id'),
+  receiptDocumentId: uuid('receipt_document_id'),
+  settledByActorId: uuid('settled_by_actor_id'),
+  settledAt: timestamp('settled_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const notifications = pgTable('notifications', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  businessId: uuid('business_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  kind: text('kind').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  answerId: uuid('answer_id'),
+  promiseId: uuid('promise_id'),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  pushStatus: text('push_status').notNull().default('NONE'),
+  pushAt: timestamp('push_at', { withTimezone: true }),
+  /** It replaces one already on the phone, so it makes no sound. */
+  pushQuiet: boolean('push_quiet').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const notificationSettings = pgTable(
+  'notification_settings',
+  {
+    businessId: uuid('business_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    pushOn: boolean('push_on').notNull(),
+    quietFrom: integer('quiet_from').notNull(),
+    quietTo: integer('quiet_to').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.userId] })],
+);
+
+/** Tied to a sign-in, so signing out stops it. */
+export const pushDevices = pgTable('push_devices', {
+  /** `sessions.refresh_token_family_id`: the same through every refresh. */
+  signInId: uuid('sign_in_id').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  token: text('token').notNull(),
+  platform: text('platform').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
