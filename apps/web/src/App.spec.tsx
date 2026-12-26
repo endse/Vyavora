@@ -37,6 +37,7 @@ function reply(method: string, path: string, body: any): Response | Promise<Resp
     return ok({ id: 'c2', ...body });
   }
   if (path === '/commerce/customers') return ok({ customers });
+  if (path.startsWith('/commerce/customers/similar')) return ok({ customers: [] });
   if (path === '/commerce/products') return ok({ products: [product(1, 'Hammer', 9650), product(2, 'Nail box', 0)] });
   if (path === '/commerce/sales') return ok({ sales: [] });
   if (path === '/commerce/dashboard') return ok({ kpis: { receivablesPaise: 120000, payablesPaise: 0, photoBillsToCompleteCount: paperBills.filter((b) => b.status === 'PENDING').length }, today: { billCount: 1, totalPaise: 9650, cashPaise: 9650, upiPaise: 0, cardPaise: 0, bankPaise: 0, creditPaise: 0 } });
@@ -219,7 +220,7 @@ describe('new bill', () => {
     type('Phone', '98765 43211');
     fireEvent.submit(dialog.querySelector('form')!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(posted('/commerce/customers')[0]!.body).toEqual({ displayName: 'Suresh', phone: '9876543211', creditLimitPaise: 0 });
+    expect(posted('/commerce/customers')[0]!.body).toEqual({ displayName: 'Suresh', phone: '+919876543211', creditLimitPaise: 0 });
     await saveReady();
     fireEvent.click(button('Save bill'));
     await screen.findByText('Bill saved.');

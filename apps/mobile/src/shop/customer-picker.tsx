@@ -1,4 +1,4 @@
-import { searchByWords, type BillCustomer } from '@vyavora/contracts';
+import { partyLine, partyText, searchByWords, type BillCustomer } from '@vyavora/contracts';
 import { Plus, UserRound } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -24,6 +24,7 @@ export function CustomerPicker({ customer, onPick }: { customer: BillCustomer | 
         <View style={ui.fill}>
           <Text style={ui.rowSub}>Customer</Text>
           <Text style={styles.name} numberOfLines={1}>{customer?.displayName ?? 'Walk-in customer'}</Text>
+          {customer && (customer.phone || customer.customerNumber) ? <Text style={ui.rowSub}>{partyLine(customer)}</Text> : null}
           {owes > 0 && <Text style={styles.owes}>Owes you {money(owes)}</Text>}
         </View>
         <Text style={styles.change}>{customer ? 'Change' : 'Choose'}</Text>
@@ -46,9 +47,9 @@ export function ChooseCustomer({ title, onPick, onWalkIn, onClose, busy, error: 
   const { data, error, reload } = useLoad<{ customers: Party[] }>('/commerce/customers');
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
-  const found = searchByWords(data?.customers ?? [], query, (c) => `${c.displayName} ${c.phone ?? ''}`, 40);
+  const found = searchByWords(data?.customers ?? [], query, partyText, 40);
   const pick = (c: Party) => {
-    if (!busy) onPick({ id: c.id, displayName: c.displayName, phone: c.phone });
+    if (!busy) onPick({ id: c.id, displayName: c.displayName, phone: c.phone, customerNumber: c.customerNumber, creditTermsDays: c.creditTermsDays });
   };
   if (adding) {
     return (
@@ -56,6 +57,10 @@ export function ChooseCustomer({ title, onPick, onWalkIn, onClose, busy, error: 
         <PartyEditor
           kind="customer"
           startName={query.trim()}
+          onExisting={(known) => {
+            setAdding(false);
+            pick(data?.customers.find((c) => c.id === known.id) ?? known);
+          }}
           onSaved={(saved) => {
             setAdding(false);
             setQuery(saved.displayName);
@@ -84,7 +89,7 @@ export function ChooseCustomer({ title, onPick, onWalkIn, onClose, busy, error: 
             <View key={c.id}>
               <Row
                 title={c.displayName}
-                sub={c.phone ?? undefined}
+                sub={partyLine(c)}
                 {...((c.outstandingPaise ?? 0) > 0 ? { right: money(c.outstandingPaise!), rightSub: 'Owes you', rightWarn: true } : {})}
                 onPress={() => pick(c)}
               />

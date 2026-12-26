@@ -27,6 +27,45 @@ function readCursor(raw?: string): Cursor | null {
   }
 }
 
+/**
+ * Left out, because another entry already tells it: the money-owed part of a bill, the credit
+ * note of a return, and an advance, which is what remains of a payment.
+ * `due` is what each entry does to the amount owed, so the newest balance is the amount owed now.
+ */
+export const customerEntries = (businessId: string, customerId: string) => sql`
+  SELECT s.id, 'BILL' AS type, s.sale_date AS date, s.created_at, s.invoice_number AS number,
+    s.total_paise AS amount, s.credit_paise AS due, s.paid_paise AS paid, s.id AS sale_id, NULL::uuid AS journal_id
+  FROM sales s
+  WHERE s.business_id = ${businessId} AND s.customer_id = ${customerId}
+  UNION ALL
+  SELECT r.id, 'RETURN', r.return_date, r.created_at, r.credit_note_number, r.total_paise,
+    -(r.ar_applied_paise + CASE WHEN r.refund_mode = 'STORE_CREDIT' THEN r.refund_paise ELSE 0 END), NULL, r.sale_id, NULL
+  FROM sales_returns r
+  JOIN sales s ON s.business_id = r.business_id AND s.id = r.sale_id
+  WHERE r.business_id = ${businessId} AND s.customer_id = ${customerId}
+  UNION ALL
+  SELECT d.id,
+    CASE WHEN first.source_type = 'OPENING_BALANCE'
+      THEN CASE WHEN first.id = j.id THEN 'OPENING' ELSE 'OPENING_CANCELLED' END
+    ELSE CASE d.doc_type WHEN 'RECEIPT' THEN 'PAYMENT' WHEN 'CANCELLATION' THEN 'PAYMENT_CANCELLED' WHEN 'CREDIT_NOTE' THEN 'INVOICE_CANCELLED' ELSE d.doc_type END END,
+    d.doc_date,
+    -- A corrected opening balance is cancelled and entered again at the same moment, in that order.
+    d.created_at + CASE WHEN first.source_type = 'OPENING_BALANCE' AND first.id = j.id
+      THEN interval '1 microsecond' ELSE interval '0' END,
+    d.doc_number, d.total_paise,
+    CASE WHEN d.doc_type IN ('INVOICE', 'REFUND', 'CANCELLATION') THEN d.total_paise ELSE -d.total_paise END, NULL, NULL,
+    CASE WHEN d.doc_type IN ('RECEIPT', 'REFUND', 'CANCELLATION') AND first.source_type <> 'OPENING_BALANCE' THEN d.journal_entry_id END
+  FROM subledger_documents d
+  JOIN journal_entries j ON j.business_id = d.business_id AND j.id = d.journal_entry_id
+  JOIN journal_entries first ON first.business_id = j.business_id AND first.id = COALESCE(j.reversal_of_entry_id, j.id)
+  WHERE d.business_id = ${businessId} AND d.ledger_type = 'AR' AND d.party_id = ${customerId}
+    AND (d.doc_type IN ('RECEIPT', 'REFUND', 'INVOICE', 'CREDIT_NOTE', 'CANCELLATION')
+      OR (d.doc_type = 'ADVANCE' AND first.source_type = 'OPENING_BALANCE'))
+    AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.business_id = d.business_id AND s.ar_document_id = d.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM sales_returns r WHERE r.business_id = d.business_id AND r.journal_entry_id = d.journal_entry_id)
+`;
+
 type Row = Omit<CustomerHistoryEntry, 'amountPaise' | 'dueChangePaise' | 'balancePaise' | 'paidPaise'> & {
   amountPaise: string;
   dueChangePaise: string;
@@ -50,42 +89,9 @@ export class CustomerHistoryService {
         .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, customerId)));
       if (!customer) throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
 
-      // Left out, because another entry already tells it: the money-owed part of a bill, the credit
-      // note of a return, and an advance, which is what remains of a payment.
-      // `due` is what each entry does to the amount owed, so the newest balance is the amount owed now.
       const res = await tx.execute(sql`
         WITH entries AS (
-          SELECT s.id, 'BILL' AS type, s.sale_date AS date, s.created_at, s.invoice_number AS number,
-            s.total_paise AS amount, s.credit_paise AS due, s.paid_paise AS paid, s.id AS sale_id, NULL::uuid AS journal_id
-          FROM sales s
-          WHERE s.business_id = ${businessId} AND s.customer_id = ${customerId}
-          UNION ALL
-          SELECT r.id, 'RETURN', r.return_date, r.created_at, r.credit_note_number, r.total_paise,
-            -(r.ar_applied_paise + CASE WHEN r.refund_mode = 'STORE_CREDIT' THEN r.refund_paise ELSE 0 END), NULL, r.sale_id, NULL
-          FROM sales_returns r
-          JOIN sales s ON s.business_id = r.business_id AND s.id = r.sale_id
-          WHERE r.business_id = ${businessId} AND s.customer_id = ${customerId}
-          UNION ALL
-          SELECT d.id,
-            CASE WHEN first.source_type = 'OPENING_BALANCE'
-              THEN CASE WHEN first.id = j.id THEN 'OPENING' ELSE 'OPENING_CANCELLED' END
-            ELSE CASE d.doc_type WHEN 'RECEIPT' THEN 'PAYMENT' WHEN 'CANCELLATION' THEN 'PAYMENT_CANCELLED' WHEN 'CREDIT_NOTE' THEN 'INVOICE_CANCELLED' ELSE d.doc_type END END,
-            d.doc_date,
-            -- A corrected opening balance is cancelled and entered again at the same moment, in that order.
-            d.created_at + CASE WHEN first.source_type = 'OPENING_BALANCE' AND first.id = j.id
-              THEN interval '1 microsecond' ELSE interval '0' END,
-            d.doc_number, d.total_paise,
-            CASE WHEN d.doc_type IN ('INVOICE', 'REFUND', 'CANCELLATION') THEN d.total_paise ELSE -d.total_paise END, NULL, NULL,
-            CASE WHEN d.doc_type IN ('RECEIPT', 'REFUND', 'CANCELLATION') AND first.source_type <> 'OPENING_BALANCE' THEN d.journal_entry_id END
-          FROM subledger_documents d
-          JOIN journal_entries j ON j.business_id = d.business_id AND j.id = d.journal_entry_id
-          JOIN journal_entries first ON first.business_id = j.business_id AND first.id = COALESCE(j.reversal_of_entry_id, j.id)
-          WHERE d.business_id = ${businessId} AND d.ledger_type = 'AR' AND d.party_id = ${customerId}
-            AND (d.doc_type IN ('RECEIPT', 'REFUND', 'INVOICE', 'CREDIT_NOTE', 'CANCELLATION')
-              OR (d.doc_type = 'ADVANCE' AND first.source_type = 'OPENING_BALANCE'))
-            AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.business_id = d.business_id AND s.ar_document_id = d.id)
-            AND NOT EXISTS (
-              SELECT 1 FROM sales_returns r WHERE r.business_id = d.business_id AND r.journal_entry_id = d.journal_entry_id)
+          ${customerEntries(businessId, customerId)}
         ), khata AS (
           SELECT *, SUM(due) OVER (ORDER BY date, created_at, id ROWS UNBOUNDED PRECEDING) AS balance FROM entries
         ), page AS (

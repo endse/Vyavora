@@ -6,6 +6,7 @@ import type { AuthenticatedRequest } from '../identity/auth.types';
 import { RequirePermissions } from '../identity/decorators/auth.decorators';
 import { BusinessScopeGuard, JwtAuthGuard, PermissionsGuard } from '../identity/guards';
 import { BooksWorkbookService } from './books-workbook.service';
+import { CollectionsService } from './collections.service';
 import { DayEndService } from './day-end.service';
 import { ExpensesService } from './expenses.service';
 import { MoneyService } from './money.service';
@@ -28,6 +29,7 @@ export class BooksController {
     @Inject(OpeningService) private readonly opening: OpeningService,
     @Inject(DayEndService) private readonly dayEnd: DayEndService,
     @Inject(ShopReportsService) private readonly shopReports: ShopReportsService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(BooksWorkbookService) private readonly workbook: BooksWorkbookService,
   ) {}
 
@@ -115,6 +117,12 @@ export class BooksController {
   dues(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
     const { who, asOf } = parseWithZod(DuesQuerySchema, query);
     return this.shopReports.dues(req.auth!.businessId!, who, asOf);
+  }
+
+  @Get('collect')
+  @RequirePermissions('accounting.reports.read')
+  collect(@Req() req: AuthenticatedRequest) {
+    return this.collections.collect(req.auth!.businessId!);
   }
 
   @Get('stock')

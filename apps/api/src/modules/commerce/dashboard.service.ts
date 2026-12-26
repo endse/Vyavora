@@ -9,6 +9,7 @@ import {
   supplierBills,
 } from '../../database/schema';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
+import { CollectionsService } from './collections.service';
 import { outstandingByPartyInTx } from './counterparties.service';
 import { DayEndService } from './day-end.service';
 import { InventoryService } from './inventory.service';
@@ -22,6 +23,7 @@ export class DashboardService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(DayEndService) private readonly dayEnds: DayEndService,
   ) {}
 
@@ -189,6 +191,7 @@ export class DashboardService {
     const seeProfit = seeSales && seeFinancials && seeExpenses;
     const only = <T>(allowed: boolean, value: T): T | null => (allowed ? value : null);
     const valuation = await this.inventory.getValuation(businessId);
+    const collect = seeFinancials ? await this.collections.collect(businessId) : null;
     return this.db.withTenant(businessId, async (tx) => {
       const kpiRes = await tx.execute(sql`
         SELECT
@@ -286,6 +289,8 @@ export class DashboardService {
           pendingStocktakeCount: Number(k.pending_stocktake_count ?? 0),
           /** Photographed paper bills still to be typed in. */
           photoBillsToCompleteCount: only(seeSales, Number(k.photo_bill_count ?? 0)),
+          /** Customers whose money is late or due today. */
+          toCollectCount: collect?.toCollectCount ?? null,
           /** Items at or under the limit their owner set. */
           runningLowCount: only(seeStock, Number(k.running_low_count ?? 0)),
         },

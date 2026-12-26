@@ -65,6 +65,15 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
   const pathname = usePathname();
   const { session } = useShop();
   const section = sectionOf(pathname);
+  const pages = useRef<HTMLElement>(null);
+  // Brings the open page's link into view when it is past the edge of a narrow screen.
+  useEffect(() => {
+    const row = pages.current;
+    const here = row?.querySelector('[aria-current]');
+    if (!row || !here) return;
+    const past = here.getBoundingClientRect().right + 16 - row.getBoundingClientRect().right;
+    if (past > 0) row.scrollLeft += past;
+  }, [pathname]);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
   const closeSearch = useCallback(() => setSearching(false), []);
@@ -120,7 +129,7 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
         <button type="button" aria-label="Search" onClick={openSearch} className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2"><Search size={22} /></button>
       </header>
       {section && section.pages.length > 1 && (
-        <nav aria-label={section.label} className="no-scrollbar flex gap-2 overflow-x-auto px-4 pt-4 sm:px-8">
+        <nav ref={pages} aria-label={section.label} className="no-scrollbar flex gap-2 overflow-x-auto px-4 pt-4 sm:px-8">
           {section.pages.map(({ href, label }) => {
             const here = isUnder(pathname, href);
             return (

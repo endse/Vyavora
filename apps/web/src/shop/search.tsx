@@ -11,7 +11,7 @@ import { Btn, Notice, SearchBox } from './ui';
 import { useLoad } from './use-shop';
 
 const PAGES: Record<QuickPage, string> = {
-  'new-bill': '/bill/new', receive: '/payments/receive', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
+  'new-bill': '/bill/new', receive: '/payments/receive', collect: '/collect', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
   'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
   bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
   stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',
@@ -128,7 +128,7 @@ export function QuickSearch({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        {all.length === 0 && <p role="status" className="m-0 px-3 py-6 text-center text-[15px] text-muted">{loading ? 'Loading…' : 'Nothing matches. Try part of a name, a phone number or a bill number.'}</p>}
+        {all.length === 0 && <p role="status" className="m-0 px-3 py-6 text-center text-[15px] text-muted">{loading ? 'Loading…' : 'Nothing matches. Try part of a name, a phone number, a customer number or a bill number.'}</p>}
       </div>
     </Modal>
   );

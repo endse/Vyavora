@@ -1,5 +1,5 @@
 import { Plus, Truck, UserRound } from 'lucide-react';
-import { searchByWords } from '@vyavora/contracts';
+import { partyLine, partyText, searchByWords } from '@vyavora/contracts';
 import { useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -15,7 +15,7 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
   const [changing, setChanging] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const party = all.find((p) => p.id === chosen);
-  const found = searchByWords(all, query, (p) => `${p.displayName} ${p.phone ?? ''}`, 6);
+  const found = searchByWords(all, query, partyText, 6);
   const Icon = kind === 'customer' ? UserRound : Truck;
   const pick = (next: Party) => {
     onPick(next);
@@ -60,8 +60,11 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
             {found.map((p) => (
               <li key={p.id}>
                 <button type="button" onClick={() => pick(p)} className="focus-ring flex w-full justify-between gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface2">
-                  <span className="truncate text-[16px] font-medium">{p.displayName}</span>
-                  <span className="shrink-0 text-[15px] text-muted">{(p.outstandingPaise ?? 0) > 0 ? money(p.outstandingPaise!) : p.phone}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[16px] font-medium">{p.displayName}</span>
+                    <span className="block text-[14px] text-muted">{partyLine(p)}</span>
+                  </span>
+                  <span className="shrink-0 text-[15px] text-muted">{(p.outstandingPaise ?? 0) > 0 && money(p.outstandingPaise!)}</span>
                 </button>
               </li>
             ))}
@@ -75,6 +78,10 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
             kind={kind}
             startName={adding ?? ''}
             onCancel={() => setAdding(null)}
+            onExisting={(known) => {
+              setAdding(null);
+              pick(all.find((p) => p.id === known.id) ?? known);
+            }}
             onSaved={(saved) => {
               setAdding(null);
               reload();

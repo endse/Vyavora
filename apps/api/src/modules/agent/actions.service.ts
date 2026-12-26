@@ -3,6 +3,7 @@ import {
   AGENT_POLICY_KEY,
   AGENT_TOOLS,
   AgentPolicySchema,
+  customerNumberText,
   type AgentActionType,
   type AgentPolicy,
 } from '@vyavora/contracts';
@@ -18,6 +19,7 @@ import { CashBankService } from '../accounting/cash-bank.service';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { SubledgerService } from '../accounting/subledger.service';
 import { CatalogService } from '../commerce/catalog.service';
+import { CollectionsService } from '../commerce/collections.service';
 import { CounterpartiesService } from '../commerce/counterparties.service';
 import { ExpensesService } from '../commerce/expenses.service';
 import { InventoryService } from '../commerce/inventory.service';
@@ -33,6 +35,7 @@ export const WRITE_TOOL_ACTIONS: Record<string, AgentActionType> = {
   stage_expense_draft: 'EXPENSE',
   prepare_supplier_purchase_order: 'PURCHASE_ORDER',
   request_stocktake_adjustment: 'STOCKTAKE',
+  record_promise_to_pay: 'CUSTOMER_PROMISE',
 };
 
 /** Whoever approves must hold the permission needed to do the same thing by hand. */
@@ -84,6 +87,7 @@ export class AgentActionsService {
     @Inject(CatalogService) private readonly catalog: CatalogService,
     @Inject(CounterpartiesService) private readonly counterparties: CounterpartiesService,
     @Inject(ParityService) private readonly parity: ParityService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService,
     @Inject(CashBankService) private readonly cashBank: CashBankService,
     @Inject(TotpService) private readonly totp: TotpService,
   ) {}
@@ -171,6 +175,14 @@ export class AgentActionsService {
         }),
       };
     }
+    if (type === 'CUSTOMER_PROMISE') {
+      return {
+        customerId: args['customerId'],
+        promisedOn: args['promisedOn'],
+        ...(args['amountRupees'] ? { amountPaise: rupeesToPaise(args['amountRupees']) } : {}),
+        ...(args['note'] ? { note: args['note'] } : {}),
+      };
+    }
     return {
       stocktakeDate: today,
       blindCount: true,
@@ -224,7 +236,7 @@ export class AgentActionsService {
         title: 'Record money received',
         amountPaise: payload['amountPaise'],
         rows: [
-          row('Customer', customer.displayName),
+          row('Customer', `${customer.displayName} (${customerNumberText(customer.customerNumber)})`),
           row('Amount', rupees(payload['amountPaise'])),
           row('Into', account.name),
           row('Owes now', rupees(customer.outstandingPaise)),
@@ -249,6 +261,23 @@ export class AgentActionsService {
           row('Date', payload['expenseDate']),
         ],
         warnings: [],
+      };
+    }
+    if (type === 'CUSTOMER_PROMISE') {
+      const { customerId, ...promise } = payload;
+      const { displayName, customerNumber, duePaise, amountPaise } = await this.collections.checkPromise(businessId, customerId, promise);
+      return {
+        title: 'Note a promise to pay',
+        // No money moves, so the limit for a second approver does not apply.
+        amountPaise: null,
+        rows: [
+          row('Customer', `${displayName} (${customerNumberText(customerNumber)})`),
+          row('Will pay', rupees(amountPaise)),
+          row('On', payload['promisedOn']),
+          row('Owes now', rupees(duePaise)),
+          ...(payload['note'] ? [row('Note', payload['note'])] : []),
+        ],
+        warnings: ['What they owe does not change'],
       };
     }
     const names = await this.variantNames(businessId);
@@ -534,6 +563,11 @@ export class AgentActionsService {
       case 'STOCKTAKE': {
         const r = await this.inventory.createStocktake(businessId, userId, row.runId, payload, key);
         return done('stocktake', r.id, r.stocktakeNumber);
+      }
+      case 'CUSTOMER_PROMISE': {
+        const { customerId, ...promise } = payload;
+        await this.collections.setPromise({ businessId, actorId: userId, correlationId: row.runId }, customerId, promise, row.id);
+        return done('customer_promise', row.id, null);
       }
     }
   }

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ChevronRight, Download } from 'lucide-react';
 import {
-  DUE_AGES, DUE_AGE_LABELS, balanceLines, gstOf, gstRateLabel, gstRates, profitLines, qtyText, unitLabel,
+  showPhone, DUE_AGES, DUE_AGE_LABELS, balanceLines, gstOf, gstRateLabel, gstRates, profitLines, qtyText, unitLabel,
   type BalanceReport, type DueReport, type GstSide, type GstSummary, type ProfitReport, type ReportLine, type StockReport,
 } from '@vyavora/contracts';
 import { useState } from 'react';
@@ -150,7 +150,7 @@ function DuesPage() {
                   <Link href={`${path}/${p.partyId}`} className="focus-ring flex items-center justify-between gap-4 px-5 py-3.5 hover:bg-surface2">
                     <span>
                       <span className="block text-[16px] font-semibold">{p.name}</span>
-                      <span className="text-[14px] text-muted">{[p.phone, `oldest ${p.oldestDays} ${p.oldestDays === 1 ? 'day' : 'days'}`].filter(Boolean).join(' · ')}</span>
+                      <span className="text-[14px] text-muted">{[p.phone && showPhone(p.phone), `oldest ${p.oldestDays} ${p.oldestDays === 1 ? 'day' : 'days'}`].filter(Boolean).join(' · ')}</span>
                     </span>
                     <span className="text-[17px] font-semibold text-warning">{money(p.duePaise)}</span>
                   </Link>

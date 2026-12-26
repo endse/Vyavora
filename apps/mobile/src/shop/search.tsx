@@ -13,6 +13,7 @@ import { useLoad, useShop, type Route } from './use-shop';
 const PAGES: Record<QuickPage, Route | List> = {
   'new-bill': { name: 'new-bill' },
   receive: { name: 'payment', kind: 'customer' },
+  collect: 'collect',
   'new-purchase': { name: 'new-purchase', kind: 'BILL' },
   'new-expense': { name: 'new-expense' },
   'day-end': { name: 'day-end' },
@@ -104,7 +105,7 @@ export function SearchScreen(): ReactElement {
             </View>
           </View>
         ))}
-        {groups.length === 0 && (loading ? <Loading error="" onRetry={() => {}} /> : <Nothing art="search">Nothing matches. Try part of a name, a phone number or a bill number.</Nothing>)}
+        {groups.length === 0 && (loading ? <Loading error="" onRetry={() => {}} /> : <Nothing art="search">Nothing matches. Try part of a name, a phone number, a customer number or a bill number.</Nothing>)}
       </ScrollView>
     </View>
   );

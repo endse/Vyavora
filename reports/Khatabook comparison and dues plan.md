@@ -1,0 +1,285 @@
+# Khatabook comparison, and the plan to add what is missing
+
+**Status on 26 December 2026:** agreed with the owner. Stage 1 is built on web and Android and awaits the owner's review. Later stages have not started.
+
+## Context
+
+You asked for every Khatabook feature compared with Vyavora, and a plan to add the missing ones so that AI agents can use them later.
+
+**Result:** Vyavora is already ahead on GST, stock, purchases and accounts. Khatabook is ahead on **getting dues paid**: reminders, promised dates, statements, UPI QR. This plan closes that gap first, on web and Android.
+
+**Your decisions (26 December 2026)**
+
+| Topic | Decision |
+|---|---|
+| First focus | Collecting dues |
+| Reminders | Sent automatically by WhatsApp, SMS or email, set per customer in their profile |
+| Customer identity | Every customer has their own UUID, with no ambiguity |
+| UPI | A **dynamic QR with a fixed amount** for each payment, to the shop's merchant UPI ID. Starts at the full due; the owner can change it. The owner confirms the money arrived; a provider can be added later |
+| Paying less than the full due | The customer chooses the amount on the payment page: from the shop's minimum (₹100 to start) up to the full due. Each amount gets its own fixed QR |
+| The rest | The page asks for a date, up to 30 days ahead. Reminders wait for it. The customer may set a date once per due; after that only the owner can |
+| Not paying | The page offers "Amount is wrong", "I already paid" and "I'll pay later". The first two stop reminders until the owner settles them |
+| "I have paid" | Reminders wait until the owner checks. If not received, they resume, and the owner may send a ready message |
+| Payment proof | The customer may add a screenshot, the 12-digit UPI reference number, or both. Optional. It helps the owner check and never settles a payment by itself (PD-047) |
+| Links | Every reminder has its own unique link, which works for 30 days and always shows the current due. Paying needs no sign-in |
+| History and details | Behind an OTP sent by SMS, WhatsApp or email. Shows this shop only: view only, plus the customer's own reminder settings |
+| PDF of unpaid bills | One file: a summary page, then each unpaid bill in full. Attached on WhatsApp and email with the first reminder, and again only when the unpaid bills change. On the page it opens only after the OTP |
+| Staff | Owner only. No staff screens, attendance or salary |
+
+## 1. Feature comparison
+
+**Limits of this list:** Khatabook's Play Store page and home page came back empty, so I used its App Store page, its blog (2020), a Similarweb copy of the store text and review sites. Features marked † come only from review sites or a competitor. Please check the list against the app on a phone.
+
+| Khatabook feature | Vyavora today | Plan |
+|---|---|---|
+| **Dues** | | |
+| Customer ledger with running balance | Yes | - |
+| Supplier ledger† | Part: bills and payments, no running balance | Stage 1 |
+| You gave / You got, without a bill | Part: money received yes; cash given to a customer no | Stage 5, needs CA answer |
+| Photo on an entry | Yes, on bills | - |
+| Collection date | **No.** The server stores a due date, but the bill screens never ask for it | Stage 1 |
+| Statement as PDF | **No** | Stage 1 |
+| WhatsApp and SMS reminders, automatic | **No.** The assistant only writes text to copy | Stage 3 |
+| Reminder to many customers at once | **No** | Stage 3 |
+| Message to the customer on every entry | **No** | Stage 4 |
+| Call the customer from the app | **No** | Stage 1 |
+| Automated reminder calls† | No | Not planned: telecom rules (`Docs/18` O-034) |
+| **Payments** | | |
+| UPI QR and payment request | **No** | Stage 2 |
+| Cards, wallets, confirmed payments | No | Not now: needs a payment provider |
+| **Bills and stock** | | |
+| GST and non-GST bills, PDF, sharing | Yes | - |
+| Stock, low-stock alert, item reports | Yes | - |
+| Cash book | Yes, with day end | - |
+| Expenses | Yes | - |
+| **Shop and app** | | |
+| Several khatas or shops | Yes | - |
+| Phone and web, several devices | Yes | - |
+| App lock | **No.** The fingerprint module exists but no shop screen uses it | Stage 5 |
+| 10+ languages | No, English only | Stage 3: messages in Hindi. Stage 5: app in Hindi |
+| Automatic backup | **No** | Already in pilot step 7 (server) |
+| Works offline† | Part: paper-bill photos only | Not now: you chose online only |
+| Business card | No | Stage 5, small |
+| Staff access†; attendance and salary (separate Pagarkhata app) | Server roles only | Not planned: owner only |
+| Personal khata | No | Not planned: mixes private money into shop books |
+| Loans, referral rewards, quiz | No | Not planned: outside the vision |
+
+E-invoice and e-way bills belong to **Biz Analyst**, Khatabook's separate Tally product. They stay a later GST phase (PD-083).
+
+**Only in Vyavora:** double-entry books, FIFO cost, purchase orders, returns with GST, stock counts, balance sheet, the CA's Excel file, and an assistant whose actions need approval.
+
+## 2. Rules for every stage
+
+1. **One service, three users.** Web, Android and the assistant call the same API service. No business rule lives in a screen or a prompt.
+2. **A feature is not finished without its agent tool**, in `packages/contracts/src/agent.ts`, with permission and strict input. Reads answer directly. Writes prepare an action that a person approves.
+3. **A coverage test** lists every feature with its tool, or a written reason for having none. It fails when a feature is added without either.
+4. **AI never decides to send a reminder.** Fixed rules set by the owner do. The assistant can explain, list and prepare.
+5. Customers never get AI (PD-101). Messages use fixed templates.
+
+## 3. Stages
+
+Each ends with tests, a check on web and your phone, and your review. I ask before committing and push only when told.
+
+### Stage 1. Who owes, by when, and how to reach them
+
+**Identity.** Each customer already has a UUID (`business_customers.id`) and all records use it. The ambiguity is in `counterparties.service.ts`:
+- A new customer is attached to a global account by typed phone number, stored as `verified_phone` although nobody verified it. A mistyped or reused number can join two people across shops.
+- **Fix:** every new customer gets a new global UUID, and `verified_phone` stays empty until an OTP check exists. Phone numbers are saved in one format (+91…).
+- People cannot read a UUID, so each customer also gets a short number such as **C-0042**, shown in lists, search, statements and the assistant's "which one?" question.
+- Adding a similar name shows a warning with the existing customer.
+
+**Customer profile** (`parties.tsx` on web and mobile): email, usual days to pay, reminders on/off, channel order (WhatsApp, SMS, email), message language (English or Hindi), and permission for each channel with date and how it was given. Reminders are **off until permission is recorded**.
+
+**Dues**
+- "Pay by" date on credit bills, filled from the customer's usual days.
+- "Promised to pay on" date with an optional amount and note. The owner can set or change it at any time. If it passes unpaid, the customer shows as "Promise missed".
+- A **Collect dues** page under Sell: late, due today, promised, later. Each row has Call, Receive payment and Statement.
+- Today shows "3 customers to collect from" through `needsYou` in `today.ts`.
+- Statement PDF for any dates, for customers and suppliers. Reuse `CustomerHistoryService` and split the shared layout out of `bill-pdf.ts`.
+
+**Agent tools:** `list_dues_to_collect`, `get_customer_history`, `get_customer_contact_settings` (read); `record_promise_to_pay` (approval).
+
+### Stage 2. Dynamic UPI QR with a fixed amount
+
+**Setup.** In shop settings, add the merchant UPI ID by scanning or uploading the shop's existing QR, so the ID, name and merchant code are read exactly. A real ₹1 payment must succeed before the QR is switched on.
+
+**Each payment gets its own request and QR**
+- It holds the customer, exact amount, a reference such as `C-0042 INV-00118`, and a status: waiting, customer says paid (stage 3), money arrived, not received, replaced or cancelled.
+- The amount starts at everything the customer owes. Typing another amount makes a new QR and marks the old request replaced. For a new bill, it is that bill's UPI part.
+- The QR gives `am` (amount) and leaves out `mam` (minimum). NPCI's linking spec 1.6 says the amount should then **not be editable**. The payer's app applies this, so we test it in the main UPI apps.
+- Shown on: Receive payment, a saved bill, an unpaid bill's PDF and the statement. Printed QRs keep the amount from the day they were printed, and say so.
+
+**Confirming**
+- The owner checks the money arrived and presses **Money arrived**. This opens the normal receipt form with customer, amount and reference filled in. Saving it closes the request, once only.
+- A QR shown, scanned or sent is never counted as paid.
+- If less or more arrived, the owner enters the amount that really came. It settles the oldest bill first and anything extra is kept as an advance, as today.
+- Money can still arrive on a replaced or cancelled QR, so the owner can press Money arrived on those too.
+- If the customer still owes something after a payment, the receipt form offers a "Promised to pay on" date for the rest.
+- **Not received** closes the request and leaves the due unchanged.
+- Today lists requests still waiting.
+
+**Limits to accept:** our own QR cannot be cancelled or expire inside the customer's UPI app. It is also unsigned, and the spec tells apps to show a warning for unsigned codes. A provider's QR can solve both.
+
+**Room for a provider later:** requests go through a `PaymentRequestProvider` interface. The first version, `OwnUpi`, needs a person to confirm. A provider version would confirm by signed webhook and use the same request, receipt and screens.
+
+**Build:** one shared function in contracts makes the UPI text from paise. The API makes the image with the `qrcode` package it already uses.
+
+**Agent tools:** `list_payment_requests` (read); `prepare_payment_request` (approval). The existing `stage_customer_receipt` records the money. The assistant can never mark money as arrived by itself.
+
+### Stage 3. Automatic reminders
+
+**Shop rules,** stored with the existing `business_policies` under `customer.reminders`: main on/off switch, days before and after the due date, gap between reminders, maximum number, smallest amount, sending hours (default 10:00 to 19:00).
+
+**Before each send, the server checks again:**
+- The customer still owes the money, reminders are on, and permission exists for that channel.
+- No promise date is still ahead, no pause is set, no customer answer or "I have paid" is waiting for the owner, and it is within sending hours.
+- This reminder was not already sent. A unique key per customer, kind and day blocks duplicates.
+
+**Sending**
+- One adapter per channel behind a common interface: WhatsApp official API, SMS, email (SMTP). Development and tests use a sender that only writes to the log.
+- Try the first channel. Move to the next only after a definite failure. An unclear result becomes "Unknown" and is not resent.
+- Delivery updates arrive by webhook with the signature checked. A customer's STOP reply withdraws permission for that channel.
+- Scheduled jobs use BullMQ, already used for the outbox. Finding work across shops needs a narrow database function, like `claim_pending_outbox_events`, because each shop's rows are isolated.
+
+**Screens:** message history on the customer page (sent, delivered, failed, skipped and why); **Send now** for one customer; send to selected customers after a review list.
+
+**Payment link:** WhatsApp and SMS may not open UPI links directly, so messages use a small HTTPS page showing shop name, amount, QR and a Pay button. Every reminder gets its own random address, which works for 30 days. Older links keep working until they expire, and the owner can switch off a customer's links at any time. Without an OTP the page shows no phone number, items or history. The page always works from the **current** due: it never asks for more than is still owed, and says "Nothing to pay" once the due is cleared. Test the Pay button with the merchant UPI ID, because one source says links to personal IDs are blocked.
+
+**What the customer can do on the page**
+
+| Customer taps | What happens |
+|---|---|
+| Pay ₹5,000 | QR fixed at the full due |
+| Pay another amount | They type an amount from the shop's minimum (a shop setting, ₹100 to start) up to the full due, and get a new fixed QR. If the due is below the minimum, only the full due is offered |
+| I have paid | They may add a screenshot, the UPI reference number, or both. Request becomes "customer says paid". Reminders wait. Today shows "Check ₹2,000 from Ramesh" at the top until the owner presses Money arrived or Not received. For a part payment, the page then asks when they will pay the rest |
+| Amount is wrong | They can add a short note. Reminders stop. Today asks the owner to settle it: correct the bill, or keep the amount and resume reminders |
+| I already paid | They can add when, how, and the same proof. Reminders stop. The owner records the receipt, or marks it not received |
+| I'll pay later | They choose a date up to 30 days ahead, and reminders wait until then |
+
+- **Date limit:** the customer may set one date per due, whether for the full amount or the rest. If it passes unpaid, reminders resume and the owner sees "Promise missed". The count starts again when the customer's balance reaches zero. If they skip the date, reminders continue after the normal gap.
+- **Not received:** the due stays the same, the date set with that payment is dropped, and reminders resume after the normal gap. The app offers a ready message, "We have not received ₹2,000 yet. Please check with your bank.", which goes only if the owner sends it. A dropped date still counts as the customer's one date.
+- **Checking proof:** the owner sees the screenshot and number beside the expected amount, and compares them with the bank or UPI app. The app warns when the same number or the identical file was used before. An edited or re-saved screenshot is a different file, so the number is the stronger check. After Money arrived, the proof and number stay with the receipt.
+- **Proof files** use the existing `StorageService` checks and limits, but photos only (JPEG, PNG, WebP) and up to 3 per claim. The page can add a proof but never show one back.
+- **The page never changes the books.** It cannot change a due, make a receipt or cancel a bill. Someone holding a forwarded link can only make a QR, or send an answer, date or proof to the owner. Requests are rate limited, and notes are shown as plain text and treated as untrusted by the assistant.
+
+**PDF of unpaid bills**
+- Page 1 lists each unpaid bill with date, total, paid or returned, and still due. Any due without a bill and any advance get their own lines, so the grand total equals the current due. The full bills follow. It shows the date it was made.
+- Built on the server from the parts of `bill-pdf.ts` shared in stage 1. The owner can also open and share it from the customer page.
+- WhatsApp and email attach it to the first reminder for a due, and again only when the unpaid bills have changed. "Send now" can always add it. SMS cannot carry files, so it sends only the link.
+- Anyone the customer forwards the message to can read the PDF.
+
+**Safety during the trial:** only numbers on a test list receive anything until you switch on live sending. Trial books beside your real ones could otherwise remind someone who has already paid.
+
+**Agent tools:** `list_customer_messages`, `list_customer_answers` (including payment claims and whether proof was added), `explain_reminder_status` (read); `send_customer_reminder`, `pause_customer_reminders`, `settle_customer_answer` (approval). Settling an answer never records money; that stays with `stage_customer_receipt`.
+
+### Stage 3b. The customer's own page, behind an OTP
+
+The payment page gets a **See my bills and history** button.
+
+- **Sign-in:** the customer picks SMS, WhatsApp or email. The code goes only to the number or address the shop already holds, shown partly hidden. They cannot type a new one there; if theirs has changed, they contact the shop.
+- **Code rules:** 6 digits, 5 minutes, 5 tries, a wait before resending, and hourly limits per customer and per network address. Only a hash is stored.
+- **Session:** ends after 30 minutes without use, and covers only this customer in this shop. It is separate from the owner's sign-in and can never call the shop's API.
+- **They see:** bills, payments, returns, current due, dates, and PDFs of one bill, the unpaid bills or a statement.
+- **They can change:** reminder channel, language, and stopping reminders. Turning a channel on or off is recorded as permission given or withdrawn.
+- **Not included:** other shops, orders, editing bills, or any AI (PD-026, PD-101). One account across shops stays in the later portal phase, and this sign-in is built so that it can grow into it.
+- A successful OTP proves control of that contact, so it is recorded as checked on this customer. It does not join them to customers in other shops.
+
+**Agent tools:** `get_customer_page_access` (read: last sign-in, links still working); `switch_off_customer_links` (approval). The assistant never sees or sends an OTP.
+
+### Stage 4. Bill messages and the rest of the agent's tools
+
+- Optional message with the PDF after a bill or payment, through the same sender and permissions.
+- Read tools for features that have none: cash and bank book, day end, GST summary, stock running low, stock value, balance sheet, paper bills waiting.
+- Prepare tools: sales return, money move, product price change. **Supplier payments stay out**, as Phase 3 decided.
+- Fix first: in `actions.service.ts`, setting one action to "prohibited" switches off **all** agent actions.
+
+### Stage 5. Later, each needing your go-ahead
+
+App lock with fingerprint or PIN; app in Hindi; cash given to a customer; cash taken out of the bank; business card.
+
+## 4. What you need to do
+
+Start these early, because approval times are outside our control.
+
+| Task | For | Notes |
+|---|---|---|
+| Send me the shop's existing merchant QR, and be ready for a ₹1 test payment | UPI QR | Needed at stage 2 |
+| Meta business verification, a WhatsApp number, template approval | WhatsApp | Secondary sources quote about ₹0.115 per utility message plus GST and any provider fee. Meta decides the category. Check its current rates |
+| Register the shop on a DLT portal: business, sender name, exact message text | SMS | In the shop's legal name. One source quotes about ₹5,900 + GST; others differ |
+| Choose an SMS provider; give a sending email address | SMS, email | Confirm how DLT classes payment reminders |
+| Approve separate OTP message templates for WhatsApp and SMS | Customer sign-in | Needed at stage 3b. Each code sent may cost money; check current rates. Email can go first |
+| Public HTTPS server (pilot step 7) | Delivery updates, payment page, customer sign-in | Stages 1 and 2 do not need it |
+| Ask customers for permission | All channels | Record it in their profile |
+| CA: how to enter cash given to a customer without a bill | Stage 5 | |
+
+Suggested order for stage 3: email first to prove the system, then WhatsApp, then SMS.
+
+## 5. Technical notes
+
+**Where to work.** Another session has unfinished work on `feat/help-guides` in the main folder. Use a new worktree and branch `feat/collect-dues` from `origin/main`, with its own database, ports and Redis number. Join the help guides once they are merged, and add a guide per new feature.
+
+**First file:** `reports/Khatabook comparison and dues plan.md`, holding this plan. Record the changed decisions in `Docs/16` (messages may be sent with approval, replacing E1's "no messages sent") and update the parity checklist each stage.
+
+**Migrations:** next free numbers after 0017, following `0016_day_ends.sql` for isolation and grants.
+
+| Table or column | Holds |
+|---|---|
+| `business_customers` + `customer_number`, `credit_terms_days` | Number unique per shop; existing customers numbered by date added |
+| `businesses` + `upi_id`, `upi_name`, `upi_merchant_code`, `upi_checked_at` | Shop's UPI, and when its ₹1 test passed |
+| `customer_notification_preferences` | Reminders on/off, channel order, language, pause and reason |
+| `customer_consents` | Channel, given or withdrawn, when, how. Add-only |
+| `customer_promises` | Date, amount, note, status, set by owner or customer, payment request if any |
+| `customer_answers` (stage 3) | "Amount is wrong": note, status, how and when the owner settled it |
+| `customer_messages` | Kind, channel, exact recipient, amount and text, status, provider ID, unique key |
+| `payment_requests` (stage 2) | Customer, bill if any, fixed amount, unique reference, status, provider, receipt that closed it. Amount and customer cannot be changed after creation |
+| `payment_links` (stage 3) | Hashed token, customer, the message it was sent in, expiry, switched off when. One link can make several payment requests |
+| `payment_claims` (stage 3) | "I have paid" or "I already paid": payment request if any, UPI reference number, status, receipt that settled it. Proof files are `document_attachments` with a new `PAYMENT_CLAIM` type; the upload is recorded as made through a link, not by a user |
+| `customer_otps`, `customer_sessions` (stage 3b) | Hashed code or token, customer, contact used, tries, expiry |
+
+**Main files**
+- API: new `modules/messaging/`; `commerce/counterparties.service.ts`, `parity.service.ts`, `shop-reports.service.ts` (`dues()` currently hides dates still ahead), `sales.service.ts`, `bill-pdf.ts`; `agent/tools.service.ts`, `agent/actions.service.ts`; `business/rbac-catalog.ts`.
+- Contracts: new `collections.ts`, `messaging.ts`, `upi.ts`; `agent.ts`, `today.ts`, `shop-billing.ts`.
+- Web and mobile: `parties.tsx`, `new-bill.tsx`, `home.tsx`, `history.tsx`, `payments.tsx`, `sections.ts`, plus new `collect.tsx` in each app.
+
+**Agent wiring:** new action types also need the `agent_actions.action_type` database check, `AgentPolicySchema`, `WRITE_TOOL_ACTIONS`, and the `toPayload`, `describe` and `execute` cases. New permissions `commerce.messages.read` and `commerce.messages.send` must be added to existing shops' Owner and Manager roles. Approval still depends on `AGENT_POSTING_ENABLED`, which stays off until its tests pass on real PostgreSQL.
+
+**Secrets:** provider keys only in server environment settings, never in the database, logs or repository.
+
+## 6. How we check it
+
+Run typecheck, unit, build and e2e for every package on real PostgreSQL, Redis and RustFS, then click through both apps on web and your phone.
+
+| Must prove | Stage |
+|---|---|
+| Two customers with the same name stay separate in bills, dues, messages and the assistant | 1 |
+| The same typed phone in two shops creates two separate UUIDs | 1 |
+| Statement's last balance equals the customer page and the dues report | 1 |
+| QR read back by a scanner gives the right UPI ID, reference and exact paise; a real ₹1 payment works | 2 |
+| On a real phone, Google Pay, PhonePe, Paytm and BHIM show the fixed amount and do not let it be changed; results written down per app | 2 |
+| Changing the amount replaces the old request; pressing Money arrived twice makes one receipt | 2 |
+| Payment page after a part payment asks only for what is left, and nothing once cleared | 3 |
+| Page refuses an amount below the minimum or above the current due, also when the request skips the page | 3 |
+| Part payment with a date: no reminder until the date, then reminders resume and "Promise missed" shows | 3 |
+| A second date from the customer is refused; the owner can still set one; the count resets at zero balance | 3 |
+| "Amount is wrong", "I already paid" and "I have paid" stop reminders at once and never change the books | 3 |
+| Not received: due unchanged, date dropped, reminders resume, nothing sent unless the owner sends it | 3 |
+| Money on a replaced QR can still be recorded, once | 2 |
+| A screenshot or UPI number never makes a receipt; a repeated number or identical file shows a warning; non-photos are refused | 3 |
+| Two reminders give two different links; both show the current due; an expired or switched-off link shows nothing | 3 |
+| Combined PDF total equals the customer's due, with part payments, returns, an advance and several bills | 3 |
+| PDF attached to the first reminder, not repeated until the unpaid bills change | 3 |
+| A link without the OTP never shows items, history or a PDF, also when the API is called directly | 3 and 3b |
+| Wrong, old and reused codes fail; limits hold; the code goes only to the saved contact | 3b |
+| A signed-in customer cannot open another customer's or shop's records by changing an ID | 3b |
+| Paid between scheduling and sending: nothing is sent | 3 |
+| Two workers, or a crash after sending: the customer gets at most one message | 3 |
+| No permission, promise ahead, paused, outside hours, live sending off: not sent, reason shown | 3 |
+| False webhook refused; shop A cannot see shop B's messages or links | 3 |
+| Assistant cannot send without approval; changed balance cancels the approval | 3 |
+| Coverage test fails when a feature has no tool or reason | 1 onward |
+
+**It worked when** you can open one page, see who to collect from today, and reminders go to the right people with no duplicates and none to anyone who has paid.
+
+## Sources
+
+[App Store](https://apps.apple.com/in/app/id1488204139) · [Khatabook blog, 2020](https://khatabook.com/blog/khatabook-app-features) · [Cash register blog](https://khatabook.com/blog/cash-register-by-khatabook) · [Similarweb](https://www.similarweb.com/app/google/com.vaibhavkalpe.android.khatabook) · [SoftwareSuggest](https://www.softwaresuggest.com/khatabook) · [Hisabkitab, a competitor](https://hisabkitab.co/hisabkitab-vs-khatabook-comprehensive-comparison-for-indian-businesses) · [Pagarkhata](https://newsmonks.com/economy/khatabooks-pagarkhata-app-to/) · [Biz Analyst e-invoice](https://sites.google.com/khatabook.com/bizahelpportal/e-invoicee-way-bill-creation) · [NPCI UPI linking spec 1.6, 2017 copy](https://www.labnol.org/files/linking.pdf) · [UPI link limits, a vendor article](https://dev.to/ezyupi/the-upi-link-format-build-a-upi-payment-qr-without-a-gateway-1n26) · [Razorpay QR codes](https://razorpay.com/docs/payments/qr-codes/) · [WhatsApp rates](https://amomic.in/blog/whatsapp-business-api-pricing-india) · [DLT guide](https://quickauth.in/blog/dlt-registration-guide-india)

@@ -1,8 +1,8 @@
 import { useRouter } from 'next/navigation';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import {
-  paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, keptBill, newBill, paperBill, priceMemory, qtyText, quoteBody, removeLine,
-  saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
+  paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billDueDate, billProblem, changeLine, keptBill, newBill, paperBill, priceMemory, qtyText, quoteBody, removeLine,
+  saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit, withCustomer,
   type BillDraft, type BillFileInfo, type BillLine, type BillQuote, type PaperDetails, type PhotoBill, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -123,7 +123,8 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
   const changePaper = (part: Partial<PaperDetails>) => bill.paper && change({ ...bill, paper: { ...bill.paper, ...part } });
   const today = todayIst();
 
-  const problem = billProblem(bill, quote);
+  const problem = billProblem(bill, quote, today);
+  const dueDate = billDueDate(bill, today);
   const difference = paperDifference(bill, quote);
   const save = async () => {
     const body = quote && !problem ? saleBody(bill, todayIst(), quote.totalPaise) : null;
@@ -208,7 +209,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
         </div>
 
         <div className={cn('grid gap-4', !paper && 'xl:sticky xl:top-6')}>
-          <CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} />
+          <CustomerPicker customer={bill.customer} onPick={(customer) => change(withCustomer(bill, customer))} />
           <Card title="Payment">
             <div role="group" aria-label="How the customer pays" className="grid grid-cols-2 gap-2">
               {PAY_MODES.map((mode) => (
@@ -247,6 +248,17 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
                   />
                 ))}
               </div>
+            )}
+            {usesCredit(bill) && (
+              <Field
+                label="Pay by"
+                type="date"
+                min={bill.paper?.saleDate || today}
+                value={dueDate}
+                onChange={(e) => change({ ...bill, dueDate: e.target.value })}
+                hint={dueDate ? (bill.dueDate ? undefined : 'From their usual days to pay.') : 'Empty means their usual days to pay, or the day of the bill if none are set.'}
+                className="mt-4"
+              />
             )}
           </Card>
           <Card>

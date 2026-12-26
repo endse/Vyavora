@@ -6,3 +6,4 @@ export * from './parity';
 export * from './agent';
 export * from './purchases';
 export * from './shop-money';
+export * from './collections';

@@ -6,6 +6,7 @@ import { getCurrentSession, onSessionChange, setCurrentSession, type MobileSessi
 import { loadSession, storeSession } from './api/session';
 import { AddButton, AddMenu } from './shop/add-menu';
 import { BillScreen, BillsScreen } from './shop/bills';
+import { CollectScreen } from './shop/collect';
 import { DayEndScreen } from './shop/day-end';
 import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
@@ -26,6 +27,7 @@ import { ReportScreen, ReportsScreen } from './shop/reports';
 import { PurchaseReturnScreen, SaleReturnScreen } from './shop/returns';
 import { SearchScreen } from './shop/search';
 import { SignInScreen } from './shop/sign-in';
+import { StatementScreen } from './shop/statement';
 import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
 import { closeTop, LISTS, openList, openRoute, openTab, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
 import { addPaperBills, addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
@@ -115,6 +117,7 @@ const VIEWS: Array<{ id: SectionView; Screen: () => ReactElement }> = [
   { id: 'bills', Screen: BillsScreen },
   { id: 'paper-bills', Screen: PaperBillsScreen },
   { id: 'customers', Screen: () => <PartiesScreen kind="customer" /> },
+  { id: 'collect', Screen: CollectScreen },
   { id: 'products', Screen: () => <ProductsScreen /> },
   { id: 'stock-now', Screen: StockScreen },
   { id: 'purchases', Screen: PurchasesScreen },
@@ -222,6 +225,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       case 'paper-bills': return <PaperBillsScreen />;
       case 'paper-bill': return <PaperBillScreen id={route.id} />;
       case 'party': return <PartyScreen kind={route.kind} id={route.id} />;
+      case 'statement': return <StatementScreen kind={route.kind} id={route.id} />;
       case 'suppliers': return <PartiesScreen kind="supplier" onBack={shop.back} />;
       case 'product': return <ProductScreen id={route.id} />;
       case 'running-low': return <ProductsScreen low onBack={shop.back} />;

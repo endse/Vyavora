@@ -13,6 +13,7 @@ import { showDemo } from './lib/demo';
 import { usePathname } from './lib/next-navigation-shim';
 import { AccountsPage } from './shop/accounts';
 import { BillPage, BillsPage } from './shop/bills';
+import { CollectPage } from './shop/collect';
 import { DayEndPage } from './shop/day-end';
 import { HomePage } from './shop/home';
 import { ImportProductsPage } from './shop/import-products';
@@ -29,6 +30,7 @@ import { OrderPage, PurchasePage, PurchasesPage } from './shop/purchases';
 import { ReportsPage } from './shop/reports';
 import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
 import { SettingsPage } from './shop/settings';
+import { StatementPage } from './shop/statement';
 import { CountPage, CountsPage, StockPage } from './shop/stock';
 
 export interface AppProps {
@@ -87,8 +89,11 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
     case 'customers':
     case 'suppliers': {
       const kind = place === 'customers' ? 'customer' : 'supplier';
+      if (id && sub === 'statement') return <StatementPage key={id} kind={kind} id={id} />;
       return id ? <PartyPage key={id} kind={kind} id={id} /> : <PartiesPage key={kind} kind={kind} />;
     }
+    case 'collect':
+      return <CollectPage />;
     case 'purchases': {
       if (!id) return <PurchasesPage />;
       if (id === 'new') return <NewPurchasePage key={pathname} source={purchaseSource(sub, subId)} />;

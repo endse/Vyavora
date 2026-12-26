@@ -1,7 +1,7 @@
 import { formatPaiseToInr, type DrawingName } from '@vyavora/contracts';
 import { ArrowLeft, Search, X, type LucideIcon } from 'lucide-react-native';
-import { useContext, type ReactElement, type ReactNode, type Ref } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { useContext, useRef, type ReactElement, type ReactNode, type Ref } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
 import { Drawing } from './touches';
 import { SectionContext, ShopContext } from './use-shop';
@@ -83,12 +83,28 @@ function ShopBadge(): ReactElement | null {
 function SectionLists(): ReactElement {
   const section = useContext(SectionContext);
   const shop = useContext(ShopContext);
+  const row = useRef<ScrollView>(null);
+  const { width } = useWindowDimensions();
+  // Brings the open list into view when it is past the edge.
+  const showOpen = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const past = layout.x + layout.width + 16 - width;
+    if (past > 0) row.current?.scrollTo({ x: past, animated: false });
+  };
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.lists} contentContainerStyle={styles.listsBody}>
+    <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.lists} contentContainerStyle={styles.listsBody}>
       {section?.lists.map(({ id, label }) => {
         const on = id === section.open;
         return (
-          <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} testID={`list-${id}`} onPress={() => shop?.goList(id)} style={[styles.listTab, on && styles.listTabOn]}>
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityLabel={label}
+            accessibilityState={{ selected: on }}
+            testID={`list-${id}`}
+            onLayout={on ? showOpen : undefined}
+            onPress={() => shop?.goList(id)}
+            style={[styles.listTab, on && styles.listTabOn]}
+          >
             <Text style={[styles.listTabText, on && styles.listTabTextOn]}>{label}</Text>
           </Pressable>
         );

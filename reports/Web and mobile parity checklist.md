@@ -36,7 +36,9 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Import products from Excel | Yes | Not planned | 3 | The one agreed exception: web only. |
 | See customers and what each one owes | Yes | Yes | 3 | Money paid ahead is taken off. |
 | Add a customer | Yes | Yes | 3 | Also from inside a bill. |
-| Edit a customer: address, GSTIN, credit limit | Yes | Yes | 3 |  |
+| Edit a customer: address, GSTIN, credit limit, email, usual days to pay | Yes | Yes | 3 | Email and usual days to pay came with Dues 1. |
+| Tell apart customers with the same name | Yes | Yes | Dues 1 | Each has a number such as C-0042. A similar name asks first. |
+| Record how a customer agreed to get reminders | Yes | Yes | Dues 1 | Nothing is sent yet; sending is Dues 3. |
 | See a customer's bills, returns and payments with the balance after each | Yes | Yes | B | |
 | See suppliers | Yes | Yes | 3 | |
 | Add and edit a supplier | Yes | Yes | 3 |  |
@@ -54,6 +56,10 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Add the customer to a bill after the sale | Yes | Yes | B | Fully paid walk-in bills only. |
 | Edit a sale's notes | Yes | Yes | B | On the bill page. |
 | Take back items from a sale | Yes | Yes | B | Reduces what the customer owes first, then gives money back. |
+| Set the day a credit bill is to be paid | Yes | Yes | Dues 1 | Filled from the customer's usual days. |
+| See who to collect from, and call them | Yes | Yes | Dues 1 | Collect dues, under Sell. Today shows how many. |
+| Record the day a customer promised to pay | Yes | Yes | Dues 1 | Shows "Promise missed" if the day passes unpaid. |
+| Statement of a customer or supplier for any dates, as a PDF | Yes | Yes | Dues 1 | Not yet tried on the shop's own printer. |
 | Receive a payment from a customer | Yes | Yes | B | Pays off the oldest bill first. Anything over is kept as an advance. |
 | Print or share the bill as an A4 or A5 PDF | Yes | Yes | 4 | Not yet tried on the shop's own printer. |
 

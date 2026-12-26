@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { Download, Plus, Printer, Share2, UserPlus } from 'lucide-react';
-import { PAY_LABELS, qtyText, searchByWords, unitLabel, type BillFileInfo, type BillPaper } from '@vyavora/contracts';
+import { Plus, UserPlus } from 'lucide-react';
+import { PAY_LABELS, qtyText, searchByWords, unitLabel, type BillFileInfo } from '@vyavora/contracts';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -9,6 +9,7 @@ import { CustomerSearch } from './customer-picker';
 import { BillFiles } from './files';
 import { PaperWaiting } from './paper-bills';
 import type { Party } from './parties';
+import { PdfFile } from './pdf-file';
 import { ShowAccounts } from './proof';
 import { Tick } from './touches';
 import { Btn, Card, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
@@ -72,6 +73,7 @@ export function BillsPage() {
 
 interface BillDetail extends BillSummary {
   customerId: string | null;
+  dueDate: string | null;
   canChangeCustomer: boolean;
   attachments: BillFileInfo[];
   buyerGstin: string | null;
@@ -100,7 +102,7 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
         <Loading error={error} onRetry={reload} />
       ) : (
         <div className="grid gap-4">
-          <BillFile id={id} number={bill.invoiceNumber} />
+          <PdfFile path={`/commerce/sales/${id}/bill.pdf`} name={`Bill ${bill.invoiceNumber}`} what="bill" />
           <Card>
             <div className="mb-4 flex flex-wrap justify-between gap-3">
               <div>
@@ -136,7 +138,7 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
               )}
               <Sum label="Total" paise={bill.totalPaise} strong />
               {bill.tenders.map((t) => (
-                <Sum key={t.id} label={t.tenderType === 'CREDIT' ? 'To be paid later' : `Paid by ${PAY_LABELS[t.tenderType]}`} paise={t.amountPaise} />
+                <Sum key={t.id} label={t.tenderType === 'CREDIT' ? (bill.dueDate ? `To be paid by ${showDate(bill.dueDate)}` : 'To be paid later') : `Paid by ${PAY_LABELS[t.tenderType]}`} paise={t.amountPaise} />
               ))}
               {bill.returns.map((r) => (
                 <Sum key={r.id} label={`Returned ${showDate(r.returnDate)} (${r.creditNoteNumber})`} paise={-r.totalPaise} />
@@ -209,101 +211,3 @@ const Sum = ({ label, paise, strong }: { label: string; paise: number; strong?: 
     <dd className={cn('m-0 text-right', strong && 'text-[19px] font-bold')}>{money(paise)}</dd>
   </>
 );
-
-const PAPER_KEY = 'vyavora_bill_paper';
-const savedPaper = (): BillPaper => {
-  try {
-    return window.localStorage.getItem(PAPER_KEY) === 'A5' ? 'A5' : 'A4';
-  } catch {
-    return 'A4';
-  }
-};
-
-/** Prints or sends the bill the server drew. */
-function BillFile({ id, number }: { id: string; number: string }) {
-  const { file } = useShop();
-  const [paper, setPaper] = useState<BillPaper>(savedPaper);
-  const [pdf, setPdf] = useState<File | null>(null);
-  const [error, setError] = useState('');
-  const [round, setRound] = useState(0);
-
-  // Fetched ahead: browsers only allow sharing straight after a click.
-  useEffect(() => {
-    let current = true;
-    setPdf(null);
-    setError('');
-    file(`/commerce/sales/${id}/bill.pdf?paper=${paper}`)
-      .then((blob) => current && setPdf(new File([blob], `Bill ${number.replace(/[\\/:*?"<>|]/g, '-')}.pdf`, { type: 'application/pdf' })))
-      .catch((e: unknown) => current && setError(`The bill PDF could not be made. ${errorText(e)}`));
-    return () => {
-      current = false;
-    };
-  }, [file, id, number, paper, round]);
-
-  const choose = (next: BillPaper) => {
-    setPaper(next);
-    try {
-      window.localStorage.setItem(PAPER_KEY, next);
-    } catch {
-      // Asked again next time.
-    }
-  };
-  const print = () => {
-    const url = URL.createObjectURL(pdf!);
-    const frame = document.createElement('iframe');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-    frame.onload = () => {
-      try {
-        frame.contentWindow!.focus();
-        frame.contentWindow!.print();
-      } catch {
-        window.open(url, '_blank');
-      }
-    };
-    frame.src = url;
-    document.querySelectorAll('iframe[data-bill]').forEach((old) => old.remove());
-    frame.dataset.bill = '';
-    document.body.append(frame);
-  };
-  const download = () => {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(pdf!);
-    link.download = pdf!.name;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-  };
-  const share = () => {
-    navigator.share({ files: [pdf!], title: pdf!.name }).catch((e: unknown) => {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError('Sharing did not work here. Download the PDF and send that instead.');
-    });
-  };
-
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Btn look="primary" big disabled={!pdf} onClick={print}><Printer size={20} /> Print</Btn>
-        {pdf && navigator.canShare?.({ files: [pdf] }) && <Btn big onClick={share}><Share2 size={20} /> Share</Btn>}
-        <Btn big disabled={!pdf} onClick={download}><Download size={20} /> Download PDF</Btn>
-        <div role="group" aria-label="Paper size" className="flex rounded-xl border border-line p-1">
-          {(['A4', 'A5'] as const).map((size) => (
-            <button
-              key={size}
-              type="button"
-              aria-pressed={paper === size}
-              onClick={() => choose(size)}
-              className={cn('focus-ring h-11 rounded-lg px-4 text-[15px] font-semibold', paper === size ? 'bg-lime/15 text-lime' : 'text-muted')}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-      </div>
-      {error && (
-        <Notice look="problem" className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <span>{error}</span>
-          {!pdf && <Btn onClick={() => setRound((n) => n + 1)}>Try again</Btn>}
-        </Notice>
-      )}
-    </div>
-  );
-}

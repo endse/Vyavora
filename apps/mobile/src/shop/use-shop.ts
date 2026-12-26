@@ -11,6 +11,7 @@ export type Route =
   | { name: 'paper-bills' }
   | { name: 'paper-bill'; id: string }
   | { name: 'party'; kind: 'customer' | 'supplier'; id: string | 'new' }
+  | { name: 'statement'; kind: 'customer' | 'supplier'; id: string }
   | { name: 'suppliers' }
   | { name: 'product'; id: string | 'new' }
   | { name: 'running-low' }

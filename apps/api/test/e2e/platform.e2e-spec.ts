@@ -72,6 +72,7 @@ describe('API Platform E2E (PostgreSQL 17 + RLS + Triggers + Redis 7 BullMQ)', (
       host: REDIS_HOST,
       port: REDIS_PORT,
       password: REDIS_PASSWORD,
+      db: Number(process.env['REDIS_DB'] ?? 0),
       maxRetriesPerRequest: null,
     });
     domainEventsQueue = new Queue(DOMAIN_EVENTS_QUEUE, { connection: redisClient });

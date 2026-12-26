@@ -6,6 +6,7 @@ export const LISTS = {
     { id: 'bills', label: 'Bills' },
     { id: 'paper-bills', label: 'Paper bills' },
     { id: 'customers', label: 'Customers' },
+    { id: 'collect', label: 'Collect dues' },
   ],
   stock: [
     { id: 'products', label: 'Products' },

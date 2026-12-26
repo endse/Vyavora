@@ -29,6 +29,15 @@ const isZero = (a: GstAmounts) => AMOUNTS.every((key) => a[key] === 0);
 const ageOf = (days: number): DueAge => (days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+');
 const noDues = () => Object.fromEntries(DUE_AGES.map((age) => [age, 0])) as Record<DueAge, number>;
 
+interface OpenParty {
+  partyId: string;
+  name: string;
+  phone: string | null;
+  aheadPaise: number;
+  /** `days` is how long ago the date was; below zero while it is still ahead. */
+  dues: Array<{ dueDate: string; days: number; paise: number }>;
+}
+
 interface GstLine {
   journal_id: string;
   rate: string;
@@ -49,13 +58,17 @@ export class ShopReportsService {
     @Inject(ReportsService) private readonly reports: ReportsService,
   ) {}
 
-  /** Who owes the shop, or whom it owes, at the end of a day. */
-  async dues(businessId: string, who: DueReport['who'], asOf = getCurrentIstDateString()): Promise<DueReport> {
+  /**
+   * What each person still has to pay, oldest date first. Money paid ahead is taken off the oldest
+   * due first, and what is left of it is held for later.
+   */
+  async openDues(businessId: string, who: DueReport['who'], asOf: string): Promise<OpenParty[]> {
     const isCustomers = who === 'CUSTOMERS';
     const res = await this.db.withTenant(businessId, (tx) =>
       tx.execute(sql`
         SELECT d.party_id, p.display_name AS name, p.phone,
           d.doc_type IN ('INVOICE', 'BILL') AS is_due,
+          COALESCE(d.due_date, d.doc_date)::text AS due_date,
           ${asOf}::date - COALESCE(d.due_date, d.doc_date) AS days,
           d.total_paise - COALESCE((
             SELECT SUM(a.amount_paise) FROM subledger_allocations a
@@ -72,26 +85,35 @@ export class ShopReportsService {
         ORDER BY COALESCE(d.due_date, d.doc_date), d.created_at
       `),
     );
-    const parties = new Map<string, DueParty & { credit: number; open: Array<{ days: number; paise: number }> }>();
-    for (const r of res.rows as Array<{ party_id: string; name: string; phone: string | null; is_due: boolean; days: number; open: string }>) {
+    const parties = new Map<string, OpenParty>();
+    for (const r of res.rows as Array<{ party_id: string; name: string; phone: string | null; is_due: boolean; due_date: string; days: number; open: string }>) {
       const party = parties.get(r.party_id) ?? {
-        partyId: r.party_id, name: r.name, phone: r.phone, duePaise: 0, ages: noDues(), oldestDays: 0, credit: 0, open: [],
+        partyId: r.party_id, name: r.name, phone: r.phone, aheadPaise: 0, dues: [],
       };
       parties.set(r.party_id, party);
-      if (r.is_due) party.open.push({ days: Math.max(0, Number(r.days)), paise: Number(r.open) });
-      else party.credit += Number(r.open);
+      if (r.is_due) party.dues.push({ dueDate: r.due_date, days: Number(r.days), paise: Number(r.open) });
+      else party.aheadPaise += Number(r.open);
     }
 
+    for (const party of parties.values()) {
+      for (const due of party.dues) {
+        const used = Math.min(party.aheadPaise, due.paise);
+        party.aheadPaise -= used;
+        due.paise -= used;
+      }
+      party.dues = party.dues.filter((d) => d.paise !== 0);
+    }
+    return [...parties.values()];
+  }
+
+  /** Who owes the shop, or whom it owes, at the end of a day. */
+  async dues(businessId: string, who: DueReport['who'], asOf = getCurrentIstDateString()): Promise<DueReport> {
     const report: DueReport = { who, asOf, totalPaise: 0, ages: noDues(), parties: [], ahead: [], aheadPaise: 0 };
-    for (const { credit, open, ...party } of parties.values()) {
-      let left = credit;
-      for (const { days, paise } of open) {
-        const used = Math.min(left, paise);
-        left -= used;
-        const due = paise - used;
-        if (due === 0) continue;
-        party.duePaise += due;
-        party.ages[ageOf(days)] += due;
+    for (const { aheadPaise: left, dues, ...person } of await this.openDues(businessId, report.who, asOf)) {
+      const party: DueParty = { ...person, duePaise: 0, ages: noDues(), oldestDays: 0 };
+      for (const { days, paise } of dues) {
+        party.duePaise += paise;
+        party.ages[ageOf(days)] += paise;
         party.oldestDays = Math.max(party.oldestDays, days);
       }
       if (party.duePaise > 0) report.parties.push(party);

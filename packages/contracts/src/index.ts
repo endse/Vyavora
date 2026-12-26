@@ -15,5 +15,6 @@ export * from './shop-purchasing.js';
 export * from './shop-money.js';
 export * from './day-end.js';
 export * from './shop-reports.js';
+export * from './collections.js';
 export * from './today.js';
 export * from './touches.js';

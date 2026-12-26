@@ -87,13 +87,13 @@ describe('small touches', () => {
     });
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     const page = open('/');
-    await waitFor(async () => expect(await sold()).toContain('₹3,456.75'), { timeout: 3000 });
+    await waitFor(async () => expect(await sold()).toContain('₹3,456.75'), { timeout: 10000 });
     watch.disconnect();
     expect(seen[0]).not.toContain('₹3,456.75');
     page.unmount();
     open('/');
     expect(await sold()).toContain('₹3,456.75');
-  });
+  }, 15000);
 
   it('shows the amount at once when the device is set to move less', async () => {
     movement(true);

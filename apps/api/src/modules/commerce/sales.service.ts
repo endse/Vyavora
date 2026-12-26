@@ -5,6 +5,7 @@ import {
   CreateSalesReturnSchema,
   QuoteSaleSchema,
   SetSaleCustomerSchema,
+  payByDate,
   type QuoteSaleDto,
 } from '@vyavora/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -505,6 +506,9 @@ export class SalesService {
           cogsJournalId = journal.id;
         }
 
+        // A date chosen on the bill wins over the customer's usual days.
+        const termsDays = customer?.creditTermsDays ?? null;
+        const dueDate = dto.dueDate ?? (creditPaise > 0 && termsDays !== null ? payByDate(dto.saleDate, termsDays) : undefined);
         let arDocId: string | null = null;
         if (creditPaise > 0) {
           const [arDoc] = await tx
@@ -518,7 +522,7 @@ export class SalesService {
               partyId: customer!.id,
               journalEntryId: revJournal.id,
               docDate: dto.saleDate,
-              dueDate: dto.dueDate ?? dto.saleDate,
+              dueDate: dueDate ?? dto.saleDate,
               totalPaise: paiseToBigint(creditPaise),
             })
             .returning();
@@ -533,7 +537,7 @@ export class SalesService {
             invoiceNumber: seq.formatted,
             customerId: customer?.id ?? null,
             saleDate: dto.saleDate,
-            dueDate: dto.dueDate ?? null,
+            dueDate: dueDate ?? null,
             taxMode: priced.taxMode,
             placeOfSupply: priced.placeOfSupply,
             sellerGstin: priced.sellerGstin,

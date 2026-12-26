@@ -37,7 +37,7 @@ import {
   unitsOfMeasure,
   userPreferences,
 } from '../../database/schema';
-import { parseWithZod } from '../accounting/accounting.types';
+import { isPgUniqueViolation, parseWithZod } from '../accounting/accounting.types';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { CatalogService, GST_START_DATE } from './catalog.service';
 import { outstandingByPartyInTx, requirePriceListInTx } from './counterparties.service';
@@ -58,13 +58,17 @@ export class ParityService {
     const limit = parsePageLimit(params.limit);
     const cursor = decodeCursor(params.cursor);
     const q = params.q?.trim().toLowerCase() ?? '';
+    // Phone numbers are typed with spaces, and a customer number as C-0042.
+    const digits = /^[\d\s()+-]+$/.test(q) ? q.replace(/\D/g, '').replace(/^0+/, '') : '';
+    const numberTyped = /^c-?0*(\d{1,9})$/.exec(q);
+    const number = numberTyped ? Number(numberTyped[1]) : null;
 
     return this.db.withTenant(businessId, async (tx) => {
       const res = await tx.execute(sql`
-        SELECT id, customer_account_id, display_name, phone, email, gstin, credit_limit_paise, status, created_at
+        SELECT id, customer_account_id, customer_number, display_name, phone, email, gstin, credit_limit_paise, status, created_at
         FROM business_customers
         WHERE business_id = ${businessId}
-          ${q ? sql`AND (LOWER(display_name) LIKE ${`%${q}%`} OR LOWER(COALESCE(phone,'')) LIKE ${`%${q}%`} OR LOWER(COALESCE(email,'')) LIKE ${`%${q}%`})` : sql``}
+          ${q ? sql`AND (LOWER(display_name) LIKE ${`%${q}%`} OR ${digits ? sql`COALESCE(phone,'') LIKE ${`%${digits}%`}` : sql`FALSE`} OR ${number === null ? sql`FALSE` : sql`customer_number = ${number}`} OR LOWER(COALESCE(email,'')) LIKE ${`%${q}%`})` : sql``}
           ${cursor ? sql`AND (created_at, id) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)` : sql``}
         ORDER BY created_at DESC, id DESC
         LIMIT ${limit + 1}
@@ -72,6 +76,7 @@ export class ParityService {
       const rows = (res.rows as Array<Record<string, unknown>>).map((r) => ({
         id: String(r.id),
         customerAccountId: r.customer_account_id ? String(r.customer_account_id) : null,
+        customerNumber: Number(r.customer_number),
         displayName: String(r.display_name),
         phone: r.phone ? String(r.phone) : null,
         email: r.email ? String(r.email) : null,
@@ -123,6 +128,8 @@ export class ParityService {
         customer: {
           id: cust.id,
           customerAccountId: cust.customerAccountId,
+          customerNumber: cust.customerNumber,
+          creditTermsDays: cust.creditTermsDays,
           displayName: cust.displayName,
           phone: cust.phone,
           email: cust.email,
@@ -164,6 +171,7 @@ export class ParityService {
       if (dto.gstin !== undefined) updates.gstin = dto.gstin;
       if (dto.address !== undefined) updates.address = dto.address;
       if (dto.creditLimitPaise !== undefined) updates.creditLimitPaise = paiseToBigint(dto.creditLimitPaise);
+      if (dto.creditTermsDays !== undefined) updates.creditTermsDays = dto.creditTermsDays;
       if (dto.priceListId !== undefined) {
         if (dto.priceListId) await requirePriceListInTx(tx, businessId, dto.priceListId);
         updates.priceListId = dto.priceListId;
@@ -174,7 +182,11 @@ export class ParityService {
         .update(businessCustomers)
         .set(updates)
         .where(and(eq(businessCustomers.businessId, businessId), eq(businessCustomers.id, customerId)))
-        .returning();
+        .returning()
+        .catch((error: unknown) => {
+          if (!isPgUniqueViolation(error)) throw error;
+          throw new ApiException(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, 'Another customer already has this phone number');
+        });
       if (!updated) {
         throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Customer not found');
       }
@@ -186,6 +198,8 @@ export class ParityService {
         gstin: updated.gstin,
         address: updated.address,
         creditLimitPaise: bigintToPaise(updated.creditLimitPaise),
+        customerNumber: updated.customerNumber,
+        creditTermsDays: updated.creditTermsDays,
         priceListId: updated.priceListId,
         status: updated.status,
       };

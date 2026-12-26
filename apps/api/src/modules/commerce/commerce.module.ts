@@ -6,6 +6,7 @@ import { BooksController } from './books.controller';
 import { BooksWorkbookService } from './books-workbook.service';
 import { CatalogService } from './catalog.service';
 import { CommerceController } from './commerce.controller';
+import { CollectionsService } from './collections.service';
 import { CounterpartiesService } from './counterparties.service';
 import { CustomerHistoryService } from './customer-history.service';
 import { DayEndService } from './day-end.service';
@@ -23,6 +24,7 @@ import { PurchasesController } from './purchases.controller';
 import { PurchasesService } from './purchases.service';
 import { SalesService } from './sales.service';
 import { ShopReportsService } from './shop-reports.service';
+import { StatementService } from './statement.service';
 import { StockService } from './stock.service';
 
 @Module({
@@ -30,6 +32,8 @@ import { StockService } from './stock.service';
   controllers: [CommerceController, PurchasesController, BooksController, DevSeederController],
   providers: [
     BillService,
+    CollectionsService,
+    StatementService,
     CustomerHistoryService,
     PhotoBillsService,
     CounterpartiesService,
@@ -50,6 +54,8 @@ import { StockService } from './stock.service';
     ParityService,
   ],
   exports: [
+    CollectionsService,
+    StatementService,
     CounterpartiesService,
     CatalogService,
     InventoryService,

@@ -42,7 +42,7 @@ Each has a default I will use unless you say otherwise.
 
 | # | Question | Default | Needed by |
 |---|---|---|---|
-| E1 | **Which actions can the agent prepare?** | Sale, customer receipt, expense, purchase order, stocktake request, and reminder text to copy. **No supplier payments, refunds, journals or messages sent.** | Step 5 |
+| E1 | **Which actions can the agent prepare?** | Sale, customer receipt, expense, purchase order, stocktake request, and reminder text to copy. **No supplier payments, refunds, journals or messages sent.** Changed on 26 December 2026: messages may be sent after approval (PD-112). | Step 5 |
 | E2 | **Who can approve?** | Anyone who could do the same thing by hand, including the person who asked. Above a limit, a second person must approve. An owner with no second approver confirms with their authenticator code instead. | Step 6 |
 | E3 | **What is that limit?** | ₹10,000, editable per business. This is a placeholder; please pick a figure that suits your shops. | Step 6 |
 | E4 | **How long does a prepared action stay valid?** | 24 hours, or until a price, balance or record it relies on changes | Step 6 |

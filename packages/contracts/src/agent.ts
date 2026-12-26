@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { COLLECT_GROUPS } from './collections.js';
 import { IsoDateSchema } from './dates.js';
 
 // --- M3 Agent MVP: the single list of things the agent may do ---
 
 export const AGENT_POLICY_KEY = 'agent.autonomy';
 
-export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE']);
+export const AgentActionTypeSchema = z.enum(['SALE', 'CUSTOMER_RECEIPT', 'EXPENSE', 'PURCHASE_ORDER', 'STOCKTAKE', 'CUSTOMER_PROMISE']);
 export type AgentActionType = z.infer<typeof AgentActionTypeSchema>;
 
 export const AgentActionStatusSchema = z.enum([
@@ -44,6 +45,7 @@ export const AgentPolicySchema = z
         EXPENSE: AgentActionPolicySchema.default({}),
         PURCHASE_ORDER: AgentActionPolicySchema.default({}),
         STOCKTAKE: AgentActionPolicySchema.default({}),
+        CUSTOMER_PROMISE: AgentActionPolicySchema.default({}),
       })
       .strict()
       .default({}),
@@ -81,7 +83,7 @@ function tool(
 }
 
 export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
-  tool('search_customers', 'READ', ['commerce.catalog.read'], 'Find customers by name or phone.', {
+  tool('search_customers', 'READ', ['commerce.catalog.read'], 'Find customers by name, phone or customer number such as C-0042.', {
     query: z.string().trim().min(1).max(80),
   }),
   tool('search_products', 'READ', ['commerce.catalog.read'], 'Find products by name or SKU, with variant ids and prices.', {
@@ -94,6 +96,27 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   tool('get_customer_ledger', 'READ', ['accounting.reports.read'], 'What one customer owes and their open invoices.', {
     customerId: id,
   }),
+  tool(
+    'list_dues_to_collect',
+    'READ',
+    ['accounting.reports.read'],
+    'Which customers to collect from. Omit group for those late or due today.',
+    { group: z.enum(COLLECT_GROUPS).optional() },
+  ),
+  tool(
+    'get_customer_history',
+    'READ',
+    ['accounting.reports.read'],
+    'Bills, payments and returns of one customer with the balance after each. Omit dates for this month.',
+    { customerId: id, from: isoDate.optional(), to: isoDate.optional() },
+  ),
+  tool(
+    'get_customer_contact_settings',
+    'READ',
+    ['commerce.catalog.read', 'accounting.reports.read'],
+    'Whether reminders are on for a customer, and which of WhatsApp, SMS and email they agreed to.',
+    { customerId: id },
+  ),
   tool('get_receivables_ageing', 'READ', ['accounting.reports.read'], 'Money owed by customers, by age.', {
     asOf: isoDate.optional(),
   }),
@@ -151,6 +174,12 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   tool('request_stocktake_adjustment', 'WRITE', ['commerce.inventory.adjust'], 'Prepare a stocktake for the listed items; people count them.', {
     variantIds: z.array(id).min(1).max(50),
     note: z.string().trim().max(500).optional(),
+  }),
+  tool('record_promise_to_pay', 'WRITE', ['accounting.reports.read', 'accounting.subledger.write'], 'Prepare a note of the day a customer promised to pay. Omit the amount for everything they owe.', {
+    customerId: id,
+    promisedOn: isoDate,
+    amountRupees: rupees.optional(),
+    note: z.string().trim().min(1).max(300).optional(),
   }),
   tool('prepare_customer_reminder', 'READ', ['accounting.reports.read'], 'Draft payment reminder text to copy. Nothing is sent.', {
     customerId: id,

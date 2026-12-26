@@ -1,15 +1,27 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { AGENT_TOOLS, type AssistantComponentId } from '@vyavora/contracts';
+import {
+  AGENT_TOOLS,
+  CHANNEL_LABELS,
+  COLLECT_GROUPS,
+  COLLECT_GROUP_LABELS,
+  LANGUAGE_LABELS,
+  collectNote,
+  customerNumberText,
+  type AssistantComponentId,
+  type CollectGroup,
+} from '@vyavora/contracts';
 import { ApiException } from '../../common/api.exception';
 import { ErrorCodes } from '../../common/error-codes';
 import { ReportsService } from '../accounting/reports.service';
 import { getCurrentIstDateString } from '../accounting/sequence.service';
 import { CatalogService } from '../commerce/catalog.service';
+import { CollectionsService } from '../commerce/collections.service';
 import { CounterpartiesService } from '../commerce/counterparties.service';
 import { DashboardService } from '../commerce/dashboard.service';
 import { ExpensesService } from '../commerce/expenses.service';
 import { InventoryService } from '../commerce/inventory.service';
 import { ParityService } from '../commerce/parity.service';
+import { StatementService } from '../commerce/statement.service';
 import { AgentActionsService, WRITE_TOOL_ACTIONS } from './actions.service';
 import { rupees, type AgentContext, type RecordRef } from './agent-util';
 
@@ -29,6 +41,8 @@ export class AgentToolsService {
     @Inject(ExpensesService) private readonly expenses: ExpensesService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(DashboardService) private readonly dashboard: DashboardService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService,
+    @Inject(StatementService) private readonly statements: StatementService,
     @Inject(ReportsService) private readonly reports: ReportsService,
     @Inject(AgentActionsService) private readonly actions: AgentActionsService,
   ) {}
@@ -70,6 +84,9 @@ export class AgentToolsService {
     const matches = (query: string, ...fields: Array<string | null | undefined>) =>
       fields.some((f) => f?.toLowerCase().includes(query.toLowerCase()));
 
+    /** Two people may share a name, so the number always goes with it. */
+    const named = (name: string, number: number) => `${name} (${customerNumberText(number)})`;
+
     const found = (
       kind: RecordRef['type'],
       componentId: AssistantComponentId,
@@ -89,7 +106,7 @@ export class AgentToolsService {
     switch (toolId) {
       case 'search_customers': {
         const res = await this.parity.listCustomersPaginated(businessId, { q: args['query'], limit: '5' });
-        return found('customer', 'CustomerLedger', res.items.customers.map((c) => ({ id: c.id, label: c.displayName, phone: c.phone })));
+        return found('customer', 'CustomerLedger', res.items.customers.map((c) => ({ id: c.id, label: named(c.displayName, c.customerNumber), phone: c.phone })));
       }
       case 'search_suppliers': {
         const { suppliers } = await this.counterparties.listSuppliers(businessId);
@@ -117,10 +134,10 @@ export class AgentToolsService {
       case 'prepare_customer_reminder': {
         const { customer, ledger } = await this.parity.getCustomerDetail(businessId, args['customerId']);
         const owed = rupees(customer.outstandingPaise);
-        const ref: RecordRef = { type: 'customer', id: customer.id, label: customer.displayName };
+        const ref: RecordRef = { type: 'customer', id: customer.id, label: named(customer.displayName, customer.customerNumber) };
         if (toolId === 'get_customer_ledger') {
           return {
-            summary: `${customer.displayName} owes ${owed} as of ${today}.`,
+            summary: `${ref.label} owes ${owed} as of ${today}.`,
             componentId: 'CustomerLedger',
             payload: { customerId: customer.id, outstandingPaise: customer.outstandingPaise, asOf: today, entries: ledger.slice(0, 10) },
             refs: [ref],
@@ -131,10 +148,68 @@ export class AgentToolsService {
           summary:
             customer.outstandingPaise > 0
               ? `Reminder text (not sent): "${message}"`
-              : `${customer.displayName} owes nothing, so no reminder is needed.`,
+              : `${ref.label} owes nothing, so no reminder is needed.`,
           componentId: 'CustomerLedger',
           payload: { customerId: customer.id, reminderText: customer.outstandingPaise > 0 ? message : null },
           refs: [ref],
+        };
+      }
+      case 'list_dues_to_collect': {
+        const list = await this.collections.collect(businessId);
+        const rows = list.rows.filter((r) => (args['group'] ? r.group === args['group'] : r.group === 'LATE' || r.group === 'TODAY'));
+        const what = args['group'] ? COLLECT_GROUP_LABELS[args['group'] as CollectGroup].toLowerCase() : 'late or due today';
+        const shown = rows.slice(0, 10);
+        const total = rows.reduce((sum, r) => sum + r.duePaise, 0);
+        const people = `${rows.length} ${rows.length === 1 ? 'customer' : 'customers'}`;
+        return {
+          summary: rows.length
+            ? `${people} ${what}, owing ${rupees(total)} in all: ${shown
+                .map((r) => `${named(r.name, r.customerNumber)} ${rupees(r.duePaise)}, ${collectNote(r)}`)
+                .join('; ')}${rows.length > shown.length ? `; and ${rows.length - shown.length} more` : ''}.`
+            : `No customer is ${what}.`,
+          componentId: 'CustomerLedger',
+          payload: {
+            asOf: list.asOf, totalPaise: total, rows: shown,
+            counts: Object.fromEntries(COLLECT_GROUPS.map((g) => [g, list.rows.filter((r) => r.group === g).length])),
+          },
+          refs: [
+            ...shown.map((r): RecordRef => ({ type: 'customer', id: r.customerId, label: named(r.name, r.customerNumber) })),
+            report('collect-dues', 'Collect dues'),
+          ],
+        };
+      }
+      case 'get_customer_history': {
+        const to = args['to'] ?? today;
+        const from = args['from'] ?? `${to.slice(0, 7)}-01`;
+        const s = await this.statements.read(businessId, 'CUSTOMER', args['customerId'], { from, to });
+        const label = named(s.name, s.customerNumber!);
+        const sum = (side: 'addedPaise' | 'takenPaise') => s.lines.reduce((total, l) => total + l[side], 0);
+        const owes = (paise: number) => (paise < 0 ? `had paid ${rupees(-paise)} ahead` : `owed ${rupees(paise)}`);
+        return {
+          summary: `${label} ${owes(s.openingPaise)} before ${from}. From ${from} to ${to}: ${rupees(sum('addedPaise'))} billed and ${rupees(sum('takenPaise'))} paid or returned, in ${s.lines.length} entries. At the end they ${owes(s.closingPaise)}.`,
+          componentId: 'CustomerLedger',
+          // The newest entries, when there are too many to show.
+          payload: { ...s, lines: s.lines.slice(-20), entryCount: s.lines.length },
+          refs: [{ type: 'customer', id: s.partyId, label }],
+        };
+      }
+      case 'get_customer_contact_settings': {
+        const [{ customer }, settings] = await Promise.all([
+          this.parity.getCustomerDetail(businessId, args['customerId']),
+          this.collections.contactSettings(businessId, args['customerId']),
+        ]);
+        const label = named(customer.displayName, customer.customerNumber);
+        const allowed = settings.channels.filter((c) => c.allowed).map((c) => CHANNEL_LABELS[c.channel]);
+        const askAgain = settings.channels.filter((c) => c.askAgain).map((c) => CHANNEL_LABELS[c.channel]);
+        return {
+          summary: [
+            `Reminders are ${settings.remindersOn ? 'on' : 'off'} for ${label}.`,
+            allowed.length ? `They agreed to ${allowed.join(', ')}, in that order, in ${LANGUAGE_LABELS[settings.language]}.` : 'They have not agreed to any messages.',
+            ...(askAgain.length ? [`Their number or address changed, so ask again for ${askAgain.join(', ')}.`] : []),
+          ].join(' '),
+          componentId: 'CustomerLedger',
+          payload: { ...settings },
+          refs: [{ type: 'customer', id: customer.id, label }],
         };
       }
       case 'get_receivables_ageing': {
