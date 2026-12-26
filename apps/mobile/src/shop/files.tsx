@@ -6,7 +6,7 @@ import { palette, themed } from '../theme';
 import { openPdf, pickFiles, savedFileUri, type FileSource } from './pick-files';
 import { Btn, Card, Header, IconBtn, Notice, styles as ui } from './ui';
 import { addUploads, dropUpload, isWaiting, sendAgain, setChoosing, uriOf, useUploads, type FileOwner, type Upload } from './uploads';
-import { errorText, useShop } from './use-shop';
+import { SectionContext, errorText, useShop } from './use-shop';
 
 /** Files chosen for a bill that is not saved yet. They are sent once it is. */
 export function DraftFiles({ draftKey }: { draftKey: string }): ReactElement {
@@ -278,7 +278,8 @@ export function PhotoView({ uri, name, onClose }: { uri: string; name: string; o
   return (
     <Modal visible statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <SafeAreaView style={styles.viewer}>
-        <Header title={name} onBack={onClose} />
+        {/* Opened over a section too, where the header would show the section and not the way back. */}
+        <SectionContext.Provider value={null}><Header title={name} onBack={onClose} /></SectionContext.Provider>
         <View style={ui.fill}><Zoomable uri={uri} onLarge={setLarge} /></View>
         <Text style={styles.tip}>{large ? 'Tap the photo to see all of it' : 'Tap the photo to make it larger'}</Text>
       </SafeAreaView>
@@ -303,7 +304,7 @@ const styles = themed(() =>
     paperNote: { flex: 1, padding: 16, gap: 10, justifyContent: 'center' },
     pages: { position: 'absolute', right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 },
     pageBtn: { minWidth: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface },
-    pageOn: { backgroundColor: palette.lime, borderColor: palette.lime },
+    pageOn: { backgroundColor: palette.limeFill, borderColor: palette.limeFill },
     tip: { color: palette.muted, fontSize: 15, textAlign: 'center', padding: 12 },
   }),
 );

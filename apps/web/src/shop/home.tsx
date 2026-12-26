@@ -21,7 +21,7 @@ export function HomePage() {
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Link
           href="/bill/new"
-          className="focus-ring flex h-20 items-center justify-center gap-3 rounded-2xl bg-lime text-[22px] font-bold text-limeink hover:brightness-110 sm:col-span-2 lg:col-span-3"
+          className="focus-ring flex h-20 items-center justify-center gap-3 rounded-2xl bg-limefill text-[22px] font-bold text-limeink hover:brightness-110 sm:col-span-2 lg:col-span-3"
         >
           <Plus size={28} /> New bill
         </Link>

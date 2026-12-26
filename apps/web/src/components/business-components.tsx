@@ -100,7 +100,7 @@ export function AIInsightCard({
         compact ? "rounded-xl p-4 sm:p-5" : "rounded-xl p-5 sm:p-6"
       )}
     >
-      <span className="absolute bottom-0 left-0 top-0 w-[2.5px] bg-lime" />
+      <span className="absolute bottom-0 left-0 top-0 w-[2.5px] bg-limefill" />
       <div className="flex items-start gap-3.5">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-lime/25 bg-lime/12 text-lime shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
           <Sparkles size={15} />

@@ -117,7 +117,7 @@ export function AndroidSheet({
           <span
             className={cn(
               "h-1.5 rounded-full transition-all",
-              dragging ? "w-16 bg-lime" : "w-10 bg-surface3"
+              dragging ? "w-16 bg-limefill" : "w-10 bg-surface3"
             )}
           />
         </div>
@@ -174,7 +174,7 @@ export function AndroidButton({
       className={cn(
         "android-touch android-press flex min-h-12 items-center justify-center gap-2 rounded-2xl px-4 text-[14px] font-semibold tracking-[-0.01em] transition-colors disabled:opacity-45",
         variant === "primary" &&
-          "bg-lime text-limeink shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_6px_18px_color-mix(in_srgb,var(--lime)_16%,transparent)]",
+          "bg-limefill text-limeink shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_6px_18px_color-mix(in_srgb,var(--lime)_16%,transparent)]",
         variant === "secondary" &&
           "border border-line bg-surface2 text-ink shadow-[inset_0_1px_0_var(--specular)]",
         variant === "ghost" && "bg-transparent text-muted hover:bg-surface2 hover:text-ink",
@@ -228,7 +228,7 @@ export function AndroidSwitch({
       onClick={() => onChange(!checked)}
       className={cn(
         "android-touch flex h-12 w-[60px] shrink-0 items-center rounded-full px-1 transition-colors",
-        checked ? "bg-lime" : "bg-surface3"
+        checked ? "bg-limefill" : "bg-surface3"
       )}
     >
       <span

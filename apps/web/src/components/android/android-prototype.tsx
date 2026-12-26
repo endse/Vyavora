@@ -89,7 +89,7 @@ function AndroidSystemNav({ onBack }: { onBack: () => void }) {
         title="Back: close sheet, minimize voice, or return Home"
         className="android-touch android-press flex h-12 w-40 items-center justify-center rounded-full"
       >
-        <span className="h-1.5 w-28 rounded-full bg-muted/55 transition-colors active:bg-lime" />
+        <span className="h-1.5 w-28 rounded-full bg-muted/55 transition-colors active:bg-limefill" />
       </button>
     </div>
   );
@@ -125,7 +125,7 @@ function AndroidBottomNav({
         <button
           onClick={onVoice}
           aria-label={sessionActive ? "Resume Vyavora voice session" : "Start Vyavora voice assistant"}
-          className="android-press absolute -top-7 flex h-16 w-16 flex-col items-center justify-center rounded-full border-4 border-canvas bg-lime text-limeink shadow-[inset_0_2px_2px_rgba(255,255,255,0.45),0_8px_24px_rgba(0,0,0,0.36)]"
+          className="android-press absolute -top-7 flex h-16 w-16 flex-col items-center justify-center rounded-full border-4 border-canvas bg-limefill text-limeink shadow-[inset_0_2px_2px_rgba(255,255,255,0.45),0_8px_24px_rgba(0,0,0,0.36)]"
         >
           {sessionActive ? <AudioLines size={25} /> : <Mic size={25} />}
           {sessionActive && <span className="absolute right-0 top-0 h-3.5 w-3.5 rounded-full border-2 border-canvas bg-positive" />}
@@ -415,7 +415,7 @@ function AndroidApprovals({ onOpenSheet }: { onOpenSheet: (request: AndroidSheet
                   </button>
                   <button
                     onClick={() => resolveApproval(approval.id, "approved")}
-                    className="android-touch android-press min-h-11 flex-1 rounded-2xl bg-lime text-[12.5px] font-semibold text-limeink"
+                    className="android-touch android-press min-h-11 flex-1 rounded-2xl bg-limefill text-[12.5px] font-semibold text-limeink"
                   >
                     Approve
                   </button>
@@ -468,7 +468,7 @@ function AndroidMore({
         onClick={() => onOpenSheet({ type: "module", module: "workspace" })}
         className="ai-surface mt-2 flex min-h-[84px] w-full items-center gap-3 rounded-3xl p-4 text-left"
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lime text-limeink">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-limefill text-limeink">
           <LayoutGrid size={22} />
         </span>
         <span className="flex-1">
@@ -544,7 +544,7 @@ function AndroidToastHost() {
                 ? "bg-positive"
                 : toast.tone === "warning"
                   ? "bg-warning"
-                  : "bg-lime"
+                  : "bg-limefill"
             )}
           />
           <div className="min-w-0 flex-1">

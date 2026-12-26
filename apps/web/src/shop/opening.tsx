@@ -22,8 +22,7 @@ export function OpeningPage() {
   const [day, setDay] = useState('');
   const [editing, setEditing] = useState<Editing | null>(null);
   const today = todayIst();
-  const back = { href: '/more', label: 'More' };
-  if (!data) return <Page title="Starting balances" back={back}><Loading error={error} onRetry={reload} /></Page>;
+  if (!data) return <Page title="Starting balances"><Loading error={error} onRetry={reload} /></Page>;
   const asOf = data.asOf ?? (day || today);
 
   const people = (kind: 'CUSTOMER' | 'SUPPLIER', rows: OpeningParty[]) => (
@@ -49,7 +48,7 @@ export function OpeningPage() {
   );
 
   return (
-    <Page title="Starting balances" back={back}>
+    <Page title="Starting balances">
       <div className="grid gap-4">
         <Card>
           <p className="m-0 mb-3 text-[15px] text-muted">What the shop had, and who owed what, before the first bill in this app. Enter each one once; it can be corrected later.</p>

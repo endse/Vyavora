@@ -157,7 +157,7 @@ export function NewBillPage({ onSaved, paper }: { onSaved: (id: string) => void;
       }
     >
       <div className={cn(paper && 'grid items-start gap-5 lg:grid-cols-2')}>
-      {paper && <PaperPhotos id={paper.photo.id} saved={paper.files} className="sticky top-16 z-10 h-[36vh] lg:top-6 lg:h-[calc(100vh-48px)]" />}
+      {paper && <PaperPhotos id={paper.photo.id} saved={paper.files} className="sticky top-2 z-10 h-[36vh] lg:top-6 lg:h-[calc(100vh-48px)]" />}
       <div className={cn('grid items-start gap-5', !paper && 'xl:grid-cols-[1fr_400px]')}>
         <div className="grid gap-4">
           <ItemSearch

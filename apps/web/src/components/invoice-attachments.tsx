@@ -440,7 +440,7 @@ export function InvoiceAttachmentStrip({ invoice }: { invoice: Invoice }) {
                   {index + 1}/{attachments.length}
                 </span>
                 <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/35 group-hover:opacity-100">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-lime text-limeink">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-limefill text-limeink">
                     <Maximize2 size={14} />
                   </span>
                 </span>

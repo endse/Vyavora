@@ -14,7 +14,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 
 | Job | Web | Mobile | Step | Notes |
 |---|---|---|---|---|
-| Create an account and a shop | Yes | No | 3 | Mobile can add another shop, but only after signing in. |
+| Create an account and a shop | Yes | Yes | 3 | Close sign-up to strangers before the server goes on the internet. |
 | Sign in, including the authenticator code | Yes | Yes | 2 | |
 | Stay signed in, and sign out everywhere it was used | Yes | Yes | 2 | The sign-in renews itself for up to 30 days of no use. The phone keeps it in secure storage. |
 | Reset a forgotten password | No | No | 7 | Run on the server by us. |

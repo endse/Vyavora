@@ -794,7 +794,7 @@ export function AgentWorkspace() {
                       <span
                         className={cn(
                           "h-2 w-2 rounded-full",
-                          active ? "bg-lime" : "bg-line"
+                          active ? "bg-limefill" : "bg-line"
                         )}
                       />
                       <span
@@ -851,7 +851,7 @@ export function AgentWorkspace() {
                     )}
                   >
                     {active && (
-                      <span className="absolute inset-x-2.5 top-0 h-[1.5px] rounded-full bg-lime" />
+                      <span className="absolute inset-x-2.5 top-0 h-[1.5px] rounded-full bg-limefill" />
                     )}
                     <button
                       onClick={() => setActiveTabId(tab.id)}

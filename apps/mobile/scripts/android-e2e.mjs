@@ -140,7 +140,7 @@ async function main() {
   saveScreenshot('android-e2e-home-live.png');
 
   console.log('[android-e2e] checking the accounts screen...');
-  await tapButton('More', 'More', 0);
+  await tapButton('Books', 'Books', 0);
   await tapButton('Accounts', 'Accounts');
   await waitForText(/text="1010"/, 15_000, 'the accounts list');
   saveScreenshot('android-e2e-accounts.png');

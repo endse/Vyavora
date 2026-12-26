@@ -1,4 +1,4 @@
-import { BarChart3, BookOpenText, CalendarCheck, Camera, ChartPie, CheckCheck, ChevronRight, Flag, FlaskConical, Landmark, Settings, ShoppingCart, Sparkles, Truck, WalletCards, Warehouse, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, BookOpenText, CalendarCheck, ChevronRight, Flag, FlaskConical, Landmark, WalletCards, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, logoutMobile } from '../api/mobile-store';
@@ -8,37 +8,29 @@ import { palette, themed, type Look } from '../theme';
 import { Btn, Card, Choices, Page, Row, styles as ui } from './ui';
 import { useLoad, useShop, type Route } from './use-shop';
 
-const MAIN: Array<{ label: string; icon: LucideIcon; route: Route }> = [
-  { label: 'Paper bills', icon: Camera, route: { name: 'paper-bills' } },
-  { label: 'Purchases', icon: ShoppingCart, route: { name: 'purchases' } },
-  { label: 'Suppliers', icon: Truck, route: { name: 'suppliers' } },
-  { label: 'Stock', icon: Warehouse, route: { name: 'stock' } },
+const DAILY: Array<{ label: string; icon: LucideIcon; route: Route }> = [
   { label: 'Expenses', icon: WalletCards, route: { name: 'expenses' } },
   { label: 'Cash and bank', icon: Landmark, route: { name: 'money' } },
   { label: 'Day end', icon: CalendarCheck, route: { name: 'day-end' } },
   { label: 'Reports', icon: BarChart3, route: { name: 'reports' } },
   { label: 'Starting balances', icon: Flag, route: { name: 'opening' } },
-  { label: 'Settings', icon: Settings, route: { name: 'settings' } },
 ];
-const EARLIER: Array<{ label: string; icon: LucideIcon; route: Route }> = [
-  { label: 'Charts', icon: ChartPie, route: { name: 'earlier', show: 'insights' } },
-  { label: 'Accounts', icon: BookOpenText, route: { name: 'earlier', show: 'accounting' } },
-  { label: 'Approvals', icon: CheckCheck, route: { name: 'earlier', show: 'approvals' } },
-  { label: 'Ask Vyavora', icon: Sparkles, route: { name: 'earlier', show: 'assistant' } },
-  ...(showDemo ? [{ label: 'Test tools (development only)', icon: FlaskConical, route: { name: 'earlier', show: 'tests' } as const }] : []),
-];
+const FOR_CA: typeof DAILY = [{ label: 'Accounts', icon: BookOpenText, route: { name: 'earlier', show: 'accounting' } }];
+const TESTS: typeof DAILY = [{ label: 'Test tools (development only)', icon: FlaskConical, route: { name: 'earlier', show: 'tests' } }];
 
-export function MoreScreen(): ReactElement {
+/** The shop's money: what is spent, what is held and how the day went. */
+export function BooksScreen(): ReactElement {
   return (
-    <Page title="More">
-      <Links links={MAIN} />
-      <Text style={ui.muted}>Earlier screens</Text>
-      <Links links={EARLIER} />
+    <Page title="Books">
+      <Links links={DAILY} />
+      <Text style={ui.heading}>For your CA</Text>
+      <Links links={FOR_CA} />
+      {showDemo && <Links links={TESTS} />}
     </Page>
   );
 }
 
-function Links({ links }: { links: typeof MAIN }): ReactElement {
+function Links({ links }: { links: typeof DAILY }): ReactElement {
   const { go } = useShop();
   return (
     <View style={ui.list}>

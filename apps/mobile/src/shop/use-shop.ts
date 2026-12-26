@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { Keyboard } from 'react-native';
 import { MobileApiError, shopPage, shopRequest, type MobileSession } from '../api/mobile-store';
 import type { PurchaseSource } from './drafts';
+import type { List } from './navigation';
 
 /** The screens that open over the tabs. */
 export type Route =
@@ -32,7 +33,8 @@ export type Route =
   | { name: 'reports' }
   | { name: 'report'; show: 'profit' | 'dues' | 'stock' | 'balance' | 'gst' }
   | { name: 'earlier'; show: 'insights' | 'approvals' | 'assistant' | 'accounting' | 'tests' };
-export type Tab = 'home' | 'bills' | 'products' | 'customers' | 'more';
+/** The four sections. They never move. */
+export type Tab = 'today' | 'sell' | 'stock' | 'books';
 
 export interface CallOptions {
   method?: string;
@@ -48,6 +50,7 @@ export interface Shop {
   replace: (route: Route) => void;
   back: () => void;
   goTab: (tab: Tab) => void;
+  goList: (list: List) => void;
   toast: (text: string) => void;
   /** Goes up when something was saved; every open list then loads again. */
   version: number;
@@ -55,6 +58,9 @@ export interface Shop {
 }
 
 export const ShopContext = createContext<Shop | null>(null);
+
+/** Set around a section's own screens, so their header shows the shop and the section's lists. */
+export const SectionContext = createContext<{ lists: ReadonlyArray<{ id: List; label: string }>; open: List | null } | null>(null);
 
 export function useShop() {
   const shop = useContext(ShopContext);

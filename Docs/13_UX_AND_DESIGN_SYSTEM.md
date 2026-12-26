@@ -2,7 +2,7 @@
 
 ## 1. Product UX identity
 
-**Vyavora:** agent-first business operating system. Dark graphite is default, electric lime is primary accent, complete light theme is required. Visual personality is premium, calm, information-rich and distinctly AI-native—not a generic chatbot.
+**Vyavora:** agent-first business operating system. A warm paper light look is default with electric lime buttons; a complete dark graphite theme is offered. `reports/UX update plan.md` holds the look and navigation agreed for the shop screens on 26 December 2026 and wins where it differs from this document. Visual personality is premium, calm, information-rich and distinctly AI-native—not a generic chatbot.
 
 ## 2. Design tokens (initial)
 
@@ -26,10 +26,11 @@ Final color contrast, type scale, spacing, elevations and states must be formali
 ## 3. Core navigation
 
 ### Android bottom navigation
-- Home.
-- Workspace.
-- Business.
-- Account.
+- Today.
+- Sell.
+- Add (the + button).
+- Stock.
+- Books.
 
 Global voice control is available across primary surfaces. Deep modules use contextual drawer/navigation. Active agent tasks live in Workspace.
 

@@ -105,7 +105,7 @@ const styles = themed(() => StyleSheet.create({
   hint: { color: palette.muted, fontSize: 14, lineHeight: 20 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
   switchLabel: { color: palette.text, fontSize: 16, marginBottom: 2 },
-  submit: { minHeight: 56, backgroundColor: palette.lime, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  submit: { minHeight: 56, backgroundColor: palette.limeFill, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.6 },
   submitText: { color: palette.limeInk, fontSize: 18, fontWeight: '700' },
   error: { color: palette.red, fontSize: 15, lineHeight: 21 },

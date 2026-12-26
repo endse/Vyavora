@@ -350,7 +350,7 @@ function ExpensesView() {
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface2">
                       <div
-                        className="h-full rounded-full bg-lime"
+                        className="h-full rounded-full bg-limefill"
                         style={{ width: `${total ? (value / total) * 100 : 0}%` }}
                       />
                     </div>
@@ -852,7 +852,7 @@ function SettingsView() {
                   }
                   className={cn(
                     "relative h-5.5 w-10 rounded-full transition-colors",
-                    preferences[item.key] ? "bg-lime" : "bg-surface3"
+                    preferences[item.key] ? "bg-limefill" : "bg-surface3"
                   )}
                 >
                   <span

@@ -268,7 +268,7 @@ export function CommandCenter() {
                         className={cn(
                           "flex h-4 w-4 items-center justify-center rounded border",
                           sections[item.key]
-                            ? "border-lime bg-lime text-limeink"
+                            ? "border-lime bg-limefill text-limeink"
                             : "border-line"
                         )}
                       >
@@ -313,7 +313,7 @@ export function CommandCenter() {
 
             {sections.briefing && (
               <section className="ai-surface animate-os-enter stagger-1 relative mt-5 overflow-hidden rounded-2xl">
-                <span className="absolute bottom-0 left-0 top-0 w-[3px] bg-lime" />
+                <span className="absolute bottom-0 left-0 top-0 w-[3px] bg-limefill" />
                 <div className="grid lg:grid-cols-[1.3fr_1fr]">
                   <div className="p-5 sm:p-6">
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -495,7 +495,7 @@ export function CommandCenter() {
                   <div className="flex items-center gap-4">
                     <div className="hidden gap-4 text-[11.5px] text-muted sm:flex">
                       <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-lime" />
+                        <span className="h-2 w-2 rounded-full bg-limefill" />
                         Sales
                       </span>
                       <span className="flex items-center gap-1.5">

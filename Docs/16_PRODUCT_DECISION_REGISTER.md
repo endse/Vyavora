@@ -132,7 +132,7 @@
 | PD-129 | Adaptive home, role/context-aware and multi-business overview. |
 | PD-130 | Real-time event-driven updates for critical transactions; background refresh for analytics. |
 | PD-131 | Dashboard can be personalized, saved and synchronized. |
-| PD-132 | Dark graphite/lime default, full light mode, adaptive density and comprehensive accessibility. |
+| PD-132 | Warm paper light look by default with bright lime buttons, full dark graphite option, adaptive density and comprehensive accessibility. Changed on 26 December 2026; see `reports/UX update plan.md`. |
 
 ## I. Android and voice
 

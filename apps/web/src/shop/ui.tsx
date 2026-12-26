@@ -9,7 +9,7 @@ const control =
   'w-full rounded-xl border border-line bg-surface px-3.5 text-[16px] text-ink outline-none placeholder:text-faint focus:border-lime focus:ring-2 focus:ring-lime/25 disabled:opacity-60';
 
 const buttonLook = {
-  primary: 'bg-lime text-limeink hover:brightness-110',
+  primary: 'bg-limefill text-limeink hover:brightness-110',
   secondary: 'border border-line bg-surface text-ink hover:bg-surface2',
   quiet: 'text-lime hover:bg-lime/10',
   danger: 'border border-danger/40 text-danger hover:bg-danger/10',

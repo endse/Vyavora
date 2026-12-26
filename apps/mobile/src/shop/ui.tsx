@@ -1,8 +1,9 @@
 import { formatPaiseToInr } from '@vyavora/contracts';
 import { ArrowLeft, Search, X, type LucideIcon } from 'lucide-react-native';
-import type { ReactElement, ReactNode, Ref } from 'react';
+import { useContext, type ReactElement, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
+import { SectionContext, ShopContext } from './use-shop';
 
 export const money = formatPaiseToInr;
 
@@ -40,14 +41,56 @@ export function IconBtn({ icon: Icon, label, onPress, color = palette.muted, box
   );
 }
 
-/** The bar at the top of a screen. */
+/** The bar at the top of a screen. A section's own screens have no way back: they show the shop and the section's lists. */
 export function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }): ReactElement {
+  const section = useContext(SectionContext);
+  if (section) {
+    return (
+      <View>
+        <View style={[styles.header, styles.headerPlain, styles.headerSection]}>
+          <ShopBadge />
+          <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, styles.headerBig]}>{title}</Text>
+          {children}
+        </View>
+        {section.lists.length > 0 && <SectionLists />}
+      </View>
+    );
+  }
   return (
     <View style={[styles.header, !onBack && styles.headerPlain]}>
       {onBack && <IconBtn icon={ArrowLeft} label="Back" color={palette.text} onPress={onBack} />}
       <Text accessibilityRole="header" numberOfLines={1} style={[styles.headerTitle, !onBack && styles.headerBig]}>{title}</Text>
       {children}
     </View>
+  );
+}
+
+/** The shop's first letter. Opens settings, other shops and signing out. */
+function ShopBadge(): ReactElement | null {
+  const shop = useContext(ShopContext);
+  if (!shop) return null;
+  const name = shop.session.businessName.trim();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${name}: settings and shops`} testID="shop-badge" hitSlop={6} onPress={() => shop.go({ name: 'settings' })} style={styles.badge}>
+      <Text style={styles.badgeText}>{(Array.from(name)[0] ?? 'V').toUpperCase()}</Text>
+    </Pressable>
+  );
+}
+
+function SectionLists(): ReactElement {
+  const section = useContext(SectionContext);
+  const shop = useContext(ShopContext);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.lists} contentContainerStyle={styles.listsBody}>
+      {section?.lists.map(({ id, label }) => {
+        const on = id === section.open;
+        return (
+          <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} testID={`list-${id}`} onPress={() => shop?.goList(id)} style={[styles.listTab, on && styles.listTabOn]}>
+            <Text style={[styles.listTabText, on && styles.listTabTextOn]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -158,11 +201,20 @@ export const styles = themed(() =>
     headerPlain: { paddingLeft: 16, backgroundColor: palette.bg, borderBottomWidth: 0 },
     headerTitle: { flex: 1, color: palette.text, fontSize: 19, fontWeight: '700' },
     headerBig: { fontSize: 24 },
+    headerSection: { gap: 12 },
+    badge: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.limeFill },
+    badgeText: { color: palette.limeInk, fontSize: 18, fontWeight: '800' },
+    lists: { flexGrow: 0 },
+    listsBody: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
+    listTab: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 24, backgroundColor: palette.surface2 },
+    listTabOn: { backgroundColor: palette.text },
+    listTabText: { color: palette.muted, fontSize: 15, fontWeight: '600' },
+    listTabTextOn: { color: palette.bg },
     iconBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
     boxed: { height: 50, borderWidth: 1, borderColor: palette.line, borderRadius: 12, backgroundColor: palette.surface },
     btn: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface },
     btnBig: { minHeight: 56, borderRadius: 14 },
-    btnPrimary: { backgroundColor: palette.lime, borderColor: palette.lime },
+    btnPrimary: { backgroundColor: palette.limeFill, borderColor: palette.limeFill },
     btnQuiet: { backgroundColor: 'transparent', borderColor: 'transparent' },
     btnDanger: { borderColor: palette.redBorder },
     btnText: { fontSize: 16, fontWeight: '600', flexShrink: 1, textAlign: 'center' },

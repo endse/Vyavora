@@ -11,6 +11,7 @@ import { VoiceAssistant } from './components/voice-assistant';
 import { VyavoraProvider, useVyavora } from './components/vyavora-provider';
 import { showDemo } from './lib/demo';
 import { usePathname } from './lib/next-navigation-shim';
+import { AccountsPage } from './shop/accounts';
 import { BillPage, BillsPage } from './shop/bills';
 import { DayEndPage } from './shop/day-end';
 import { HomePage } from './shop/home';
@@ -27,7 +28,7 @@ import { NewProductPage, ProductsPage } from './shop/products';
 import { OrderPage, PurchasePage, PurchasesPage } from './shop/purchases';
 import { ReportsPage } from './shop/reports';
 import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
-import { MorePage, SettingsPage } from './shop/settings';
+import { SettingsPage } from './shop/settings';
 import { CountPage, CountsPage, StockPage } from './shop/stock';
 
 export interface AppProps {
@@ -36,6 +37,7 @@ export interface AppProps {
 
 /** Screens from before the shop design. Each goes away when its job is rebuilt. */
 const EARLIER = ['command', 'workspace', 'voice', ...(showDemo ? ['concepts', 'android'] : [])];
+const needsAll = (pathname: string) => EARLIER.includes(section(pathname));
 const section = (pathname: string) => pathname.split('/')[1] ?? '';
 
 function EarlierScreen({ name }: { name: string }): ReactElement {
@@ -109,8 +111,8 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return <DayEndPage key={pathname} date={id && /^\d{4}-\d{2}-\d{2}$/.test(id) ? id : undefined} />;
     case 'reports':
       return <ReportsPage key={pathname} report={id} />;
-    case 'more':
-      return <MorePage />;
+    case 'accounts':
+      return <AccountsPage />;
     case 'settings':
       return <SettingsPage />;
     default:
@@ -151,7 +153,7 @@ function Screens({ apiStatus }: AppProps): ReactElement {
 export function App(props: AppProps): ReactElement {
   const pathname = usePathname();
   return (
-    <VyavoraProvider loadAll={EARLIER.includes(section(pathname))}>
+    <VyavoraProvider loadAll={needsAll(pathname)}>
       <div data-testid="vyavora-shell" className="min-h-screen bg-canvas text-ink">
         <Screens {...props} />
       </div>

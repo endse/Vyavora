@@ -24,7 +24,7 @@ function CommandPreview() {
     <div className="os-well relative h-[236px] overflow-hidden rounded-xl p-3.5 text-left">
       <div className="flex items-center justify-between border-b border-linesoft pb-2.5">
         <div className="flex items-center gap-2">
-          <span className="h-4 w-4 rounded-[5px] bg-lime shadow-[0_0_10px_color-mix(in_srgb,var(--lime)_30%,transparent)]" />
+          <span className="h-4 w-4 rounded-[5px] bg-limefill shadow-[0_0_10px_color-mix(in_srgb,var(--lime)_30%,transparent)]" />
           <span className="font-mono text-[9.5px] font-medium text-ink">Sharma General Store</span>
         </div>
         <span className="rounded-full border border-positive/25 bg-positive/10 px-2 py-0.5 font-mono text-[8.5px] text-positive">
@@ -61,7 +61,7 @@ function CommandPreview() {
             {[36, 50, 44, 68, 58, 82, 96].map((height, index) => (
               <span
                 key={index}
-                className="flex-1 rounded-t-[3px] bg-lime transition-all duration-300 group-hover:brightness-110"
+                className="flex-1 rounded-t-[3px] bg-limefill transition-all duration-300 group-hover:brightness-110"
                 style={{ height: `${height}%`, opacity: 0.35 + index * 0.09 }}
               />
             ))}
@@ -69,7 +69,7 @@ function CommandPreview() {
         </div>
 
         <div className="ai-surface relative overflow-hidden rounded-lg p-2.5">
-          <span className="absolute bottom-0 left-0 top-0 w-[2px] bg-lime" />
+          <span className="absolute bottom-0 left-0 top-0 w-[2px] bg-limefill" />
           <div className="flex items-center gap-1.5">
             <Sparkles size={10} className="text-lime" />
             <span className="font-mono text-[8.5px] font-medium text-lime">BRIEFING</span>
@@ -77,7 +77,7 @@ function CommandPreview() {
           <p className="mt-1.5 text-[9.5px] font-medium leading-snug text-ink">
             Sales up 12.4%. Review 3 overdue accounts.
           </p>
-          <div className="mt-2.5 inline-flex items-center gap-1 rounded bg-lime px-2 py-0.5 text-[8.5px] font-semibold text-limeink">
+          <div className="mt-2.5 inline-flex items-center gap-1 rounded bg-limefill px-2 py-0.5 text-[8.5px] font-semibold text-limeink">
             Inspect dues →
           </div>
         </div>
@@ -91,7 +91,7 @@ function AgentPreview() {
     <div className="os-well relative flex h-[236px] overflow-hidden rounded-xl border-lime/25 text-left">
       <div className="w-[21%] border-r border-linesoft bg-surface p-2.5">
         <div className="mb-3 flex items-center gap-1.5">
-          <span className="h-3.5 w-3.5 rounded-[4px] bg-lime" />
+          <span className="h-3.5 w-3.5 rounded-[4px] bg-limefill" />
           <span className="h-1.5 w-11 rounded-full bg-surface3" />
         </div>
         {["Overview", "Sales", "Customers", "Inventory", "Purchases"].map((item, idx) => (
@@ -101,7 +101,7 @@ function AgentPreview() {
               idx === 2 ? "bg-lime/12 font-medium text-lime" : "text-muted"
             }`}
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${idx === 2 ? "bg-lime" : "bg-faint/60"}`} />
+            <span className={`h-1.5 w-1.5 rounded-full ${idx === 2 ? "bg-limefill" : "bg-faint/60"}`} />
             <span className="truncate">{item}</span>
           </div>
         ))}
@@ -193,7 +193,7 @@ function VoicePreview() {
       <div className="relative my-1 flex h-24 w-24 items-center justify-center">
         <span className="voice-ring absolute inset-0 rounded-full border border-lime/50 bg-lime/10" />
         <span className="voice-ring absolute inset-2.5 rounded-full border border-lime/35 [animation-delay:.45s]" />
-        <span className="flex h-15 w-15 items-center justify-center rounded-full bg-lime text-limeink shadow-[inset_0_2px_2px_rgba(255,255,255,0.45),0_8px_32px_color-mix(in_srgb,var(--lime)_25%,transparent)] transition-transform duration-300 group-hover:scale-105">
+        <span className="flex h-15 w-15 items-center justify-center rounded-full bg-limefill text-limeink shadow-[inset_0_2px_2px_rgba(255,255,255,0.45),0_8px_32px_color-mix(in_srgb,var(--lime)_25%,transparent)] transition-transform duration-300 group-hover:scale-105">
           <AudioLines size={24} />
         </span>
       </div>
@@ -203,7 +203,7 @@ function VoicePreview() {
           {[7, 13, 10, 19, 14, 21, 12, 18, 11, 19, 9, 15, 10, 16, 7].map((height, index) => (
             <span
               key={index}
-              className="wave-bar w-[2.5px] rounded-full bg-lime"
+              className="wave-bar w-[2.5px] rounded-full bg-limefill"
               style={{ height, animationDelay: `${index * 65}ms` }}
             />
           ))}
@@ -382,7 +382,7 @@ export function ConceptExplorer() {
                   <span
                     className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ${
                       concept.primary
-                        ? "border-lime bg-lime text-limeink shadow-[0_4px_14px_color-mix(in_srgb,var(--lime)_25%,transparent)]"
+                        ? "border-lime bg-limefill text-limeink shadow-[0_4px_14px_color-mix(in_srgb,var(--lime)_25%,transparent)]"
                         : "border-line bg-surface2 text-muted group-hover:border-lime group-hover:bg-lime/10 group-hover:text-lime"
                     }`}
                   >

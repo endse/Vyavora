@@ -81,7 +81,7 @@ export interface PaperOnForm {
 
 /** With `paper` it types in a photographed bill, whose photo stays above the form. */
 export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnForm }): ReactElement {
-  const { api, businessId, back, replace, goTab, changed } = useShop();
+  const { api, businessId, back, replace, goList, changed } = useShop();
   const photoId = paper?.photo.id;
   const [bill, setBill] = useState(start);
   const products = useLoad<{ products: ShopProduct[] }>('/commerce/products');
@@ -271,7 +271,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
               <Text style={styles.problem}>{failure.text}</Text>
               {failure.kind === 'ALREADY_SAVED' && !paper && (
                 <View style={styles.footRow}>
-                  <Btn label="Open Bills" onPress={() => goTab('bills')} />
+                  <Btn label="Open Bills" onPress={() => goList('bills')} />
                   <Btn label="Start a new bill" onPress={startAgain} />
                 </View>
               )}

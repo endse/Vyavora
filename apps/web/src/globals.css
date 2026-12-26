@@ -13,7 +13,10 @@
   --line-soft: #262c32;
   --specular: rgba(255, 255, 255, 0.045);
   --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  /* Words, icons and edges. */
   --lime: #a3e635;
+  /* Behind the main buttons, always with --lime-ink on it. */
+  --lime-fill: #a3e635;
   --lime-ink: #141d0b;
   --green: #4ade80;
   --amber: #fbbf24;
@@ -24,23 +27,24 @@
 }
 
 html[data-theme="light"] {
-  --bg: #f3f4ef;
-  --bg-subtle: #eceee8;
+  --bg: #f7f6f2;
+  --bg-subtle: #f0eee7;
   --surface: #ffffff;
-  --surface-2: #eef0ea;
-  --surface-3: #e3e6de;
-  --text: #161c18;
-  --muted: #5d6760;
-  --faint: #67716a;
-  --line: #d4d9d0;
-  --line-soft: #e4e8e0;
+  --surface-2: #f3f1ea;
+  --surface-3: #e8e5db;
+  --text: #18181b;
+  --muted: #57554e;
+  --faint: #6b6960;
+  --line: #d8d4c8;
+  --line-soft: #e8e5db;
   --specular: rgba(255, 255, 255, 0.85);
   --well-shadow: inset 0 1px 2px rgba(20, 28, 22, 0.06);
-  --lime: #4d7c0f;
-  --lime-ink: #ffffff;
-  --green: #15803d;
-  --amber: #b45309;
-  --red: #dc2626;
+  --lime: #3f6212;
+  --lime-fill: #a3e635;
+  --lime-ink: #141d0b;
+  --green: #047857;
+  --amber: #92400e;
+  --red: #b91c1c;
   --blue: #2563eb;
   --shadow-panel: 0 1px 2px rgba(22, 28, 24, 0.04), 0 8px 24px -12px rgba(22, 28, 24, 0.08);
   --shadow: 0 24px 60px -12px rgba(22, 28, 24, 0.14), 0 4px 16px rgba(22, 28, 24, 0.06);
@@ -61,6 +65,7 @@ html[data-theme="light"] {
   --color-line: var(--line);
   --color-linesoft: var(--line-soft);
   --color-lime: var(--lime);
+  --color-limefill: var(--lime-fill);
   --color-limeink: var(--lime-ink);
   --color-positive: var(--green);
   --color-warning: var(--amber);

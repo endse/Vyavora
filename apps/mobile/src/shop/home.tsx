@@ -13,7 +13,7 @@ interface Dashboard {
 }
 
 export function HomeScreen(): ReactElement {
-  const { session, go, goTab } = useShop();
+  const { session, go, goList } = useShop();
   const figures = useLoad<Dashboard>('/commerce/dashboard');
   const bills = useLoad<{ sales: BillSummary[] }>('/commerce/sales');
   const paper = usePhotographPaper();
@@ -75,15 +75,15 @@ export function HomeScreen(): ReactElement {
               </Card>
             )}
             <View style={styles.dues}>
-              <Due label="Customers owe you" paise={figures.data.kpis.receivablesPaise ?? 0} onPress={() => goTab('customers')} />
-              <Due label="You owe suppliers" paise={figures.data.kpis.payablesPaise ?? 0} onPress={() => go({ name: 'suppliers' })} />
+              <Due label="Customers owe you" paise={figures.data.kpis.receivablesPaise ?? 0} onPress={() => goList('customers')} />
+              <Due label="You owe suppliers" paise={figures.data.kpis.payablesPaise ?? 0} onPress={() => goList('suppliers')} />
             </View>
           </>
         )}
 
         <View style={styles.headRow}>
           <Text style={ui.heading}>Recent bills</Text>
-          <Btn label="All bills" look="quiet" onPress={() => goTab('bills')} />
+          <Btn label="All bills" look="quiet" onPress={() => goList('bills')} />
         </View>
         {!bills.data ? (
           <Loading error={bills.error} onRetry={bills.reload} />
@@ -114,7 +114,7 @@ const Due = ({ label, paise, onPress }: { label: string; paise: number; onPress:
 const styles = themed(() =>
   StyleSheet.create({
     body: { padding: 16, paddingTop: 4, gap: 14, paddingBottom: 28 },
-    newBill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 78, borderRadius: 18, backgroundColor: palette.lime },
+    newBill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 78, borderRadius: 18, backgroundColor: palette.limeFill },
     newBillText: { color: palette.limeInk, fontSize: 23, fontWeight: '700' },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     action: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 58, borderRadius: 16, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, padding: 6 },

@@ -165,7 +165,7 @@ export function AnalyticsDashboard({ onAsk }: { onAsk?: () => void }) {
               </div>
               <div className="flex gap-4 text-[11.5px] text-muted">
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-lime" />
+                  <span className="h-2 w-2 rounded-full bg-limefill" />
                   Sales
                 </span>
                 <span className="flex items-center gap-1.5">
@@ -198,7 +198,7 @@ export function AnalyticsDashboard({ onAsk }: { onAsk?: () => void }) {
               </div>
               <div className="flex gap-4 text-[11.5px] text-muted">
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-sm bg-lime" />
+                  <span className="h-2 w-2 rounded-sm bg-limefill" />
                   Net profit
                 </span>
                 <span className="flex items-center gap-1.5">
@@ -269,7 +269,7 @@ export function AnalyticsDashboard({ onAsk }: { onAsk?: () => void }) {
                     <td className="px-4 py-4 text-right">
                       <div className="ml-auto h-1.5 w-20 overflow-hidden rounded-full bg-surface3">
                         <div
-                          className="h-full rounded-full bg-lime"
+                          className="h-full rounded-full bg-limefill"
                           style={{ width: `${business.profitMargin * 4}%` }}
                         />
                       </div>

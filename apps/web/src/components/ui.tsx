@@ -11,7 +11,7 @@ import type { BusinessScope, Concept } from "@/types";
 export function Logo({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
     <div className={cn("group flex items-center gap-2.5 select-none", className)}>
-      <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-lime shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_14px_color-mix(in_srgb,var(--lime)_22%,transparent)] transition-transform duration-200 group-hover:scale-[1.03]">
+      <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-limefill shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_14px_color-mix(in_srgb,var(--lime)_22%,transparent)] transition-transform duration-200 group-hover:scale-[1.03]">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path d="M2.6 4.2L7.1 16H10.5L15 4.2H11.9L9.1 12.1L6.4 4.2H2.6Z" fill="var(--lime-ink)" />
           <path d="M13.6 4.2L15.9 10.6L18.2 4.2H13.6Z" fill="var(--lime-ink)" opacity=".76" />
@@ -41,7 +41,7 @@ export function Button({ variant = "secondary", size = "md", className, children
         size === "md" && "h-10 px-4 text-[13.5px]",
         size === "icon" && "h-9 w-9",
         variant === "primary" &&
-          "bg-lime text-limeink font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_1px_2px_rgba(0,0,0,0.24),0_6px_18px_color-mix(in_srgb,var(--lime)_16%,transparent)] hover:brightness-[1.04]",
+          "bg-limefill text-limeink font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_1px_2px_rgba(0,0,0,0.24),0_6px_18px_color-mix(in_srgb,var(--lime)_16%,transparent)] hover:brightness-[1.04]",
         variant === "secondary" &&
           "border border-line bg-surface2 text-ink shadow-[inset_0_1px_0_var(--specular)] hover:border-faint/70 hover:bg-surface3",
         variant === "ghost" &&
@@ -99,7 +99,7 @@ export function Badge({
   };
   const dots = {
     neutral: "bg-muted",
-    lime: "bg-lime",
+    lime: "bg-limefill",
     green: "bg-positive",
     amber: "bg-warning",
     red: "bg-danger",
@@ -314,7 +314,7 @@ export function BusinessScopeSelector({ align = "left" }: { align?: "left" | "ri
               <span
                 className={cn(
                   "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
-                  scope === item ? "border-lime bg-lime text-limeink" : "border-line"
+                  scope === item ? "border-lime bg-limefill text-limeink" : "border-line"
                 )}
               >
                 {scope === item && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
@@ -358,7 +358,7 @@ export function BusinessScopeSelector({ align = "left" }: { align?: "left" | "ri
                     <span
                       className={cn(
                         "flex h-4 w-4 items-center justify-center rounded border",
-                        checked ? "border-lime bg-lime text-limeink" : "border-line"
+                        checked ? "border-lime bg-limefill text-limeink" : "border-line"
                       )}
                     >
                       {checked && <Check size={11} strokeWidth={2.5} />}
@@ -396,7 +396,7 @@ export function BusinessScopeSelector({ align = "left" }: { align?: "left" | "ri
                 <span
                   className={cn(
                     "h-2 w-2 shrink-0 rounded-full",
-                    isCurrent ? "bg-lime shadow-[0_0_8px_var(--lime)]" : "bg-line"
+                    isCurrent ? "bg-limefill shadow-[0_0_8px_var(--lime)]" : "bg-line"
                   )}
                 />
                 <span className="min-w-0 flex-1">
@@ -464,7 +464,7 @@ export function Toasts() {
                   ? "bg-positive"
                   : toast.tone === "warning"
                     ? "bg-warning"
-                    : "bg-lime"
+                    : "bg-limefill"
               )}
             />
             <div className="min-w-0 flex-1">

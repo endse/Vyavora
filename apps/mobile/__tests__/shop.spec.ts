@@ -1,6 +1,6 @@
 import { newBill, newPurchase } from '@vyavora/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeTop, openRoute, START, swapTop } from '../src/shop/navigation';
+import { closeTop, openList, openRoute, openTab, START, swapTop, viewOf } from '../src/shop/navigation';
 import { palette, setLook, themed } from '../src/theme';
 
 const files = new Map<string, string>();
@@ -20,7 +20,25 @@ vi.mock('expo-file-system', () => ({
 }));
 const { keepDraft, keepPurchase, loadDraft, loadPurchase } = await import('../src/shop/drafts');
 
+/** How far apart two colours are for the eye, from 1 to 21. */
+function contrast(a: string, b: string): number {
+  const light = (hex: string) => {
+    const [r, g, blue] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * blue!;
+  };
+  const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
 describe('the two looks', () => {
+  it.each(['light', 'dark'] as const)('can be read in the %s look', (look) => {
+    setLook(look);
+    for (const behind of [palette.bg, palette.surface]) {
+      for (const ink of ['text', 'muted', 'lime', 'green', 'amber', 'red'] as const) expect(contrast(palette[ink], behind), ink).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(palette.limeInk, palette.limeFill)).toBeGreaterThanOrEqual(4.5);
+  });
+
   afterEach(() => setLook('light'));
 
   it('starts light, and colours and styles follow a change', () => {
@@ -36,20 +54,35 @@ describe('the two looks', () => {
 });
 
 describe('moving between screens', () => {
+  it('opens each section on its first list, then where it was left', () => {
+    expect(viewOf(START)).toBe('today');
+    expect(viewOf(openTab(START, 'stock'))).toBe('products');
+    const suppliers = openList(START, 'suppliers');
+    expect(suppliers.tab).toBe('stock');
+    const sell = openTab(suppliers, 'sell');
+    expect(viewOf(sell)).toBe('bills');
+    expect(viewOf(openTab(sell, 'stock'))).toBe('suppliers');
+  });
+
+  it('closes what was open over a section when another is chosen', () => {
+    const making = openRoute(START, { name: 'new-bill' });
+    expect(openTab(making, 'books').stack).toEqual([]);
+  });
+
   it('ignores a double tap', () => {
     const once = openRoute(START, { name: 'new-bill' });
     expect(openRoute(once, { name: 'new-bill' })).toBe(once);
   });
 
   it('goes back from a saved bill to where the bill was started, not into the bill form', () => {
-    const making = openRoute({ ...START, tab: 'bills' }, { name: 'new-bill' });
+    const making = openRoute(openList(START, 'bills'), { name: 'new-bill' });
     const saved = swapTop(making, { name: 'bill', id: 'b1', justSaved: true });
     expect(saved.stack.map((s) => s.route.name)).toEqual(['bill']);
     expect(saved.stack[0]!.key).not.toBe(making.stack[0]!.key);
     const bills = closeTop(saved)!;
-    expect(bills).toMatchObject({ tab: 'bills', stack: [] });
+    expect(bills).toMatchObject({ tab: 'sell', stack: [] });
     const home = closeTop(bills)!;
-    expect(home.tab).toBe('home');
+    expect(home.tab).toBe('today');
     expect(closeTop(home)).toBeNull();
   });
 });

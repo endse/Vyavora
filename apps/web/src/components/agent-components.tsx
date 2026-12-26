@@ -42,8 +42,8 @@ export function AgentActivityTimeline({
         className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-surface2/40"
       >
         <span className="relative flex h-2 w-2">
-          <span className="absolute h-full w-full animate-ping rounded-full bg-lime opacity-35" />
-          <span className="relative h-2 w-2 rounded-full bg-lime" />
+          <span className="absolute h-full w-full animate-ping rounded-full bg-limefill opacity-35" />
+          <span className="relative h-2 w-2 rounded-full bg-limefill" />
         </span>
         <span className="flex-1 text-[12px] font-medium text-ink">Execution trace</span>
         <span className="rounded bg-surface2 px-1.5 py-0.5 font-mono text-[10.5px] tabular text-muted">
@@ -381,7 +381,7 @@ export function VoiceOrb({
             : state === "interrupted"
               ? "border-warning/45 bg-warning/12 text-warning shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
               : active
-                ? "border-lime bg-lime text-limeink shadow-[inset_0_2px_3px_rgba(255,255,255,0.45),0_12px_48px_color-mix(in_srgb,var(--lime)_24%,transparent)]"
+                ? "border-lime bg-limefill text-limeink shadow-[inset_0_2px_3px_rgba(255,255,255,0.45),0_12px_48px_color-mix(in_srgb,var(--lime)_24%,transparent)]"
                 : "border-line bg-surface2 text-lime shadow-[inset_0_1px_0_var(--specular),var(--shadow-panel)]"
         )}
       >
@@ -424,7 +424,7 @@ export function VoiceWaveform({
             className={cn(
               "w-[3px] rounded-full transition-all duration-300",
               active
-                ? "wave-bar bg-lime"
+                ? "wave-bar bg-limefill"
                 : state === "processing"
                   ? "animate-pulse-soft bg-info"
                   : "bg-line"

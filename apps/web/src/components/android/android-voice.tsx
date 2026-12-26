@@ -152,9 +152,9 @@ export function AndroidVoice({
               <div className="flex items-center gap-2">
                 <span className="relative flex h-2 w-2">
                   {voice.phase === "listening" && (
-                    <span className="absolute h-full w-full animate-ping rounded-full bg-lime opacity-35" />
+                    <span className="absolute h-full w-full animate-ping rounded-full bg-limefill opacity-35" />
                   )}
-                  <span className={cn("relative h-2 w-2 rounded-full", voice.phase === "listening" ? "bg-lime" : "bg-line")} />
+                  <span className={cn("relative h-2 w-2 rounded-full", voice.phase === "listening" ? "bg-limefill" : "bg-line")} />
                 </span>
                 <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
                   Live transcription · simulated
@@ -210,9 +210,9 @@ export function AndroidVoice({
               {voice.phase === "processing" && (
                 <div className="flex items-center gap-2 pl-9 text-[12px] text-muted">
                   <span className="flex gap-1">
-                    <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-lime" />
-                    <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-lime [animation-delay:.2s]" />
-                    <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-lime [animation-delay:.4s]" />
+                    <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-limefill" />
+                    <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-limefill [animation-delay:.2s]" />
+                    <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-limefill [animation-delay:.4s]" />
                   </span>
                   Consulting scoped business components…
                 </div>
@@ -276,7 +276,7 @@ export function AndroidVoice({
               onClick={submit}
               disabled={!input.trim()}
               aria-label="Send message"
-              className="android-touch android-press flex h-11 w-11 items-center justify-center rounded-full bg-lime text-limeink disabled:opacity-40"
+              className="android-touch android-press flex h-11 w-11 items-center justify-center rounded-full bg-limefill text-limeink disabled:opacity-40"
             >
               <Send size={18} />
             </button>
