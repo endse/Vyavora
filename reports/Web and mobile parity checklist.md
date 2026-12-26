@@ -22,6 +22,7 @@ The stage B screens were tried in a browser and on a real phone, against a copy 
 | Switch between shops | Yes | Yes | 2 | |
 | See today's sales, the money that came in and what needs attention | Yes | Yes | UX 2 | Money in counts old dues paid today, exactly as Day end does. |
 | Hide the amounts on Today | Yes | Yes | UX 2 | Kept on each device until the eye is pressed again. Other screens still show amounts. |
+| Show the accounts behind a bill, purchase or payment | Yes | Yes | UX 3 | Read only. A payment's accounts open beneath it in the list. |
 | Find a customer, supplier, item, bill or page from one place | Yes | Yes | UX 2 | Ctrl+K or the search button on the web, the search button on the phone. |
 
 ## Products, customers and suppliers

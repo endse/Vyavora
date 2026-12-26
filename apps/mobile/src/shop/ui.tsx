@@ -1,8 +1,9 @@
-import { formatPaiseToInr } from '@vyavora/contracts';
+import { formatPaiseToInr, type DrawingName } from '@vyavora/contracts';
 import { ArrowLeft, Search, X, type LucideIcon } from 'lucide-react-native';
 import { useContext, type ReactElement, type ReactNode, type Ref } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { palette, themed } from '../theme';
+import { Drawing } from './touches';
 import { SectionContext, ShopContext } from './use-shop';
 
 export const money = formatPaiseToInr;
@@ -173,12 +174,17 @@ export function Loading({ error, onRetry }: { error: string; onRetry: () => void
   );
 }
 
-export const Nothing = ({ children }: { children: string }): ReactElement => <Text style={styles.nothing}>{children}</Text>;
+export const Nothing = ({ art, children }: { art?: DrawingName | undefined; children: string }): ReactElement => (
+  <View style={[styles.nothing, art && styles.nothingArt]}>
+    {art && <Drawing name={art} />}
+    <Text style={styles.nothingText}>{children}</Text>
+  </View>
+);
 
 /** A line in a list: something on the left, a figure on the right. */
-export function Row({ title, sub, warn, right, rightSub, rightWarn, onPress, label }: { title: string; sub?: string | undefined; warn?: string | undefined; right?: string; rightSub?: string | undefined; rightWarn?: boolean; onPress?: () => void; label?: string }): ReactElement {
+export function Row({ title, sub, warn, right, rightSub, rightWarn, onPress, label, end: End, expanded }: { title: string; sub?: string | undefined; warn?: string | undefined; right?: string; rightSub?: string | undefined; rightWarn?: boolean; onPress?: () => void; label?: string; /** An arrow at the end of the line. */ end?: LucideIcon; /** Set when a tap opens something beneath the line. */ expanded?: boolean }): ReactElement {
   return (
-    <Pressable accessibilityRole="button" {...(label ? { accessibilityLabel: label } : {})} disabled={!onPress} android_ripple={{ color: palette.surface2 }} onPress={onPress} style={styles.row}>
+    <Pressable accessibilityRole="button" {...(expanded === undefined ? {} : { accessibilityState: { expanded } })} {...(label ? { accessibilityLabel: label } : {})} disabled={!onPress} android_ripple={{ color: palette.surface2 }} onPress={onPress} style={styles.row}>
       <View style={styles.fill}>
         <Text style={styles.rowTitle}>{title}</Text>
         {sub ? <Text style={styles.rowSub}>{sub}</Text> : null}
@@ -190,6 +196,7 @@ export function Row({ title, sub, warn, right, rightSub, rightWarn, onPress, lab
           {rightSub ? <Text style={[styles.rowSub, rightWarn && { color: palette.amber }]}>{rightSub}</Text> : null}
         </View>
       )}
+      {End && <End size={18} color={palette.faint} />}
     </Pressable>
   );
 }
@@ -236,7 +243,9 @@ export const styles = themed(() =>
     choiceTextOn: { color: palette.lime },
     loading: { paddingVertical: 24, gap: 12 },
     retry: { alignSelf: 'flex-start' },
-    nothing: { color: palette.muted, fontSize: 16, lineHeight: 23, textAlign: 'center', paddingVertical: 36, paddingHorizontal: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: palette.line, borderRadius: 16 },
+    nothing: { alignItems: 'center', gap: 12, paddingVertical: 36, paddingHorizontal: 20, borderWidth: 1, borderStyle: 'dashed', borderColor: palette.line, borderRadius: 16 },
+    nothingArt: { paddingVertical: 26 },
+    nothingText: { color: palette.muted, fontSize: 16, lineHeight: 23, textAlign: 'center' },
     list: { backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, overflow: 'hidden' },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: palette.surface },
     rowTitle: { color: palette.text, fontSize: 16, fontWeight: '600' },

@@ -1,9 +1,10 @@
-import { HIDDEN_AMOUNT, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
+import { HIDDEN_AMOUNT, greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
 import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, IndianRupee, PackageMinus, ReceiptText, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { BillRow, type BillSummary } from './bills';
+import { useCountUp } from './motion';
 import { usePaperWaiting, usePhotographPaper } from './paper-bills';
 import { keepHidden, savedHidden } from './prefs';
 import { Btn, Header, IconBtn, Loading, Nothing, Notice, money, styles as ui } from './ui';
@@ -44,19 +45,20 @@ export function HomeScreen(): ReactElement {
         />
       </Header>
       <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
+        <Text style={ui.muted}>{greeting()}</Text>
         {!figures.data ? (
           <Loading error={figures.error} onRetry={figures.reload} />
         ) : (
           (today || moneyIn) && (
             <View style={styles.pair}>
               {today && (
-                <Figure label="Sold today" amount={show(today.totalPaise)} onPress={() => goList('bills')}>
+                <Figure label="Sold today" paise={today.totalPaise} show={show} onPress={() => goList('bills')}>
                   <Text style={ui.rowSub}>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</Text>
                   {today.creditPaise > 0 && <Text style={[ui.rowSub, styles.waiting]}>{show(today.creditPaise)} on credit</Text>}
                 </Figure>
               )}
               {moneyIn && (
-                <Figure label="Money in" amount={show(moneyIn.totalPaise)} green onPress={() => go({ name: 'day-end' })}>
+                <Figure label="Money in" paise={moneyIn.totalPaise} show={show} green onPress={() => go({ name: 'day-end' })}>
                   <Text style={ui.rowSub}>Cash {show(moneyIn.cashPaise)}</Text>
                   <Text style={ui.rowSub}>UPI and bank {show(moneyIn.bankPaise)}</Text>
                 </Figure>
@@ -99,8 +101,8 @@ export function HomeScreen(): ReactElement {
 
         {kpis && (kpis.receivablesPaise != null || kpis.payablesPaise != null) && (
           <View style={styles.pair}>
-            {kpis.receivablesPaise != null && <Figure small label="Customers owe you" amount={show(kpis.receivablesPaise)} onPress={() => goList('customers')} />}
-            {kpis.payablesPaise != null && <Figure small label="You owe suppliers" amount={show(kpis.payablesPaise)} onPress={() => goList('suppliers')} />}
+            {kpis.receivablesPaise != null && <Figure small label="Customers owe you" paise={kpis.receivablesPaise} show={show} onPress={() => goList('customers')} />}
+            {kpis.payablesPaise != null && <Figure small label="You owe suppliers" paise={kpis.payablesPaise} show={show} onPress={() => goList('suppliers')} />}
           </View>
         )}
 
@@ -111,7 +113,7 @@ export function HomeScreen(): ReactElement {
         {!bills.data ? (
           <Loading error={bills.error} onRetry={bills.reload} />
         ) : bills.data.sales.length === 0 ? (
-          <Nothing>No bills yet. Tap New bill to make the first one.</Nothing>
+          <Nothing art="bill">No bills yet. Tap New bill to make the first one.</Nothing>
         ) : (
           <View style={ui.list}>
             {bills.data.sales.slice(0, 5).map((bill, i) => (
@@ -127,13 +129,17 @@ export function HomeScreen(): ReactElement {
   );
 }
 
-const Figure = ({ label, amount, green, small, children, onPress }: { label: string; amount: string; green?: boolean; small?: boolean; children?: ReactNode; onPress: () => void }): ReactElement => (
-  <Pressable accessibilityRole="button" style={styles.figure} onPress={onPress}>
-    <Text style={ui.rowSub}>{label}</Text>
-    <Text style={[styles.amount, small && styles.amountSmall, green && styles.green]} numberOfLines={1} adjustsFontSizeToFit>{amount}</Text>
-    {children}
-  </Pressable>
-);
+function Figure({ label, paise, show, green, small, children, onPress }: { label: string; paise: number; show: (paise: number) => string; green?: boolean; small?: boolean; children?: ReactNode; onPress: () => void }): ReactElement {
+  const { businessId } = useShop();
+  const counted = useCountUp(`${businessId} ${label}`, paise);
+  return (
+    <Pressable accessibilityRole="button" style={styles.figure} onPress={onPress}>
+      <Text style={ui.rowSub}>{label}</Text>
+      <Text style={[styles.amount, small && styles.amountSmall, green && styles.green]} numberOfLines={1} adjustsFontSizeToFit>{show(counted)}</Text>
+      {children}
+    </Pressable>
+  );
+}
 
 /** One of the three jobs. The colour sits behind the button, because its ripple is drawn in place of its own. */
 const Job = ({ label, name = label, icon: Icon, main, disabled, onPress }: { label: string; name?: string; icon: LucideIcon; main?: boolean; disabled?: boolean; onPress: () => void }): ReactElement => (

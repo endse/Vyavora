@@ -78,7 +78,7 @@ export function ExpensesScreen(): ReactElement {
       {!query ? null : !data ? (
         <Loading error={error} onRetry={reload} />
       ) : data.expenses.length === 0 ? (
-        <Nothing>No expenses in these days.</Nothing>
+        <Nothing art="coins">No expenses in these days.</Nothing>
       ) : (
         <>
           <Card title="Spent">
@@ -285,7 +285,7 @@ export function MoneyScreen(): ReactElement {
           <Side title="Bank and UPI" side={data.bank} endLabel={endLabel} />
           <Choices label="Show" value={place} options={[{ value: 'ALL', label: 'All' }, { value: 'CASH', label: 'Cash' }, { value: 'BANK', label: 'Bank and UPI' }]} onChange={setPlace} />
           {entries.length === 0 ? (
-            <Nothing>No money moved in these days.</Nothing>
+            <Nothing art="coins">No money moved in these days.</Nothing>
           ) : (
             <>
               <Text style={ui.muted}>Tap an entry to see it, or to cancel a mistake.</Text>

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
+import { greeting, needsYou, type Need, type TodayFigures } from '@vyavora/contracts';
 import { CalendarCheck, Camera, ChevronRight, ClipboardList, Eye, EyeOff, IndianRupee, PackageMinus, ReceiptText, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
@@ -7,6 +7,7 @@ import { BillRows, type BillSummary } from './bills';
 import { useHiddenAmounts } from './hide';
 import { usePaperWaiting } from './paper-bills';
 import { Btn, LinkBtn, Loading, Nothing, Page } from './ui';
+import { useCountUp } from './touches';
 import { useLoad, useShop } from './use-shop';
 
 const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
@@ -34,19 +35,20 @@ export function HomePage() {
         </Btn>
       }
     >
+      <p className="-mt-3 mb-4 text-[16px] text-muted">{greeting()}</p>
       {!figures.data ? (
         <div className="mb-5"><Loading error={figures.error} onRetry={figures.reload} /></div>
       ) : (
         (today || moneyIn) && (
           <div className="mb-4 grid auto-cols-fr grid-flow-col gap-3 sm:gap-4">
             {today && (
-              <Figure href="/bills" label="Sold today" amount={show(today.totalPaise)}>
+              <Figure href="/bills" label="Sold today" paise={today.totalPaise} show={show}>
                 <span>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</span>
                 {today.creditPaise > 0 && <span className="text-warning">{show(today.creditPaise)} on credit</span>}
               </Figure>
             )}
             {moneyIn && (
-              <Figure href="/day-end" label="Money in" amount={show(moneyIn.totalPaise)} green>
+              <Figure href="/day-end" label="Money in" paise={moneyIn.totalPaise} show={show} green>
                 <span>Cash {show(moneyIn.cashPaise)}</span>
                 <span>UPI and bank {show(moneyIn.bankPaise)}</span>
               </Figure>
@@ -95,8 +97,8 @@ export function HomePage() {
 
       {kpis && (kpis.receivablesPaise != null || kpis.payablesPaise != null) && (
         <div className="mb-6 grid auto-cols-fr grid-flow-col gap-3 sm:gap-4">
-          {kpis.receivablesPaise != null && <Figure small href="/customers" label="Customers owe you" amount={show(kpis.receivablesPaise)} />}
-          {kpis.payablesPaise != null && <Figure small href="/suppliers" label="You owe suppliers" amount={show(kpis.payablesPaise)} />}
+          {kpis.receivablesPaise != null && <Figure small href="/customers" label="Customers owe you" paise={kpis.receivablesPaise} show={show} />}
+          {kpis.payablesPaise != null && <Figure small href="/suppliers" label="You owe suppliers" paise={kpis.payablesPaise} show={show} />}
         </div>
       )}
 
@@ -107,7 +109,7 @@ export function HomePage() {
       {!bills.data ? (
         <Loading error={bills.error} onRetry={bills.reload} />
       ) : bills.data.sales.length === 0 ? (
-        <Nothing>No bills yet. Press New bill to make the first one.</Nothing>
+        <Nothing art="bill">No bills yet. Press New bill to make the first one.</Nothing>
       ) : (
         <BillRows bills={bills.data.sales.slice(0, 6)} show={show} />
       )}
@@ -115,11 +117,13 @@ export function HomePage() {
   );
 }
 
-function Figure({ href, label, amount, green, small, children }: { href: string; label: string; amount: string; green?: boolean; small?: boolean; children?: ReactNode }) {
+function Figure({ href, label, paise, show, green, small, children }: { href: string; label: string; paise: number; show: (paise: number) => string; green?: boolean; small?: boolean; children?: ReactNode }) {
+  const { businessId } = useShop();
+  const counted = useCountUp(`${businessId} ${label}`, paise);
   return (
     <Link href={href} className="focus-ring block min-w-0 rounded-2xl border border-linesoft bg-surface p-4 hover:bg-surface2 sm:p-5">
       <span className="block text-[15px] text-muted">{label}</span>
-      <span className={cn('block break-words font-bold leading-tight tracking-[-0.02em]', small ? 'text-[19px] sm:text-[24px]' : 'text-[22px] sm:text-[34px]', green && 'text-positive')}>{amount}</span>
+      <span className={cn('block break-words font-bold leading-tight tracking-[-0.02em]', small ? 'text-[clamp(16px,5.2vw,19px)] sm:text-[24px]' : 'text-[clamp(17px,5.6vw,22px)] sm:text-[34px]', green && 'text-positive')}>{show(counted)}</span>
       {children && <span className="mt-1 flex flex-col text-[14px] text-muted sm:flex-row sm:gap-4 sm:text-[15px]">{children}</span>}
     </Link>
   );

@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { ArrowLeft, Search } from 'lucide-react';
 import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
+import type { DrawingName } from '@vyavora/contracts';
+import { Drawing } from './touches';
 
 export { formatPaiseToInr as money } from '@vyavora/contracts';
 
@@ -146,8 +148,11 @@ export function Loading({ error, onRetry }: { error: string; onRetry: () => void
   );
 }
 
-export const Nothing = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 rounded-2xl border border-dashed border-line px-5 py-10 text-center text-[15px] text-muted">{children}</p>
+export const Nothing = ({ art, children }: { art?: DrawingName | undefined; children: ReactNode }) => (
+  <div className={cn('rounded-2xl border border-dashed border-line px-5 text-center text-[15px] text-muted', art ? 'py-7' : 'py-10')}>
+    {art && <Drawing name={art} />}
+    <p className="m-0">{children}</p>
+  </div>
 );
 
 /** 2026-12-25 → 25 Dec 2026 */

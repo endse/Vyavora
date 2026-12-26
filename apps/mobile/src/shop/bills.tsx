@@ -9,6 +9,8 @@ import { ChooseCustomer } from './customer-picker';
 import { BillFiles } from './files';
 import { PaperWaiting } from './paper-bills';
 import { keepPaper, savedPaper } from './prefs';
+import { ShowAccounts } from './proof';
+import { Tick } from './touches';
 import { Btn, Card, Choices, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { isWaiting, useUploads } from './uploads';
 import { errorText, useLoad, useShop } from './use-shop';
@@ -66,7 +68,7 @@ export function BillsScreen(): ReactElement {
         keyboardShouldPersistTaps="handled"
         refreshing={false}
         onRefresh={reload}
-        ListEmptyComponent={data ? <Nothing>{query ? 'No bill matches this search.' : 'No bills yet.'}</Nothing> : <Loading error={error} onRetry={reload} />}
+        ListEmptyComponent={data ? <Nothing art={query ? 'search' : 'bill'}>{query ? 'No bill matches this search.' : 'No bills yet.'}</Nothing> : <Loading error={error} onRetry={reload} />}
       />
     </View>
   );
@@ -101,7 +103,11 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
         </View>
       )}
     >
-      {justSaved && <Notice look="good">Bill saved.</Notice>}
+      {justSaved && (
+        <Notice look="good">
+          <View style={styles.saved}><Tick color={palette.green} size={26} /><Text style={[ui.noticeText, { color: palette.green }]}>Bill saved.</Text></View>
+        </Notice>
+      )}
       {justSaved && <PaperWaiting />}
       {!bill ? (
         <Loading error={error} onRetry={reload} />
@@ -148,6 +154,7 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
           </Card>
           <BillFiles of={{ owner: id, to: 'SALE' }} saved={bill.attachments} />
           <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
+          <ShowAccounts of="sale" id={id} />
         </>
       )}
     </Page>
@@ -241,6 +248,7 @@ const styles = themed(() =>
     searchWrap: { paddingHorizontal: 16, paddingBottom: 12 },
     list: { paddingHorizontal: 16, paddingBottom: 24 },
     paper: { marginBottom: 12 },
+    saved: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     footer: { padding: 12, backgroundColor: palette.surface, borderTopWidth: 1, borderColor: palette.lineSoft },
     line: { flexDirection: 'row', gap: 12, paddingTop: 12, borderTopWidth: 1, borderColor: palette.lineSoft },
     sums: { gap: 6, paddingTop: 12, borderTopWidth: 1, borderColor: palette.lineSoft },

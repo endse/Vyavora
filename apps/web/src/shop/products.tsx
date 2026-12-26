@@ -58,7 +58,7 @@ export function ProductsPage({ low = false, openId }: { low?: boolean; openId?: 
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : shown.length === 0 ? (
-        <Nothing>{items.length === 0 ? 'No items yet. Import your list from Excel or add one.' : 'Nothing matches.'}</Nothing>
+        <Nothing art={items.length === 0 ? 'shelf' : 'search'}>{items.length === 0 ? 'No items yet. Import your list from Excel or add one.' : 'Nothing matches.'}</Nothing>
       ) : (
         <ul className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
           {shown.map((item) => (

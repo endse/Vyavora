@@ -62,7 +62,7 @@ export function ProductsScreen({ low = false, onBack }: { low?: boolean; onBack?
         refreshing={false}
         onRefresh={reload}
         ListEmptyComponent={
-          data ? <Nothing>{items.length === 0 ? 'No items yet. Add one here, or load your Excel list on the web.' : 'Nothing matches.'}</Nothing> : <Loading error={error} onRetry={reload} />
+          data ? <Nothing art={items.length === 0 ? 'shelf' : 'search'}>{items.length === 0 ? 'No items yet. Add one here, or load your Excel list on the web.' : 'Nothing matches.'}</Nothing> : <Loading error={error} onRetry={reload} />
         }
       />
     </View>

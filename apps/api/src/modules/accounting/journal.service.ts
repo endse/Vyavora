@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  ACCOUNTED,
+  type AccountEntry,
   IsoDateSchema,
   JournalLineInputSchema,
   ReverseJournalSchema,
 } from '@vyavora/contracts';
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { ApiException } from '../../common/api.exception';
 import { AuditService } from '../../common/audit.service';
@@ -580,6 +582,67 @@ export class JournalService {
         .orderBy(asc(journalLines.lineNumber));
 
       return serializeEntry(entry, lines);
+    });
+  }
+
+  /** The entries behind one bill, purchase or payment, with its returns and cancellations, oldest first. */
+  async forDocument(businessId: string, rawKind: string, id: string): Promise<AccountEntry[]> {
+    const kind = ACCOUNTED.find((k) => k === rawKind);
+    if (!kind || !isUuid(id)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Invalid document');
+    }
+    // A journal names its record in source_id. Payments have none; their document names the journal.
+    const bySource = (sources: SQL) => sql`
+      SELECT j.id FROM journal_entries j
+      WHERE j.business_id = ${businessId} AND j.source_type NOT IN ('MANUAL', 'ADJUSTMENT', 'REVERSAL')
+        AND j.source_id IN (${sources})`;
+    const [exists, own] = {
+      sale: [
+        sql`SELECT 1 FROM sales WHERE business_id = ${businessId} AND id = ${id}`,
+        bySource(sql`SELECT ${id}::text
+          UNION SELECT r.id::text FROM sales_returns r WHERE r.business_id = ${businessId} AND r.sale_id = ${id}`),
+      ],
+      purchase: [
+        sql`SELECT 1 FROM supplier_bills WHERE business_id = ${businessId} AND id = ${id}`,
+        bySource(sql`SELECT ${id}::text
+          UNION SELECT b.grn_id::text FROM supplier_bills b WHERE b.business_id = ${businessId} AND b.id = ${id} AND b.grn_id IS NOT NULL
+          UNION SELECT r.id::text FROM purchase_returns r WHERE r.business_id = ${businessId} AND (r.bill_id = ${id}
+            OR r.grn_id = (SELECT b.grn_id FROM supplier_bills b WHERE b.business_id = ${businessId} AND b.id = ${id}))`),
+      ],
+      payment: [
+        sql`SELECT 1 FROM subledger_documents WHERE business_id = ${businessId} AND id = ${id}`,
+        sql`SELECT d.journal_entry_id AS id FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.id = ${id}`,
+      ],
+    }[kind] as [SQL, SQL];
+
+    return this.db.withTenant(businessId, async (tx) => {
+      if ((await tx.execute(exists)).rows.length === 0) {
+        throw new ApiException(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Document not found');
+      }
+      const found = await tx.execute(sql`
+        WITH own AS (${own})
+        SELECT id FROM own
+        UNION
+        SELECT r.id FROM journal_entries r JOIN own ON own.id = r.reversal_of_entry_id WHERE r.business_id = ${businessId}`);
+      const ids = found.rows.map((r) => String(r.id));
+      if (ids.length === 0) return [];
+      const rows = await tx
+        .select({ entry: journalEntries, line: journalLines, account: chartOfAccounts.name })
+        .from(journalEntries)
+        .innerJoin(journalLines, and(eq(journalLines.businessId, journalEntries.businessId), eq(journalLines.journalEntryId, journalEntries.id)))
+        .innerJoin(chartOfAccounts, and(eq(chartOfAccounts.businessId, journalLines.businessId), eq(chartOfAccounts.id, journalLines.accountId)))
+        .where(and(eq(journalEntries.businessId, businessId), inArray(journalEntries.id, ids)))
+        // Entries saved together share a time, so their numbers decide.
+        .orderBy(asc(journalEntries.createdAt), asc(journalEntries.entryNumber), asc(journalLines.lineNumber));
+
+      const entries = new Map<string, AccountEntry>();
+      for (const { entry, line, account } of rows) {
+        const { entryNumber, entryDate, description, sourceType } = entry;
+        const seen = entries.get(entry.id) ?? { id: entry.id, entryNumber, entryDate, description, sourceType, lines: [] };
+        seen.lines.push({ id: line.id, account, debitPaise: bigintToPaise(line.debitPaise), creditPaise: bigintToPaise(line.creditPaise) });
+        entries.set(entry.id, seen);
+      }
+      return [...entries.values()];
     });
   }
 }

@@ -56,7 +56,7 @@ export function PartiesScreen({ kind, onBack }: { kind: PartyKind; onBack?: () =
         keyboardShouldPersistTaps="handled"
         refreshing={false}
         onRefresh={reload}
-        ListEmptyComponent={data ? <Nothing>{query ? `No ${kind} matches this search.` : `No ${kind}s yet.`}</Nothing> : <Loading error={error} onRetry={reload} />}
+        ListEmptyComponent={data ? <Nothing art={query ? 'search' : 'people'}>{query ? `No ${kind} matches this search.` : `No ${kind}s yet.`}</Nothing> : <Loading error={error} onRetry={reload} />}
       />
     </View>
   );
@@ -128,7 +128,7 @@ export function PartyScreen({ kind, id }: { kind: PartyKind; id: string }): Reac
                   {data.bills.map((b) => <Row key={b.id} title={b.supplierInvoiceNumber || b.billNumber} sub={showDate(b.billDate)} right={money(b.totalPaise)} rightSub={b.duePaise > 0 ? `${money(b.duePaise)} to pay` : 'Paid'} rightWarn={b.duePaise > 0} onPress={() => go({ name: 'purchase', id: b.id })} />)}
                 </View>
               ) : (
-                <Nothing>No bills from this supplier yet.</Nothing>
+                <Nothing art="truck">No bills from this supplier yet.</Nothing>
               )}
             </>
           )}

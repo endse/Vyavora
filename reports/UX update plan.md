@@ -36,14 +36,20 @@ Each ends with all tests, a check on web and phone, an APK, and the owner's revi
 
 ## Progress
 
-- **Stage 1, built on 26 December 2026, waiting for the owner's review.** The old web Accounts page showed a wrong cash figure, an empty ledger and made-up trend lines, so "For your CA" is a new page with the real trial balance and entries.
+- **Stage 1, built on 26 December 2026, installed on the owner's phone.** The old web Accounts page showed a wrong cash figure, an empty ledger and made-up trend lines, so "For your CA" is a new page with the real trial balance and entries.
 
-- **Stage 2, built on 26 December 2026, waiting for the owner's review.** Choices made while building:
+- **Stage 2, built on 26 December 2026, installed on the owner's phone.** Choices made while building:
   - "Needs you" lists paper bills to complete, the last day not closed (or changed after closing), a stock count to finish, and items running low.
   - An item has a new optional field, "Tell me when stock falls to". Without it the item never counts as running low.
   - Hidden amounts cover the Today screen only.
   - Search results never show amounts.
   - The server now keeps running when it loses its database connection.
+
+- **Stage 3, built on 26 December 2026, approved by the owner.** Choices made while building:
+  - "Show accounts" is at the end of each bill and purchase. A payment has no page of its own, so its accounts open beneath it, in the customer's history and on the supplier's page.
+  - It shows the saved entries, with returns and cancellations, and cannot change anything. Every ready-made role may see it, because each may already see entries.
+  - Totals count up on Today only, from the amount seen before. Amounts on bills and reports never move.
+  - The tick and light buzz come when something is saved, never with an error. The buzz stays when movement is turned off.
 
 ## Not included
 

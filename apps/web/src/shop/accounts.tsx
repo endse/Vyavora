@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { todayIst } from '@/lib/dates';
 import { usePeriod } from './period';
+import { EntryCard } from './proof';
 import { Card, Loading, Nothing, Notice, Page, money, showDate } from './ui';
 import { useLoad } from './use-shop';
 
@@ -80,26 +81,7 @@ export function AccountsPage() {
         {query && !entries.data && <Loading error={entries.error} onRetry={entries.reload} />}
         {entries.data?.length === 0 && <Nothing>No entries on these days.</Nothing>}
         {entries.data?.map((e) => (
-          <article key={e.id} aria-label={e.entryNumber} className="rounded-2xl border border-linesoft bg-surface py-3">
-            <div className="flex flex-wrap justify-between gap-x-4 px-4 pb-2">
-              <strong className="text-[15px] font-semibold">{e.description}</strong>
-              <span className="text-[14px] text-muted">{e.entryNumber} · {showDate(e.entryDate)}</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left">
-                <thead className="sr-only"><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead>
-                <tbody>
-                  {e.lines.map((l) => (
-                    <tr key={l.id}>
-                      <td className={`${cell} py-1.5 ${l.creditPaise ? 'pl-9' : ''}`}>{nameOf.get(l.accountId) ?? '…'}</td>
-                      <td className={`${figure} w-[130px] py-1.5`}>{amount(l.debitPaise)}</td>
-                      <td className={`${figure} w-[130px] py-1.5`}>{amount(l.creditPaise)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </article>
+          <EntryCard key={e.id} title={e.description} number={e.entryNumber} date={e.entryDate} lines={e.lines.map((l) => ({ ...l, account: nameOf.get(l.accountId) ?? '…' }))} />
         ))}
         <p className="m-0 text-[15px] text-muted">Your CA can get everything in one Excel file from <Link href="/reports" className="focus-ring font-semibold text-lime">Reports</Link>.</p>
       </div>

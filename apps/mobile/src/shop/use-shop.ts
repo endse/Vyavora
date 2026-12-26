@@ -53,7 +53,8 @@ export interface Shop {
   back: () => void;
   goTab: (tab: Tab) => void;
   goList: (list: List) => void;
-  toast: (text: string) => void;
+  /** A short word that something was saved. A problem shows without the tick. */
+  toast: (text: string, problem?: boolean) => void;
   /** Goes up when something was saved; every open list then loads again. */
   version: number;
   changed: () => void;

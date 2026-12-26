@@ -136,7 +136,7 @@ function Dues(): ReactElement {
             {DUE_AGES.map((a) => <Sum key={a} label={DUE_AGE_LABELS[a]} paise={data.ages[a]} />)}
           </Card>
           {data.parties.length === 0 ? (
-            <Nothing>Nothing is owed.</Nothing>
+            <Nothing art="done">Nothing is owed.</Nothing>
           ) : (
             <View style={ui.list}>
               {data.parties.map((p, i) => (
@@ -165,7 +165,7 @@ function StockValue(): ReactElement {
     <>
       <Card title={`At cost before GST, ${showDate(data.asOf)}`}><Text style={ui.figure}>{money(data.totalPaise)}</Text></Card>
       {data.items.length === 0 ? (
-        <Nothing>Nothing is in stock.</Nothing>
+        <Nothing art="shelf">Nothing is in stock.</Nothing>
       ) : (
         <View style={ui.list}>
           {data.items.map((item, i) => (

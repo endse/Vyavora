@@ -138,7 +138,7 @@ export function PaperBillsScreen(): ReactElement {
           })}
         </View>
       ) : (
-        onlyHere.length === 0 && <Nothing>No paper bills to type in. Photograph them in a rush, and type them in when there is time.</Nothing>
+        onlyHere.length === 0 && <Nothing art="camera">No paper bills to type in. Photograph them in a rush, and type them in when there is time.</Nothing>
       )}
       {bills.length === AT_ONCE && <Text style={ui.muted}>These are the newest {AT_ONCE}. Older ones show as you finish these.</Text>}
       {showRemoved ? <Removed files={files.data?.attachments ?? []} /> : <Btn label="Show removed bills" look="quiet" onPress={() => setShowRemoved(true)} />}

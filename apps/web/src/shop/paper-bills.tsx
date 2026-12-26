@@ -94,7 +94,7 @@ export function PaperBillsPage() {
           ))}
         </ul>
       ) : (
-        onlyHere.length === 0 && <Nothing>No paper bills to type in. Photograph them on the phone in a rush, and type them in here when there is time.</Nothing>
+        onlyHere.length === 0 && <Nothing art="camera">No paper bills to type in. Photograph them on the phone in a rush, and type them in here when there is time.</Nothing>
       )}
       {bills.length === AT_ONCE && <p className="text-[15px] text-muted">These are the newest {AT_ONCE}. Older ones show as you finish these.</p>}
       <div className="mt-6">

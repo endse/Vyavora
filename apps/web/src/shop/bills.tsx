@@ -9,6 +9,8 @@ import { CustomerSearch } from './customer-picker';
 import { BillFiles } from './files';
 import { PaperWaiting } from './paper-bills';
 import type { Party } from './parties';
+import { ShowAccounts } from './proof';
+import { Tick } from './touches';
 import { Btn, Card, LinkBtn, Loading, Nothing, Notice, Page, SearchBox, money, showDate } from './ui';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -60,7 +62,7 @@ export function BillsPage() {
       {!data ? (
         <Loading error={error} onRetry={reload} />
       ) : found.length === 0 ? (
-        <Nothing>{query ? 'No bill matches this search.' : 'No bills yet.'}</Nothing>
+        <Nothing art={query ? 'search' : 'bill'}>{query ? 'No bill matches this search.' : 'No bills yet.'}</Nothing>
       ) : (
         <BillRows bills={found} />
       )}
@@ -92,7 +94,7 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
       back={{ href: '/bills', label: 'All bills' }}
       actions={<LinkBtn href="/bill/new" look="primary"><Plus size={19} /> New bill</LinkBtn>}
     >
-      {justSaved && <Notice look="good" className="mb-4 text-[17px] font-semibold">Bill saved.</Notice>}
+      {justSaved && <Notice look="good" className="mb-4 flex items-center gap-3 text-[17px] font-semibold"><Tick size={26} /> Bill saved.</Notice>}
       {justSaved && <PaperWaiting />}
       {!bill ? (
         <Loading error={error} onRetry={reload} />
@@ -143,6 +145,7 @@ export function BillPage({ id, justSaved }: { id: string; justSaved: boolean }) 
           </Card>
           <BillFiles of={{ owner: id, to: 'SALE' }} saved={bill.attachments} onChanged={reload} />
           <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
+          <ShowAccounts of="sale" id={id} />
         </div>
       )}
     </Page>

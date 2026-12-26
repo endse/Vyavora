@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { AudioLines, Building2, Check, CheckCheck, ChevronDown, Command, Info, LayoutDashboard, Moon, ShieldCheck, Sun, X } from "lucide-react";
 import { cn, compactInr } from "@/lib/utils";
 import { useVyavora } from "@/components/vyavora-provider";
+import { Tick } from "@/shop/touches";
 import type { BusinessScope, Concept } from "@/types";
 
 export function Logo({ compact = false, className }: { compact?: boolean; className?: string }) {
@@ -457,16 +458,11 @@ export function Toasts() {
           className="os-elevated pointer-events-auto animate-slide-up rounded-xl p-4"
         >
           <div className="flex items-start gap-3">
-            <span
-              className={cn(
-                "mt-1.5 h-2 w-2 shrink-0 rounded-full",
-                toast.tone === "success"
-                  ? "bg-positive"
-                  : toast.tone === "warning"
-                    ? "bg-warning"
-                    : "bg-limefill"
-              )}
-            />
+            {toast.tone === "success" ? (
+              <Tick size={20} className="text-positive" />
+            ) : (
+              <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", toast.tone === "warning" ? "bg-warning" : "bg-limefill")} />
+            )}
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold text-ink">{toast.title}</p>
               {toast.detail && (

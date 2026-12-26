@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Field } from '../components/form';
 import { palette, themed } from '../theme';
 import { Sum, failureText } from './pickers';
+import { PaymentRow, ShowAccounts } from './proof';
 import { Btn, Card, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -59,7 +60,7 @@ export function PurchasesScreen(): ReactElement {
           <Text style={ui.heading}>Supplier bills</Text>
           <SearchBox label="Search supplier, number or date" value={query} onChange={setQuery} />
           {bills.length === 0 ? (
-            <Nothing>{query ? 'No bill matches this search.' : 'No purchases yet.'}</Nothing>
+            <Nothing art={query ? 'search' : 'truck'}>{query ? 'No bill matches this search.' : 'No purchases yet.'}</Nothing>
           ) : (
             <Lines>
               {bills.map((b) => (
@@ -127,6 +128,7 @@ export function PurchaseScreen({ id }: { id: string }): ReactElement {
             </View>
             {bill.returns.map((r) => <Text key={r.id} style={ui.muted}>Sent back {showDate(r.returnDate)}: {money(r.totalPaise)}, {r.reason}</Text>)}
           </Card>
+          <ShowAccounts of="purchase" id={id} />
         </>
       )}
     </Page>
@@ -214,7 +216,7 @@ export function SupplierPayments({ payments }: { payments: Array<{ id: string; t
     <>
       <Text style={ui.heading}>Paid and sent back</Text>
       <Lines>
-        {payments.map((p) => <Row key={p.id} title={SETTLED[p.type] ?? p.type} sub={`${p.number}\n${showDate(p.date)}`} right={money(p.amountPaise)} />)}
+        {payments.map((p) => <PaymentRow key={p.id} id={p.id} title={SETTLED[p.type] ?? p.type} sub={`${p.number}\n${showDate(p.date)}`} right={money(p.amountPaise)} />)}
       </Lines>
     </>
   );

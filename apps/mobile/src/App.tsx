@@ -1,16 +1,17 @@
 import { StatusBar } from 'expo-status-bar';
-import { BookOpenText, Package, Plus, ReceiptText, Store, type LucideIcon } from 'lucide-react-native';
+import { BookOpenText, Package, ReceiptText, Store, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { AppState, BackHandler, Keyboard, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, onSessionChange, setCurrentSession, type MobileSession } from './api/mobile-store';
 import { loadSession, storeSession } from './api/session';
-import { AddMenu } from './shop/add-menu';
+import { AddButton, AddMenu } from './shop/add-menu';
 import { BillScreen, BillsScreen } from './shop/bills';
 import { DayEndScreen } from './shop/day-end';
 import { EarlierScreen } from './shop/earlier';
 import { HomeScreen } from './shop/home';
 import { BooksScreen, SettingsScreen } from './shop/more';
 import { ExpensesScreen, MoneyScreen, MoveMoneyScreen, NewExpenseScreen } from './shop/money';
+import { InViewContext, watchMotion } from './shop/motion';
 import { NewBillScreen } from './shop/new-bill';
 import { NewPurchaseScreen } from './shop/new-purchase';
 import { OpeningScreen } from './shop/opening';
@@ -29,6 +30,7 @@ import { CountScreen, CountsScreen, StockScreen } from './shop/stock';
 import { closeTop, LISTS, openList, openRoute, openTab, START, swapTop, viewOf, type Place, type View as SectionView } from './shop/navigation';
 import { addPaperBills, addUploads, sendAgain, setChoosing, startUploads } from './shop/uploads';
 import { SectionContext, ShopContext, useKeyboard, type Route, type Shop, type Tab } from './shop/use-shop';
+import { Tick } from './shop/touches';
 import { palette, setLook, themed, type Look } from './theme';
 
 const DEFAULT_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:3000';
@@ -42,15 +44,17 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   const [session, showSession] = useState<MobileSession | null>(null);
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState('');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ id: number; text: string; problem: boolean } | null>(null);
+  const showToast = useCallback((text: string, problem = false) => setToast({ id: Date.now(), text, problem }), []);
+  useEffect(watchMotion, []);
 
   /** Shows a sign-in, uses it for requests and keeps it on the phone. Null signs out. */
   const setSession = useCallback((next: MobileSession | null) => {
     setCurrentSession(next);
     showSession(next);
     setNote('');
-    storeSession(next).catch(() => setToast('The phone could not keep you signed in.'));
-  }, []);
+    storeSession(next).catch(() => showToast('The phone could not keep you signed in.', true));
+  }, [showToast]);
 
   useEffect(
     () =>
@@ -68,7 +72,7 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
   }, [setSession]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(''), 3200);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -83,13 +87,17 @@ export function App({ apiBaseUrl = DEFAULT_API_BASE_URL }: { apiBaseUrl?: string
       <StatusBar translucent={false} backgroundColor={palette.bg} style={look === 'dark' ? 'light' : 'dark'} />
       {!ready ? null : session ? (
         // A new shop starts on its own home page.
-        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={setToast} />
+        <ShopApp key={session.businessId} apiBaseUrl={apiBaseUrl} session={session} setSession={setSession} look={look} onLook={changeLook} toast={showToast} />
       ) : (
         <SignInScreen apiBaseUrl={apiBaseUrl} note={note} onSignedIn={setSession} />
       )}
-      {toast !== '' && (
+      {toast && (
         <View pointerEvents="none" style={styles.toastWrap}>
-          <Text accessibilityLiveRegion="polite" style={styles.toast}>{toast}</Text>
+          <View style={styles.toast}>
+            {/* One tick for each thing saved, also when they follow closely. */}
+            {!toast.problem && <Tick key={toast.id} color={palette.bg} size={22} />}
+            <Text accessibilityLiveRegion="polite" style={styles.toastText}>{toast.text}</Text>
+          </View>
         </View>
       )}
     </SafeAreaView>
@@ -127,7 +135,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
   setSession: (session: MobileSession | null) => void;
   look: Look;
   onLook: (look: Look) => void;
-  toast: (text: string) => void;
+  toast: Shop['toast'];
 }): ReactElement {
   const [place, setPlace] = useState<Place>(START);
   // Views opened once stay as they were left.
@@ -267,7 +275,9 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
       <View key={look} style={styles.fill}>
         {VIEWS.filter((v) => opened.includes(v.id)).map(({ id, Screen }) => (
           <SectionContext.Provider key={id} value={SECTIONS[id] ?? null}>
-            <View style={!covered && view === id ? styles.fill : styles.hidden}><Screen /></View>
+            <InViewContext.Provider value={!covered && view === id}>
+              <View style={!covered && view === id ? styles.fill : styles.hidden}><Screen /></View>
+            </InViewContext.Provider>
           </SectionContext.Provider>
         ))}
         {place.stack.map((entry, i) => (
@@ -277,12 +287,7 @@ function ShopApp({ apiBaseUrl, session, setSession, look, onLook, toast }: {
           <View accessibilityRole="tablist" style={styles.tabs}>
             {TABS.slice(0, 2).map(tabButton)}
             <View style={styles.tab}>
-              {/* The ripple is drawn in place of the button's own colour, so the lime sits behind it. */}
-              <View style={styles.add}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Add" testID="add" hitSlop={6} style={styles.addPress} android_ripple={{ color: palette.lime }} onPress={() => setAdding(true)}>
-                  <Plus size={30} color={palette.limeInk} />
-                </Pressable>
-              </View>
+              <AddButton open={adding} onPress={() => setAdding(true)} />
             </View>
             {TABS.slice(2).map(tabButton)}
           </View>
@@ -303,11 +308,10 @@ const styles = themed(() =>
     // Android keeps the corners square when a background is only added later.
     tabIcon: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surface },
     tabIconOn: { backgroundColor: palette.limeSoft },
-    add: { width: 56, height: 56, borderRadius: 20, overflow: 'hidden', backgroundColor: palette.limeFill },
-    addPress: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     tabText: { color: palette.muted, fontSize: 13, fontWeight: '500' },
     tabOn: { color: palette.lime, fontWeight: '700' },
     toastWrap: { position: 'absolute', left: 16, right: 16, bottom: 84, alignItems: 'center' },
-    toast: { backgroundColor: palette.text, color: palette.bg, fontSize: 16, fontWeight: '600', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, overflow: 'hidden' },
+    toast: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: palette.text, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14 },
+    toastText: { flexShrink: 1, color: palette.bg, fontSize: 16, fontWeight: '600' },
   }),
 );

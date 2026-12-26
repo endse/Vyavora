@@ -287,6 +287,35 @@ button:disabled {
   to { transform: rotate(360deg); }
 }
 
+/* The + button gives a little when pressed, and turns into a cross while its menu is open. */
+.springy {
+  transition: scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 150ms;
+}
+.springy:active {
+  scale: 0.92;
+}
+.springy svg {
+  transition: rotate 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.springy[aria-expanded="true"] svg {
+  rotate: 45deg;
+}
+
+@keyframes pop-in {
+  from { opacity: 0; scale: 0.9; }
+}
+.pop-in {
+  animation: pop-in 220ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+@keyframes draw-tick {
+  from { stroke-dashoffset: 1; }
+}
+.draw-tick {
+  stroke-dasharray: 1;
+  animation: draw-tick 420ms 120ms ease-out backwards;
+}
+
 .animate-slide-up {
   animation: slide-up 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }

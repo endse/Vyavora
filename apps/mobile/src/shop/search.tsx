@@ -104,7 +104,7 @@ export function SearchScreen(): ReactElement {
             </View>
           </View>
         ))}
-        {groups.length === 0 && (loading ? <Loading error="" onRetry={() => {}} /> : <Nothing>Nothing matches. Try part of a name, a phone number or a bill number.</Nothing>)}
+        {groups.length === 0 && (loading ? <Loading error="" onRetry={() => {}} /> : <Nothing art="search">Nothing matches. Try part of a name, a phone number or a bill number.</Nothing>)}
       </ScrollView>
     </View>
   );
