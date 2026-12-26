@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Camera, ChevronRight, IndianRupee, Plus, ReceiptText, Search, ShoppingCart, WalletCards } from 'lucide-react';
+import { Camera, ChevronRight, CircleHelp, IndianRupee, Plus, ReceiptText, Search, ShoppingCart, WalletCards } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { HELP_WORDS } from '@vyavora/contracts';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { BellLink } from './notifications';
 import { QuickSearch, useSearchKey } from './search';
 import { SECTIONS, isUnder, sectionOf } from './sections';
+import { spot } from './ui';
 import { useFailedUploads } from './uploads';
 import { useShop } from './use-shop';
 
@@ -44,11 +46,11 @@ function AddMenu({ buttonClass, listClass, children }: { buttonClass: string; li
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button ref={button} type="button" aria-label="Add" aria-expanded={open} onClick={() => setOpen(!open)} className={cn('springy focus-ring flex items-center justify-center gap-2 bg-limefill font-semibold text-limeink hover:brightness-105', buttonClass)}>
+      <button ref={button} type="button" aria-label="Add" {...spot('add')} aria-expanded={open} onClick={() => setOpen(!open)} className={cn('springy focus-ring flex items-center justify-center gap-2 bg-limefill font-semibold text-limeink hover:brightness-105', buttonClass)}>
         {children}
       </button>
       {open && (
-        <ul aria-label="Add" className={cn('pop-in absolute z-40 m-0 w-[260px] list-none rounded-2xl border border-line bg-surface p-2 shadow-[var(--shadow)]', listClass)}>
+        <ul aria-label="Add" {...spot('add')} className={cn('pop-in absolute z-40 m-0 w-[260px] list-none rounded-2xl border border-line bg-surface p-2 shadow-[var(--shadow)]', listClass)}>
           {JOBS.map(({ href, label, icon: Icon }) => (
             <li key={href}>
               <Link href={href} onClick={() => setOpen(false)} className="focus-ring flex h-12 items-center gap-3.5 rounded-xl px-3.5 text-[16px] font-medium text-ink hover:bg-surface2">
@@ -101,12 +103,13 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
         <div className="px-5 py-5"><Logo /></div>
         <div className="px-3 pb-4">
           <AddMenu buttonClass="h-13 w-full rounded-2xl text-[17px]" listClass="left-0 top-full mt-2 origin-top"><Plus size={21} /> Add</AddMenu>
-          <button type="button" onClick={openSearch} className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl border border-line px-4 text-[16px] text-muted hover:bg-surface2 hover:text-ink">
+          <button type="button" {...spot('search')} onClick={openSearch} className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl border border-line px-4 text-[16px] text-muted hover:bg-surface2 hover:text-ink">
             <Search size={19} /> Search <kbd aria-hidden className="ml-auto font-sans text-[13px] text-faint">Ctrl K</kbd>
           </button>
           <BellLink label className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl px-4 text-[16px] font-medium text-muted hover:bg-surface2 hover:text-ink" />
         </div>
-        <nav aria-label="Main" className="flex flex-1 flex-col gap-1.5 px-3">
+        <nav aria-label="Main" className="flex-1 px-3">
+          <div {...spot('sections')} className="flex flex-col gap-1.5">
           {SECTIONS.map((s) => {
             const here = s === section;
             return (
@@ -123,13 +126,19 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
               </Link>
             );
           })}
+          </div>
         </nav>
+        <div className="px-3 pb-3">
+          <Link href="/help" aria-current={isUnder(pathname, '/help') ? 'page' : undefined} className={cn('focus-ring flex h-12 items-center gap-3.5 rounded-2xl px-4 text-[16px] font-medium hover:bg-surface2 hover:text-ink', isUnder(pathname, '/help') ? 'text-lime' : 'text-muted')}>
+            <CircleHelp size={21} /> {HELP_WORDS.title}
+          </Link>
+        </div>
         <div className="border-t border-linesoft p-3">{shopLink}</div>
       </aside>
       <header className="flex items-center border-b border-linesoft bg-surface px-2 py-1 lg:hidden">
         {shopLink}
         <BellLink className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2" />
-        <button type="button" aria-label="Search" onClick={openSearch} className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2"><Search size={22} /></button>
+        <button type="button" aria-label="Search" {...spot('search')} onClick={openSearch} className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2"><Search size={22} /></button>
       </header>
       {section && section.pages.length > 1 && (
         <nav ref={pages} aria-label={section.label} className="no-scrollbar flex gap-2 overflow-x-auto px-4 pt-4 sm:px-8">
@@ -159,7 +168,7 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
         </p>
       )}
       {children}
-      <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-center border-t border-line bg-surface py-1.5 lg:hidden">
+      <nav aria-label="Sections" {...spot('sections')} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-center border-t border-line bg-surface py-1.5 lg:hidden">
         {SECTIONS.slice(0, 2).map((s) => <BottomLink key={s.label} section={s} here={s === section} />)}
         <div className="flex justify-center">
           <AddMenu buttonClass="h-14 w-14 rounded-[20px]" listClass="bottom-full left-1/2 mb-3 origin-bottom -translate-x-1/2"><Plus size={28} /></AddMenu>

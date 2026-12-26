@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { PartyEditor, type Party, type PartyKind } from './parties';
-import { Btn, Card, SearchBox, money } from './ui';
+import { Btn, Card, SearchBox, money, type Spot } from './ui';
 import { useLoad } from './use-shop';
 
 /** Chooses a customer or supplier by name or phone, or adds a new one on the spot. */
-export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; chosen: string | null; onPick: (party: Party) => void; fixed?: boolean }) {
+export function PartyPicker({ kind, chosen, onPick, fixed, mark }: { kind: PartyKind; chosen: string | null; onPick: (party: Party) => void; fixed?: boolean; mark?: Spot }) {
   const { data, error, reload } = useLoad<Record<string, Party[]>>(`/commerce/${kind}s`);
   const all = data?.[`${kind}s`] ?? [];
   const [query, setQuery] = useState('');
@@ -24,7 +24,7 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
   };
 
   return (
-    <Card title={kind === 'customer' ? 'Customer' : 'Supplier'}>
+    <Card title={kind === 'customer' ? 'Customer' : 'Supplier'} mark={mark}>
       {chosen && !changing ? (
         <div className="flex items-center gap-3">
           <Icon size={22} className="shrink-0 text-muted" />

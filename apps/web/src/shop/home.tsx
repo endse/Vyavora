@@ -6,10 +6,11 @@ import { cn } from '@/lib/utils';
 import { BillRows, type BillSummary } from './bills';
 import { useHiddenAmounts } from './hide';
 import { usePaperWaiting } from './paper-bills';
-import { Btn, LinkBtn, Loading, Nothing, Page } from './ui';
+import { Btn, LinkBtn, Loading, Nothing, Page, spot } from './ui';
 import { useNews } from './notifications';
 import { useCountUp } from './touches';
 import { useLoad, useShop } from './use-shop';
+import { TourOffer } from './walkthrough';
 
 const NEEDS: Record<Need['id'], { icon: LucideIcon; href: string }> = {
   answers: { icon: MessageCircleQuestion, href: '/answers' },
@@ -43,11 +44,12 @@ export function HomePage() {
       }
     >
       <p className="-mt-3 mb-4 text-[16px] text-muted">{greeting()}</p>
+      <TourOffer />
       {!figures.data ? (
         <div className="mb-5"><Loading error={figures.error} onRetry={figures.reload} /></div>
       ) : (
         (today || moneyIn) && (
-          <div className="mb-4 grid auto-cols-fr grid-flow-col gap-3 sm:gap-4">
+          <div {...spot('today')} className="mb-4 grid auto-cols-fr grid-flow-col gap-3 sm:gap-4">
             {today && (
               <Figure href="/bills" label="Sold today" paise={today.totalPaise} show={show}>
                 <span>{today.billCount} {today.billCount === 1 ? 'bill' : 'bills'}</span>

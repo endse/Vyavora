@@ -20,6 +20,9 @@ export const keepHidden = (hidden: boolean) => write('vyavora.hideAmounts', hidd
 /** Whether the app asks for the phone's own lock. */
 export const savedLock = (): boolean => read('vyavora.appLock') === 'yes';
 export const keepLock = (on: boolean) => write('vyavora.appLock', on ? 'yes' : 'no');
+/** Whether the tour offered on Today was answered. It is offered once. */
+export const savedTour = (): boolean => read('vyavora.tour') === 'answered';
+export const keepTour = () => write('vyavora.tour', 'answered');
 export const savedPaper = (): BillPaper => (read('vyavora.paper') === 'A5' ? 'A5' : 'A4');
 export const keepPaper = (paper: BillPaper) => write('vyavora.paper', paper);
 

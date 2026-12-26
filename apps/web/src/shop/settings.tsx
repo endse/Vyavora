@@ -4,6 +4,7 @@ import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
 import { navigateTo } from '@/lib/next-navigation-shim';
 import { cn } from '@/lib/utils';
+import { HelpCard } from './help';
 import { NotificationSettingsCard } from './notifications';
 import { ShopQrCard } from './qr';
 import { ReminderRulesCard } from './reminders';
@@ -68,6 +69,7 @@ export function SettingsPage() {
             </ul>
           </Card>
         )}
+        <HelpCard />
         <Card title="Signed in">
           <p className="m-0 mb-3 text-[15px] text-muted">{session?.userName} · {session?.userEmail}</p>
           <Btn look="danger" onClick={signOut}>Sign out</Btn>

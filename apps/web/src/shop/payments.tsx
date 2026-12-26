@@ -7,7 +7,7 @@ import type { Party, PartyKind } from './parties';
 import { PartyPicker, Pills } from './pickers';
 import { PromiseWindow } from './promise';
 import { QrOnPayment } from './qr';
-import { Btn, Card, Field, Loading, Notice, Page, money } from './ui';
+import { Btn, Card, Field, Loading, Notice, Page, money, spot } from './ui';
 import { useLoad, useShop } from './use-shop';
 
 /** The text to show when saving failed, whatever went wrong. */
@@ -118,19 +118,19 @@ export function PaymentPage({ kind, partyId, arrived }: { kind: PartyKind; party
             <p className="m-0 text-[15px] text-muted">{arrived.line}</p>
           </Card>
         ) : (
-          <PartyPicker kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); }} />
+          <PartyPicker mark={spot('party', chosen)} kind={kind} chosen={chosen} onPick={(p) => { setChosen(p.id); parties.reload(); }} />
         )}
         <Card>
-          <div className="flex items-end gap-3">
+          <div {...spot('amount')} className="flex items-end gap-3">
             <Field label="Amount (₹)" inputMode="decimal" value={form.amount} onChange={(e) => put({ amount: e.target.value })} className="flex-1" />
             {owed > 0 && <Btn className="h-12" onClick={() => put({ amount: rupeesText(owed) })}>All {money(owed)}</Btn>}
           </div>
           {chosen && Boolean(amount) && <p role="status" className="m-0 mt-2 text-[15px] text-muted">{balanceAfter(kind, owed, amount!)}</p>}
           {!arrived?.byQr && (
-            <>
-              <p className="m-0 mb-1.5 mt-4 text-[15px] font-medium">{kind === 'customer' ? 'Received by' : 'Paid by'}</p>
+            <div {...spot('mode', form.mode)} className="mt-4">
+              <p className="m-0 mb-1.5 text-[15px] font-medium">{kind === 'customer' ? 'Received by' : 'Paid by'}</p>
               <Pills label="Payment mode" options={PAYMENT_MODES.map((m) => [m, PAYMENT_LABELS[m]] as const)} value={form.mode} onChange={(mode) => put({ mode })} />
-            </>
+            </div>
           )}
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <Field label="Date" type="date" max={today} value={form.date || today} onChange={(e) => put({ date: e.target.value })} />
@@ -139,7 +139,7 @@ export function PaymentPage({ kind, partyId, arrived }: { kind: PartyKind; party
         </Card>
         {kind === 'customer' && !arrived && chosen && <QrOnPayment customerId={chosen} amountPaise={amount} owedPaise={owed} byUpi={form.mode === 'UPI'} onProblem={setProblem} />}
         {problem && <Notice look="problem">{problem}</Notice>}
-        <Btn type="submit" look="primary" big disabled={saving}>{saving ? 'Saving…' : kind === 'customer' ? 'Save payment' : 'Save payment to supplier'}</Btn>
+        <Btn type="submit" {...spot('save')} look="primary" big disabled={saving}>{saving ? 'Saving…' : kind === 'customer' ? 'Save payment' : 'Save payment to supplier'}</Btn>
       </form>
       {rest !== null && <PromiseWindow customerId={chosen!} title={`${money(rest)} is still owed. When will they pay?`} owedPaise={rest} promise={null} onClose={leave} onSaved={leave} />}
     </Page>

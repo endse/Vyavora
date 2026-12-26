@@ -1,27 +1,22 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ClipboardList, CornerDownLeft, Package, ReceiptText, Truck, UserRound, type LucideIcon } from 'lucide-react';
+import { CircleHelp, ClipboardList, CornerDownLeft, Package, ReceiptText, Truck, UserRound, type LucideIcon } from 'lucide-react';
 import { quickSearch, shopItems, type QuickFound, type QuickPage, type ShopProduct } from '@vyavora/contracts';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Modal } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { BillSummary } from './bills';
 import type { Party } from './parties';
+import { PAGES } from './sections';
 import { Btn, Notice, SearchBox } from './ui';
 import { useLoad } from './use-shop';
 
-const PAGES: Record<QuickPage, string> = {
-  'new-bill': '/bill/new', receive: '/payments/receive', collect: '/collect', 'qr-payments': '/payments/requests', answers: '/answers', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
-  'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
-  bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
-  stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',
-  reports: '/reports', opening: '/opening', accounts: '/accounts', 'business-card': '/business-card', settings: '/settings',
-};
 const KINDS: Record<QuickFound['kind'], { icon: LucideIcon; href: (id: string) => string }> = {
   customer: { icon: UserRound, href: (id) => `/customers/${id}` },
   supplier: { icon: Truck, href: (id) => `/suppliers/${id}` },
   item: { icon: Package, href: (id) => `/products/${id}` },
   bill: { icon: ReceiptText, href: (id) => `/bills/${id}` },
+  guide: { icon: CircleHelp, href: (id) => `/help/${id}` },
   page: { icon: ClipboardList, href: (id) => PAGES[id as QuickPage] },
 };
 const addressOf = (found: QuickFound) => KINDS[found.kind].href(found.id);
@@ -39,7 +34,7 @@ export function useSearchKey(open: () => void) {
   }, [open]);
 }
 
-/** Finds a customer, supplier, item, bill or page. Its lists load when it opens. */
+/** Finds a customer, supplier, item, bill, page or guide. Its lists load when it opens. */
 export function QuickSearch({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const listId = useId();

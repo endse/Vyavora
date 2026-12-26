@@ -12,6 +12,7 @@ import { newIdempotencyKey } from '../lib/input';
 import { PartyEditor, type Party } from './parties';
 import { usePeriod } from './period';
 import { DatePicker, PartyPicker, Sum, failureText } from './pickers';
+import { Spot } from './spots';
 import { Btn, Card, Choices, Loading, Nothing, Notice, Page, Row, money, showDate, styles as ui } from './ui';
 import { useLoad, useShop } from './use-shop';
 
@@ -191,7 +192,7 @@ export function NewExpenseScreen(): ReactElement {
 
   return (
     <Page title="Add expense" onBack={back}>
-      <Card title="What was it for?">
+      <Spot name="kind" done={form.typeId}><Card title="What was it for?">
         {!types.data ? (
           <Loading error={types.error} onRetry={types.reload} />
         ) : (
@@ -205,12 +206,12 @@ export function NewExpenseScreen(): ReactElement {
             <Btn label="Add this kind" onPress={() => void addType()} />
           </>
         )}
-      </Card>
+      </Card></Spot>
       <Card>
-        <Field label="Amount (₹)" keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => put({ amount: t })} />
-        <Labelled text="Paid by">
+        <Spot name="amount"><Field label="Amount (₹)" keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => put({ amount: t })} /></Spot>
+        <Spot name="mode" done={form.mode}><Labelled text="Paid by">
           <Choices label="Paid by" value={form.mode} options={[...PAYMENT_MODES, 'LATER' as const].map((m) => ({ value: m, label: PAYMENT_LABELS[m] }))} onChange={(mode) => put({ mode })} />
-        </Labelled>
+        </Labelled></Spot>
         <Labelled text="Did they give a GST bill?">
           <Choices label="GST bill" value={form.gst ? 'YES' : 'NO'} options={[{ value: 'NO', label: 'No GST bill' }, { value: 'YES', label: 'Yes, with GST' }]} onChange={(v) => put({ gst: v === 'YES' })} />
         </Labelled>
@@ -235,10 +236,10 @@ export function NewExpenseScreen(): ReactElement {
       {twin ? (
         <Notice look="careful">
           <Text style={ui.warnText}>The same expense is already saved for this day ({twin}). Save another one?</Text>
-          <Btn label={saving ? 'Saving…' : 'Yes, save another'} look="primary" disabled={saving} onPress={() => void save(true)} />
+          <Spot name="save"><Btn label={saving ? 'Saving…' : 'Yes, save another'} look="primary" disabled={saving} onPress={() => void save(true)} /></Spot>
         </Notice>
       ) : (
-        <SubmitButton label="Save expense" busy={saving} onPress={() => void save(again)} />
+        <Spot name="save"><SubmitButton label="Save expense" busy={saving} onPress={() => void save(again)} /></Spot>
       )}
       {addingGstin && form.supplier && (
         <Screen title="Add GST number" onBack={() => setAddingGstin(false)}>

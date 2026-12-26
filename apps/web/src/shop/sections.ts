@@ -1,3 +1,4 @@
+import type { QuickPage } from '@vyavora/contracts';
 import { BookOpenText, Package, ReceiptText, Store, type LucideIcon } from 'lucide-react';
 
 export interface Section {
@@ -47,6 +48,15 @@ export const SECTIONS: Section[] = [
     ],
   },
 ];
+
+/** The address of each page that search and the walkthroughs open. */
+export const PAGES: Record<QuickPage, string> = {
+  'new-bill': '/bill/new', receive: '/payments/receive', collect: '/collect', 'qr-payments': '/payments/requests', answers: '/answers', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
+  'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
+  bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
+  stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',
+  reports: '/reports', opening: '/opening', accounts: '/accounts', 'business-card': '/business-card', settings: '/settings', help: '/help',
+};
 
 /** Whether a page is this address or below it: /bills/9 is under /bills, /bill is not. */
 export const isUnder = (pathname: string, href: string): boolean =>

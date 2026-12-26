@@ -17,6 +17,7 @@ import { BillFiles, DraftFiles, PaperPhotos } from './files';
 import { AheadPicker, DatePicker } from './pickers';
 import { ProductEditor } from './products';
 import { CounterQr } from './qr';
+import { Scroller, Spot } from './spots';
 import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
 import { errorText, useKeyboard, useLoad, useShop } from './use-shop';
@@ -171,12 +172,12 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
         {!paper && (bill.lines.length > 0 || hasFiles) && <Btn label="Clear" accessibilityLabel="Clear bill" look="quiet" onPress={askToClear} />}
       </Header>}
       {paper && <PaperPhotos id={paper.photo.id} saved={paper.files} height={typing ? 170 : 240} />}
-      <View style={styles.searchWrap}>
+      <Spot name="item-search" done={justAdded?.variantId} style={styles.searchWrap}>
         <SearchBox label="Search item to add" inputRef={search} autoFocus={!paper && bill.lines.length === 0} value={query} onChange={setQuery} onSubmitEditing={() => {
           const first = searching ? searchItems(items, query, 1)[0] : undefined;
           if (first) add(first);
         }} submitBehavior="submit" />
-      </View>
+      </Spot>
 
       {searching ? (
         <ScrollView style={ui.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -187,10 +188,10 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
           )}
         </ScrollView>
       ) : (
-        <ScrollView ref={scroller} style={styles.form} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Scroller scrollRef={scroller} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           {bill.lines.length === 0 && <Nothing>Search for an item above and tap it to add it.</Nothing>}
           {/* Newest first, so the item just added is in view above the keyboard. */}
-          {[...bill.lines].reverse().map((line) => (
+          {bill.lines.length > 0 && <Spot name="bill-lines" style={styles.lines}>{[...bill.lines].reverse().map((line) => (
             <Line
               key={line.variantId}
               line={line}
@@ -203,7 +204,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
                 search.current?.focus();
               }}
             />
-          ))}
+          ))}</Spot>}
           {bill.paper && (
             <Card title="On the paper">
               <DatePicker
@@ -218,9 +219,9 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
               <Field label="Total on the paper (₹, if any)" keyboardType="decimal-pad" value={bill.paper.total} onChangeText={(total) => changePaper({ total })} />
             </Card>
           )}
-          <CustomerPicker customer={bill.customer} onPick={(customer) => change(withCustomer(bill, customer))} />
+          <Spot name="customer" done={bill.customer?.id}><CustomerPicker customer={bill.customer} onPick={(customer) => change(withCustomer(bill, customer))} /></Spot>
           {paper ? <BillFiles of={{ owner: paper.photo.id, to: 'PHOTO_BILL' }} saved={paper.files} /> : <DraftFiles draftKey={bill.key} />}
-          <Card title="Payment">
+          <Spot name="pay" done={bill.payMode === 'SPLIT' ? null : bill.payMode}><Card title="Payment">
             <Choices
               label="How the customer pays"
               value={bill.payMode}
@@ -270,12 +271,12 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
               </>
             )}
             {quote && !problem && <CounterQr amountPaise={upiPart(bill, quote.totalPaise)} />}
-          </Card>
+          </Card></Spot>
           {quote?.warnings.map((w) => <Notice key={w} look="careful">{w}</Notice>)}
           {(failure?.kind === 'OVER_LIMIT' || bill.creditReason !== '') && usesCredit(bill) && (
             <Field label="Reason for going over the limit" value={bill.creditReason} maxLength={300} onChangeText={(creditReason) => setBill({ ...bill, creditReason })} />
           )}
-        </ScrollView>
+        </Scroller>
       )}
 
       {!searching && !roomNeeded && (
@@ -306,7 +307,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
           )}
           {difference && <Text accessibilityLiveRegion="polite" style={styles.next}>{difference}</Text>}
           {problem && bill.lines.length > 0 && !quoteError && <Text accessibilityLiveRegion="polite" style={styles.next}>{problem}</Text>}
-          <View style={styles.footRow}>
+          <Spot name="save" style={styles.footRow}>
             <View accessible style={ui.fill}>
               <Text testID="bill-total" style={[styles.total, !quote && styles.old]} numberOfLines={1} adjustsFontSizeToFit>
                 {money(quote?.totalPaise ?? lastTotal ?? 0)}
@@ -321,7 +322,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
               disabled={Boolean(problem) || saving || failure?.kind === 'ALREADY_SAVED'}
               onPress={() => void save()}
             />
-          </View>
+          </Spot>
         </View>
       )}
 
@@ -434,10 +435,9 @@ function Line({ line, quoted, justAdded, onChange, onRemove, onDone }: {
 
 const styles = themed(() =>
   StyleSheet.create({
-    // Never without height, not even while the keyboard opens: Android would take the cursor out of the box being typed in.
-    form: { flex: 1, minHeight: 1 },
     searchWrap: { paddingHorizontal: 12, paddingVertical: 10 },
     body: { paddingHorizontal: 12, paddingBottom: 20, gap: 10 },
+    lines: { gap: 10 },
     item: { backgroundColor: palette.surface, borderRadius: 16, borderWidth: 1, borderColor: palette.lineSoft, paddingLeft: 14, paddingRight: 8, paddingTop: 4, paddingBottom: 12, gap: 4 },
     itemTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     itemName: { flex: 1, color: palette.text, fontSize: 17, fontWeight: '600' },

@@ -1,5 +1,5 @@
-import { CARD_WORDS } from '@vyavora/contracts';
-import { BarChart3, BookOpenText, CalendarCheck, ChevronRight, Flag, FlaskConical, Landmark, WalletCards, type LucideIcon } from 'lucide-react-native';
+import { CARD_WORDS, HELP_WORDS } from '@vyavora/contracts';
+import { BarChart3, BookOpenText, CalendarCheck, ChevronRight, CircleHelp, Flag, FlaskConical, Landmark, WalletCards, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getCurrentSession, logoutMobile } from '../api/mobile-store';
@@ -92,6 +92,10 @@ export function SettingsScreen({ look, onLook, lock, onSwitch, onSignOut }: {
           </View>
         </>
       )}
+      <Card title={HELP_WORDS.title}>
+        <Text style={ui.muted}>{HELP_WORDS.about}</Text>
+        <Btn label={HELP_WORDS.open} icon={CircleHelp} onPress={() => go({ name: 'help' })} />
+      </Card>
       <Card title="Signed in">
         <Text style={ui.muted}>{session.email}</Text>
         <Btn label="Sign out" look="danger" onPress={signOut} />

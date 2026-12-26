@@ -70,7 +70,7 @@ describe('quick search', () => {
   });
 
   it('finds a place by another word for it', () => {
-    expect(found('trial')).toEqual([['Go to', 'accounts']]);
+    expect(found('trial')).toEqual([['Go to', 'accounts'], ['How to', 'for-ca']]);
     expect(found('close the day')[0]).toEqual(['Go to', 'day-end']);
     expect(new Set(QUICK_PAGES.map((p) => p.id)).size).toBe(QUICK_PAGES.length);
   });

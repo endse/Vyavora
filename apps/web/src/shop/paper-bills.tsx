@@ -5,7 +5,7 @@ import { countFiles, countPaperBills, inPageOrder, showWhen, type BillFileInfo, 
 import { useEffect, useState } from 'react';
 import { AddFiles, Picture, Preview, Thumb } from './files';
 import { NewBillPage, forgetDraft } from './new-bill';
-import { Btn, LinkBtn, Loading, Nothing, Notice, Page } from './ui';
+import { Btn, LinkBtn, Loading, Nothing, Notice, Page, spot } from './ui';
 import { addPaperBills, billSaved, dropUploadsOf, isUnsent, sendAgain, useUnsentPaper, type Upload } from './uploads';
 import { errorText, useLoad, useShop } from './use-shop';
 
@@ -52,7 +52,7 @@ export function PaperBillsPage() {
   const onlyHere = unsent.filter((u) => !bills.some((b) => b.id === u.owner));
   const failed = unsent.filter((u) => u.state === 'FAILED');
   return (
-    <Page title="Paper bills" actions={<AddFiles left={AT_ONCE} look="primary" label="Add photos of bills" onAdd={(chosen) => addPaperBills(businessId, chosen)} />}>
+    <Page title="Paper bills" actions={<AddFiles mark={spot('add-photos', String(unsent.length || ''))} left={AT_ONCE} look="primary" label="Add photos of bills" onAdd={(chosen) => addPaperBills(businessId, chosen)} />}>
       <p className="m-0 mb-4 text-[15px] text-muted">
         Each photo becomes a bill of its own. Open one to type it in. Until it is saved, it changes no stock, GST or money owed.
       </p>
@@ -83,7 +83,7 @@ export function PaperBillsPage() {
       {!list.data ? (
         <Loading error={list.error} onRetry={list.reload} />
       ) : bills.length > 0 ? (
-        <ul aria-label="To complete" className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
+        <ul aria-label="To complete" {...spot('paper-list')} className="m-0 list-none divide-y divide-linesoft overflow-hidden rounded-2xl border border-linesoft bg-surface p-0">
           {bills.map((bill) => (
             <li key={bill.id}>
               <Link href={`/paper-bills/${bill.id}`} className="focus-ring flex items-center gap-4 px-4 py-2.5 hover:bg-surface2">

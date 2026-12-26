@@ -17,6 +17,7 @@ import { BillPage, BillsPage } from './shop/bills';
 import { CollectPage } from './shop/collect';
 import { BusinessCardPage } from './shop/business-card';
 import { DayEndPage } from './shop/day-end';
+import { HelpPage } from './shop/help';
 import { HomePage } from './shop/home';
 import { ImportProductsPage } from './shop/import-products';
 import { ShopLayout } from './shop/layout';
@@ -37,6 +38,7 @@ import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
 import { SettingsPage } from './shop/settings';
 import { StatementPage } from './shop/statement';
 import { CountPage, CountsPage, StockPage } from './shop/stock';
+import { WalkProvider } from './shop/walkthrough';
 
 export interface AppProps {
   apiStatus?: ApiHealthStatus;
@@ -131,6 +133,8 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return <AccountsPage />;
     case 'business-card':
       return <BusinessCardPage />;
+    case 'help':
+      return <HelpPage key={id ?? ''} id={id} />;
     case 'settings':
       return <SettingsPage />;
     default:
@@ -161,10 +165,12 @@ function Screens({ apiStatus }: AppProps): ReactElement {
   if (!session) return <SignInPage onAuthenticated={setSession} />;
   if (EARLIER.includes(section(pathname))) return <EarlierScreen name={section(pathname)} />;
   return (
+    <WalkProvider>
     <ShopLayout offline={status === 'degraded'}>
       {/* Another shop starts every page afresh. */}
       <ShopScreen key={activeBusinessId || session.businessId} pathname={pathname} />
     </ShopLayout>
+    </WalkProvider>
   );
 }
 
