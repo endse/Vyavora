@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { CalendarCheck, IndianRupee, Package, Plus, ShoppingCart, UserPlus, WalletCards } from 'lucide-react';
 import { BillRows, type BillSummary } from './bills';
+import { PaperWaitingRow } from './paper-bills';
 import { Card, LinkBtn, Loading, Nothing, Page, money } from './ui';
 import { useLoad, useShop } from './use-shop';
 
 interface Dashboard {
-  kpis: { receivablesPaise?: number; payablesPaise?: number };
+  kpis: { receivablesPaise?: number; payablesPaise?: number; photoBillsToCompleteCount?: number };
   today?: { billCount: number; totalPaise: number; cashPaise: number; upiPaise: number; cardPaise: number; bankPaise: number; creditPaise: number };
 }
 
@@ -38,6 +39,7 @@ export function HomePage() {
         ))}
       </div>
 
+      <PaperWaitingRow onServer={figures.data?.kpis.photoBillsToCompleteCount ?? 0} />
       {!figures.data ? (
         <Loading error={figures.error} onRetry={figures.reload} />
       ) : (

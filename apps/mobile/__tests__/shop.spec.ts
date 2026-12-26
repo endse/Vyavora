@@ -70,8 +70,11 @@ describe('the bill being made', () => {
     void keepDraft('shop-a', { ...bill, creditReason: 'newer' });
     expect(await loadDraft('shop-a')).toEqual({ ...bill, creditReason: 'newer' });
     expect(await loadDraft('shop-b')).toBeNull();
+    // A paper bill being typed in is kept beside it.
+    await keepDraft('shop-a', newBill('paper'), 'photo-1');
     await keepDraft('shop-a', null);
     expect(await loadDraft('shop-a')).toBeNull();
+    expect((await loadDraft('shop-a', 'photo-1'))?.key).toBe('paper');
   });
 
   it('starts afresh when the kept file is damaged', async () => {

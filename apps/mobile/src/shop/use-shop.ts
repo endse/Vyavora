@@ -7,6 +7,8 @@ import type { PurchaseSource } from './drafts';
 export type Route =
   | { name: 'new-bill' }
   | { name: 'bill'; id: string; justSaved?: boolean }
+  | { name: 'paper-bills' }
+  | { name: 'paper-bill'; id: string }
   | { name: 'party'; kind: 'customer' | 'supplier'; id: string | 'new' }
   | { name: 'suppliers' }
   | { name: 'product'; id: string | 'new' }

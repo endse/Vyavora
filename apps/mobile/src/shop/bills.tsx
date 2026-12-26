@@ -7,6 +7,7 @@ import { BillExtras } from './bill-extras';
 import { fetchBillPdf, printBill, shareBill } from './bill-pdf';
 import { ChooseCustomer } from './customer-picker';
 import { BillFiles } from './files';
+import { PaperWaiting } from './paper-bills';
 import { keepPaper, savedPaper } from './prefs';
 import { Btn, Card, Choices, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { isWaiting, useUploads } from './uploads';
@@ -57,6 +58,7 @@ export function BillsScreen(): ReactElement {
       </View>
       <FlatList
         data={found}
+        ListHeaderComponent={<PaperWaiting style={styles.paper} />}
         keyExtractor={(b) => b.id}
         renderItem={({ item }) => <BillRow bill={item} />}
         ItemSeparatorComponent={() => <View style={ui.line} />}
@@ -100,6 +102,7 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
       )}
     >
       {justSaved && <Notice look="good">Bill saved.</Notice>}
+      {justSaved && <PaperWaiting />}
       {!bill ? (
         <Loading error={error} onRetry={reload} />
       ) : (
@@ -143,7 +146,7 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
               ))}
             </View>
           </Card>
-          <BillFiles saleId={id} saved={bill.attachments} />
+          <BillFiles of={{ owner: id, to: 'SALE' }} saved={bill.attachments} />
           <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
         </>
       )}
@@ -237,6 +240,7 @@ const styles = themed(() =>
     headBtn: { marginRight: 10 },
     searchWrap: { paddingHorizontal: 16, paddingBottom: 12 },
     list: { paddingHorizontal: 16, paddingBottom: 24 },
+    paper: { marginBottom: 12 },
     footer: { padding: 12, backgroundColor: palette.surface, borderTopWidth: 1, borderColor: palette.lineSoft },
     line: { flexDirection: 'row', gap: 12, paddingTop: 12, borderTopWidth: 1, borderColor: palette.lineSoft },
     sums: { gap: 6, paddingTop: 12, borderTopWidth: 1, borderColor: palette.lineSoft },

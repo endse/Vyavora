@@ -19,6 +19,7 @@ import { ShopLayout } from './shop/layout';
 import { ExpensesPage, MoneyPage, MoveMoneyPage, NewExpensePage } from './shop/money';
 import { NewBillPage } from './shop/new-bill';
 import { OpeningPage } from './shop/opening';
+import { PaperBillPage, PaperBillsPage } from './shop/paper-bills';
 import { PartiesPage, PartyPage } from './shop/parties';
 import { NewPurchasePage, type PurchaseSource } from './shop/new-purchase';
 import { PaymentPage } from './shop/payments';
@@ -79,6 +80,8 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
     case 'bills':
       if (id && sub === 'return') return <SaleReturnPage key={id} id={id} />;
       return id ? <BillPage key={id} id={id} justSaved={id === savedId} /> : <BillsPage />;
+    case 'paper-bills':
+      return id ? <PaperBillPage key={id} id={id} onSaved={setSavedId} /> : <PaperBillsPage />;
     case 'customers':
     case 'suppliers': {
       const kind = place === 'customers' ? 'customer' : 'supplier';

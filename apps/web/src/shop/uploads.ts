@@ -1,7 +1,7 @@
-import { PHOTO_MAX_SIDE, PHOTO_QUALITY, PHOTO_SMALL_BYTES, canSendAgain, fileProblem, filesLeft, type BillFileInfo } from '@vyavora/contracts';
+import { PHOTO_MAX_SIDE, PHOTO_QUALITY, PHOTO_SMALL_BYTES, canSendAgain, fileProblem, filesLeft, type BillFileInfo, type FilesOf, type PhotoBill } from '@vyavora/contracts';
 import { useMemo, useSyncExternalStore } from 'react';
-import { ApiClientError, apiRequest, loadWebSession } from '@/lib/api-client';
-import { errorText } from './use-shop';
+import { ApiClientError, apiRequest, loadWebSession, newIdempotencyKey } from '@/lib/api-client';
+import { errorText, useShop } from './use-shop';
 
 /**
  * Photos and PDFs on their way to the server. They are kept outside the pages, so sending goes on
@@ -9,8 +9,9 @@ import { errorText } from './use-shop';
  */
 export interface Upload {
   key: number;
-  /** The draft's key until the bill is saved, then the bill's id. */
+  /** The draft's key until the bill is saved, then the bill's id. The same goes for a new paper bill. */
   owner: string;
+  to: FilesOf;
   file: File;
   name: string;
   /** READY waits for the bill to be saved; REFUSED cannot be sent at all. */
@@ -21,12 +22,13 @@ export interface Upload {
   userEmail: string;
 }
 
+/** Which bill files are added to. */
+export type FileOwner = Pick<Upload, 'owner' | 'to'>;
+
 let uploads: Upload[] = [];
 let nextKey = 1;
 let sending = false;
 const listeners = new Set<() => void>();
-/** Bills the server knows, so their files can go. */
-const savedBills = new Set<string>();
 
 const change = (next: Upload[]) => {
   uploads = next;
@@ -38,7 +40,7 @@ const subscribe = (tell: () => void) => {
   return () => void listeners.delete(tell);
 };
 
-const isUnsent = (u: Upload) => u.state === 'PREPARING' || u.state === 'READY' || u.state === 'SENDING' || u.state === 'FAILED';
+export const isUnsent = (u: Upload) => u.state === 'PREPARING' || u.state === 'READY' || u.state === 'SENDING' || u.state === 'FAILED';
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', (event) => {
@@ -51,18 +53,28 @@ export function useUploads(owner: string): Upload[] {
   return useMemo(() => all.filter((u) => u.owner === owner), [all, owner]);
 }
 
-/** The saved bills that have files the server did not take yet. */
-export function useFailedBills(): string[] {
+/** Files the server did not take yet. */
+export function useFailedUploads(): Upload[] {
   const all = useSyncExternalStore(subscribe, () => uploads);
-  return useMemo(() => [...new Set(all.filter((u) => u.state === 'FAILED').map((u) => u.owner))], [all]);
+  return useMemo(() => all.filter((u) => u.state === 'FAILED'), [all]);
+}
+
+/** Photos of paper bills that are still only in this page, and those that could not be added. */
+export function useUnsentPaper(): Upload[] {
+  const all = useSyncExternalStore(subscribe, () => uploads);
+  const { businessId } = useShop();
+  return useMemo(
+    () => all.filter((u) => (u.to === 'NEW_PHOTO_BILL' || u.to === 'PHOTO_BILL') && u.state !== 'SENT' && u.businessId === businessId),
+    [all, businessId],
+  );
 }
 
 /** Adds chosen files to a draft or a saved bill that already has `count` files. */
-export function addUploads(owner: string, businessId: string, chosen: File[], count: number): void {
+export function addUploads({ owner, to }: FileOwner, businessId: string, chosen: File[], count: number): void {
   const room = filesLeft(count);
   const userEmail = loadWebSession()?.userEmail ?? '';
   const added = chosen.map((file, i): Upload => ({
-    key: nextKey++, owner, file, name: file.name, businessId, userEmail, sent: null,
+    key: nextKey++, owner, to, file, name: file.name, businessId, userEmail, sent: null,
     ...(i < room ? { state: 'PREPARING', error: '' } : { state: 'REFUSED', error: 'A bill can have 10 files at most.' }),
   }));
   change([...uploads, ...added]);
@@ -78,24 +90,26 @@ export function addUploads(owner: string, businessId: string, chosen: File[], co
   })();
 }
 
-/** The draft was saved as this bill: its files can go now. */
-export function billSaved(draftKey: string, saleId: string): void {
-  change(uploads.filter((u) => u.owner !== draftKey || u.state !== 'REFUSED').map((u) => (u.owner === draftKey ? { ...u, owner: saleId } : u)));
-  savedBills.add(saleId);
+/** Each photo or PDF becomes a paper bill of its own, to be typed in later. */
+export function addPaperBills(businessId: string, chosen: File[]): void {
+  chosen.forEach((file) => addUploads({ owner: newIdempotencyKey(), to: 'NEW_PHOTO_BILL' }, businessId, [file], 0));
+}
+
+/** The draft or paper bill was saved as this bill: its files go there now. */
+export function billSaved(from: string, saleId: string): void {
+  moveTo(from, { owner: saleId, to: 'SALE' });
   void sendNext();
 }
+
+const moveTo = (from: string, next: FileOwner) =>
+  change(uploads.filter((u) => u.owner !== from || u.state !== 'REFUSED').map((u) => (u.owner === from ? { ...u, ...next } : u)));
 
 export const dropUpload = (key: number): void => change(uploads.filter((u) => u.key !== key));
 export const dropUploadsOf = (owner: string): void => change(uploads.filter((u) => u.owner !== owner));
 
-export function sendAgain(owner: string): void {
-  change(uploads.map((u) => (u.owner === owner && u.state === 'FAILED' ? { ...u, state: 'READY', error: '' } : u)));
-  void sendNext();
-}
-
-/** Lets a bill that is already saved send files as soon as they are ready. */
-export function allowSending(saleId: string): void {
-  savedBills.add(saleId);
+/** Tries the files that did not go: one bill's, or all of them. */
+export function sendAgain(owner?: string): void {
+  change(uploads.map((u) => ((!owner || u.owner === owner) && u.state === 'FAILED' ? { ...u, state: 'READY', error: '' } : u)));
   void sendNext();
 }
 
@@ -104,21 +118,39 @@ async function sendNext(): Promise<void> {
   const session = loadWebSession();
   // Someone else's files are not sent under this person's name.
   if (session && uploads.some((u) => u.userEmail !== session.userEmail)) change(uploads.filter((u) => u.userEmail === session.userEmail));
-  const next = uploads.find((u) => u.state === 'READY' && savedBills.has(u.owner));
+  const next = uploads.find((u) => u.state === 'READY' && u.to !== 'DRAFT');
   if (!next) return;
   sending = true;
   patch(next.key, { state: 'SENDING', error: '' });
+  const call = async <T>(path: string, options: { method?: string; body?: unknown; idempotencyKey?: string } = {}) =>
+    (await apiRequest<T>(`/api/v1${path}`, { ...options, token: session?.accessToken, businessId: next.businessId })).data;
+  /** Someone finished the paper bill before this page of it was sent: the page belongs on the saved bill. */
+  const finishedMeanwhile = async (e: unknown): Promise<boolean> => {
+    if (next.to !== 'PHOTO_BILL' || !(e instanceof ApiClientError) || e.status !== 409) return false;
+    try {
+      const { saleId } = await call<PhotoBill>(`/commerce/photo-bills/${next.owner}`);
+      if (saleId) moveTo(next.owner, { owner: saleId, to: 'SALE' });
+      return saleId !== null;
+    } catch {
+      // Asked again with the next try.
+      return true;
+    }
+  };
   try {
+    let of: FileOwner = next;
+    if (next.to === 'NEW_PHOTO_BILL') {
+      // The key stays the same for every try, so a lost reply cannot add the paper bill twice.
+      const { id } = await call<PhotoBill>('/commerce/photo-bills', { method: 'POST', idempotencyKey: next.owner, body: {} });
+      of = { owner: id, to: 'PHOTO_BILL' };
+      moveTo(next.owner, of);
+    }
     const body = new FormData();
-    body.append('entityType', 'SALE');
-    body.append('entityId', next.owner);
+    body.append('entityType', of.to);
+    body.append('entityId', of.owner);
     body.append('file', next.file, next.name);
-    const { data } = await apiRequest<BillFileInfo>('/api/v1/attachments', {
-      method: 'POST', body, token: session?.accessToken, businessId: next.businessId,
-    });
-    patch(next.key, { state: 'SENT', sent: data });
+    patch(next.key, { state: 'SENT', sent: await call<BillFileInfo>('/attachments', { method: 'POST', body }) });
   } catch (e) {
-    const again = canSendAgain(e instanceof ApiClientError ? e.status : null);
+    const again = (await finishedMeanwhile(e)) || canSendAgain(e instanceof ApiClientError ? e.status : null);
     patch(next.key, { state: again ? 'FAILED' : 'REFUSED', error: errorText(e) });
   } finally {
     sending = false;

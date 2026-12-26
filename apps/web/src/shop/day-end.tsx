@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  countPaperBills,
   DAY_BILL_LABELS, DAY_ROWS, DAY_ROW_LABELS, dayBefore, drawerDifference, readCount, type DayBills, type DayEnd, type DayEndSummary, type DayMoney,
 } from '@vyavora/contracts';
 import { useState } from 'react';
 import { ApiClientError, newIdempotencyKey } from '@/lib/api-client';
 import { todayIst } from '@/lib/dates';
 import { cn } from '@/lib/utils';
+import { usePaperCount } from './paper-bills';
 import { failureText } from './payments';
 import { Sum } from './pickers';
 import { Btn, Card, Field, Loading, Notice, Page, money, showDate } from './ui';
@@ -130,6 +132,7 @@ const Bills = ({ bills }: { bills: DayBills }) => (
 
 function CountForm({ day, onSaved, onReload }: { day: DayEnd; onSaved: () => void; onReload: () => void }) {
   const { api, pushToast } = useShop();
+  const paper = usePaperCount();
   const [count, setCount] = useState('');
   const [note, setNote] = useState(day.saved?.note ?? '');
   const [key] = useState(newIdempotencyKey);
@@ -162,6 +165,12 @@ function CountForm({ day, onSaved, onReload }: { day: DayEnd; onSaved: () => voi
 
   return (
     <Card title="Count the cash">
+      {paper > 0 && (
+        <Notice look="careful" className="mb-4">
+          {countPaperBills(paper)} {paper === 1 ? 'is' : 'are'} not typed in yet, so {paper === 1 ? 'its' : 'their'} money is not in these figures. You can still close the day.{' '}
+          <Link href="/paper-bills" className="font-semibold underline">{paper === 1 ? 'Open it' : 'Open them'}</Link>
+        </Notice>
+      )}
       <form
         noValidate
         className="grid max-w-[560px] gap-4"

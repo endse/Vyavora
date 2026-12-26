@@ -1,12 +1,12 @@
 import {
-  PHOTO_MAX_SIDE, PHOTO_QUALITY, PHOTO_SMALL_BYTES, canSendAgain, fileProblem, filesLeft, type BillFileInfo,
+  PHOTO_MAX_SIDE, PHOTO_QUALITY, PHOTO_SMALL_BYTES, canSendAgain, fileProblem, filesLeft, type BillFileInfo, type FilesOf, type PhotoBill,
 } from '@vyavora/contracts';
 import * as FileSystem from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useMemo, useSyncExternalStore } from 'react';
-import { MobileApiError, getCurrentSession, withSignIn } from '../api/mobile-store';
+import { MobileApiError, getCurrentSession, shopRequest, withSignIn } from '../api/mobile-store';
 import { newIdempotencyKey } from '../lib/input';
-import { errorText } from './use-shop';
+import { errorText, useShop } from './use-shop';
 
 /**
  * Photos and PDFs on their way to the server. The phone keeps its own copy of each until the server
@@ -14,9 +14,9 @@ import { errorText } from './use-shop';
  */
 export interface Upload {
   key: string;
-  /** The draft's key until the bill is saved, then the bill's id. */
+  /** The draft's key until the bill is saved, then the bill's id. The same goes for a new paper bill. */
   owner: string;
-  onBill: boolean;
+  to: FilesOf;
   name: string;
   mimeType: string;
   sizeBytes: number;
@@ -31,7 +31,12 @@ export interface Upload {
 /** Which bill files are being chosen for. */
 export interface FileOwner {
   owner: string;
-  onBill: boolean;
+  to: FilesOf;
+}
+
+/** What a camera or gallery was opened for, and when. */
+export interface Choosing extends FileOwner {
+  since: number;
 }
 
 export interface PickedFile {
@@ -48,12 +53,12 @@ export const uriOf = (u: Pick<Upload, 'key' | 'name'>): string => `${folder()}${
 
 let uploads: Upload[] = [];
 /** The bill a camera or gallery was opened for, in case Android closes the app meanwhile. */
-let choosingFor: FileOwner | null = null;
+let choosingFor: Choosing | null = null;
 let baseUrl = '';
 let onSent: () => void = () => {};
 let sending = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let loading: Promise<FileOwner | null> | null = null;
+let loading: Promise<Choosing | null> | null = null;
 let lastWrite: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
@@ -82,10 +87,10 @@ function keep(): Promise<unknown> {
 const forget = (u: Upload) => void FileSystem.deleteAsync(`${folder()}${u.key}/`, { idempotent: true }).catch(() => {});
 
 /** Reads what was kept when the app last ran. Gives the bill a photo was being taken for, if the app was closed then. */
-function load(): Promise<FileOwner | null> {
+function load(): Promise<Choosing | null> {
   loading ??= (async () => {
     await FileSystem.makeDirectoryAsync(folder(), { intermediates: true });
-    let saved: { uploads: Upload[]; choosingFor: FileOwner | null };
+    let saved: { uploads: Upload[]; choosingFor: Choosing | null };
     try {
       saved = JSON.parse(await FileSystem.readAsStringAsync(indexFile()));
     } catch {
@@ -103,7 +108,7 @@ function load(): Promise<FileOwner | null> {
 }
 
 /** Starts sending for the shop that is open. `sent` is called each time a bill gets a file. */
-export async function startUploads(url: string, sent: () => void): Promise<FileOwner | null> {
+export async function startUploads(url: string, sent: () => void): Promise<Choosing | null> {
   baseUrl = url;
   onSent = sent;
   const first = loading === null;
@@ -117,16 +122,26 @@ export function useUploads(owner: string): Upload[] {
   return useMemo(() => all.filter((u) => u.owner === owner), [all, owner]);
 }
 
+/** Photos of paper bills that are still only on this phone, and those that could not be added. */
+export function useUnsentPaper(): Upload[] {
+  const all = useSyncExternalStore(subscribe, () => uploads);
+  const { businessId, email } = useShop().session;
+  return useMemo(
+    () => all.filter((u) => (u.to === 'NEW_PHOTO_BILL' || u.to === 'PHOTO_BILL') && u.state !== 'SENT' && u.businessId === businessId && u.email === email),
+    [all, businessId, email],
+  );
+}
+
 export const isWaiting = (u: Upload): boolean => u.state === 'PREPARING' || u.state === 'READY' || u.state === 'SENDING' || u.state === 'FAILED';
 
 export async function setChoosing(owner: FileOwner | null): Promise<void> {
   await load();
-  choosingFor = owner;
+  choosingFor = owner && { owner: owner.owner, to: owner.to, since: Date.now() };
   await keep();
 }
 
 /** Adds chosen files to a draft or a saved bill that already has `count` files. */
-export async function addUploads({ owner, onBill }: FileOwner, chosen: PickedFile[], count: number): Promise<void> {
+export async function addUploads({ owner, to }: FileOwner, chosen: PickedFile[], count: number): Promise<void> {
   const session = getCurrentSession();
   if (!session) return;
   await load();
@@ -134,7 +149,7 @@ export async function addUploads({ owner, onBill }: FileOwner, chosen: PickedFil
   const added = chosen.map((file, i) => ({
     file,
     upload: {
-      key: newIdempotencyKey(), owner, onBill, name: safeName(file.name), mimeType: file.mimeType, sizeBytes: 0,
+      key: newIdempotencyKey(), owner, to, name: safeName(file.name), mimeType: file.mimeType, sizeBytes: 0,
       sent: null, businessId: session.businessId, email: session.email,
       ...(i < room ? { state: 'PREPARING', error: '' } : { state: 'REFUSED', error: 'A bill can have 10 files at most.' }),
     } as Upload,
@@ -153,15 +168,20 @@ export async function addUploads({ owner, onBill }: FileOwner, chosen: PickedFil
         forget(upload);
       }
     }
-    // The camera's and pickers' own copy is not needed any more.
-    if (FileSystem.cacheDirectory && file.uri.startsWith(FileSystem.cacheDirectory)) {
-      await FileSystem.deleteAsync(file.uri, { idempotent: true }).catch(() => {});
-    }
     // Removed while it was being prepared.
     if (!uploads.some((u) => u.key === upload.key)) forget(upload);
     await keep();
+    // Only now is the camera's and pickers' own copy not needed any more.
+    if (FileSystem.cacheDirectory && file.uri.startsWith(FileSystem.cacheDirectory)) {
+      await FileSystem.deleteAsync(file.uri, { idempotent: true }).catch(() => {});
+    }
     void sendNext();
   }
+}
+
+/** Each photo becomes a paper bill of its own, to be typed in later. */
+export async function addPaperBills(photos: PickedFile[]): Promise<void> {
+  for (const photo of photos) await addUploads({ owner: newIdempotencyKey(), to: 'NEW_PHOTO_BILL' }, [photo], 0);
 }
 
 /** Letters of any language stay; what a file address cannot hold goes. */
@@ -189,15 +209,15 @@ async function store(upload: Upload, file: PickedFile): Promise<{ name: string; 
   return { name: upload.name, mimeType: file.mimeType, sizeBytes: await sizeOf(uriOf(upload)) };
 }
 
-/** The draft was saved as this bill: its files can go now. Settles once the phone has noted it. */
-export async function billSaved(draftKey: string, saleId: string): Promise<void> {
-  change(
-    uploads
-      .filter((u) => u.owner !== draftKey || u.state !== 'REFUSED')
-      .map((u) => (u.owner === draftKey ? { ...u, owner: saleId, onBill: true } : u)),
-  );
-  await keep();
+/** The draft or paper bill was saved as this bill: its files go there now. Settles once the phone has noted it. */
+export async function billSaved(from: string, saleId: string): Promise<void> {
+  await moveTo(from, { owner: saleId, to: 'SALE' });
   void sendNext();
+}
+
+function moveTo(from: string, next: FileOwner): Promise<unknown> {
+  change(uploads.filter((u) => u.owner !== from || u.state !== 'REFUSED').map((u) => (u.owner === from ? { ...u, ...next } : u)));
+  return keep();
 }
 
 export function dropUpload(key: string): void {
@@ -223,15 +243,16 @@ async function sendNext(): Promise<void> {
   if (sending) return;
   const session = getCurrentSession();
   // Files of another shop or person wait until that one is open again.
-  const next = session && uploads.find((u) => u.state === 'READY' && u.onBill && u.businessId === session.businessId && u.email === session.email);
+  const next = session && uploads.find((u) => u.state === 'READY' && u.to !== 'DRAFT' && u.businessId === session.businessId && u.email === session.email);
   if (!next) return;
   sending = true;
   patch(next.key, { state: 'SENDING' });
   try {
-    patch(next.key, { state: 'SENT', error: '', sent: await send(next) });
+    const file = next.to === 'NEW_PHOTO_BILL' ? await addPaperBill(next) : next;
+    patch(next.key, { state: 'SENT', error: '', sent: await send(file) });
     onSent();
   } catch (e) {
-    const again = canSendAgain(e instanceof MobileApiError ? e.status || null : null);
+    const again = (await finishedMeanwhile(next, e)) || canSendAgain(e instanceof MobileApiError ? e.status || null : null);
     patch(next.key, { state: again ? 'FAILED' : 'REFUSED', error: errorText(e) });
     if (again) {
       clearTimeout(timer);
@@ -244,6 +265,28 @@ async function sendNext(): Promise<void> {
   void sendNext();
 }
 
+/** Puts the paper bill on the server's list. Its key is the phone's own, so a lost reply cannot add it twice. */
+async function addPaperBill(upload: Upload): Promise<Upload> {
+  const { id } = await shopRequest<PhotoBill>(baseUrl, '/commerce/photo-bills', { method: 'POST', idempotencyKey: upload.owner, body: {} });
+  const next: FileOwner = { owner: id, to: 'PHOTO_BILL' };
+  await moveTo(upload.owner, next);
+  onSent();
+  return { ...upload, ...next };
+}
+
+/** Someone finished the paper bill before this page of it was sent: the page belongs on the saved bill. */
+async function finishedMeanwhile(upload: Upload, e: unknown): Promise<boolean> {
+  if (upload.to !== 'PHOTO_BILL' || !(e instanceof MobileApiError) || e.status !== 409) return false;
+  try {
+    const { saleId } = await shopRequest<PhotoBill>(baseUrl, `/commerce/photo-bills/${upload.owner}`);
+    if (saleId) await moveTo(upload.owner, { owner: saleId, to: 'SALE' });
+    return saleId !== null;
+  } catch {
+    // Asked again with the next try.
+    return true;
+  }
+}
+
 async function send(upload: Upload): Promise<BillFileInfo> {
   const reply = await withSignIn(baseUrl, (headers) =>
     FileSystem.uploadAsync(`${baseUrl.replace(/\/+$/, '')}/api/v1/attachments`, uriOf(upload), {
@@ -251,7 +294,7 @@ async function send(upload: Upload): Promise<BillFileInfo> {
       uploadType: FileSystem.FileSystemUploadType.MULTIPART,
       fieldName: 'file',
       mimeType: upload.mimeType,
-      parameters: { entityType: 'SALE', entityId: upload.owner },
+      parameters: { entityType: upload.to, entityId: upload.owner },
       headers,
     }).catch(() => {
       throw new MobileApiError(0, 'NETWORK', 'Could not reach Vyavora. Check the internet connection and try again.');
