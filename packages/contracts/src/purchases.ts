@@ -76,7 +76,16 @@ const paymentFields = {
   date: IsoDateSchema,
   reference: z.string().trim().max(120).optional(),
 };
-export const ReceiveCustomerPaymentSchema = z.object({ customerId: z.string().uuid(), ...paymentFields });
+export const ReceiveCustomerPaymentSchema = z
+  .object({
+    customerId: z.string().uuid(),
+    ...paymentFields,
+    /** The QR this money came by. It is closed together with the payment, once. */
+    paymentRequestId: z.string().uuid().optional(),
+    /** What the customer said on the payment page about this money. It is settled together with the payment, once. */
+    answerId: z.string().uuid().optional(),
+  })
+  .refine((p) => !p.paymentRequestId || p.mode === 'UPI', { message: 'Money that came by a UPI QR is received by UPI', path: ['mode'] });
 export type ReceiveCustomerPaymentDto = z.infer<typeof ReceiveCustomerPaymentSchema>;
 export const PaySupplierSchema = z.object({ supplierId: z.string().uuid(), ...paymentFields });
 export type PaySupplierDto = z.infer<typeof PaySupplierSchema>;

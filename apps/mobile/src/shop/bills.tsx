@@ -1,15 +1,16 @@
-import { PAY_LABELS, countFiles, qtyText, searchByWords, unitLabel, type BillFileInfo, type BillPaper } from '@vyavora/contracts';
-import { Plus, Printer, Share2, UserPlus } from 'lucide-react-native';
+import { PAY_LABELS, countFiles, qtyText, searchByWords, unitLabel, type BillFileInfo } from '@vyavora/contracts';
+import { Plus, UserPlus } from 'lucide-react-native';
 import { useEffect, useState, type ReactElement } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { palette, themed } from '../theme';
 import { BillExtras } from './bill-extras';
-import { fetchBillPdf, printBill, shareBill } from './bill-pdf';
+import { fetchBillPdf } from './bill-pdf';
 import { ChooseCustomer } from './customer-picker';
 import { BillFiles } from './files';
 import { PaperWaiting } from './paper-bills';
-import { keepPaper, savedPaper } from './prefs';
+import { PdfButtons } from './pdf-buttons';
 import { ShowAccounts } from './proof';
+import { BillQr } from './qr';
 import { Tick } from './touches';
 import { Btn, Card, Choices, Header, Loading, Nothing, Notice, Page, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { isWaiting, useUploads } from './uploads';
@@ -76,7 +77,10 @@ export function BillsScreen(): ReactElement {
 
 interface BillDetail extends BillSummary {
   customerId: string | null;
+  dueDate: string | null;
   canChangeCustomer: boolean;
+  /** Still unpaid, after payments and returns. */
+  duePaise: number;
   attachments: BillFileInfo[];
   buyerGstin: string | null;
   buyerAddress: string | null;
@@ -113,7 +117,7 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
         <Loading error={error} onRetry={reload} />
       ) : (
         <>
-          <BillFile id={id} number={bill.invoiceNumber} />
+          <PdfButtons what="bill" fetch={(baseUrl, paper) => fetchBillPdf(baseUrl, id, bill.invoiceNumber, paper)} />
           <Card>
             <View>
               <Text style={ui.heading}>{nameOn(bill)}</Text>
@@ -145,13 +149,14 @@ export function BillScreen({ id, justSaved }: { id: string; justSaved: boolean }
               )}
               <Sum label="Total" paise={bill.totalPaise} strong />
               {bill.tenders.map((t) => (
-                <Sum key={t.id} label={t.tenderType === 'CREDIT' ? 'To be paid later' : `Paid by ${PAY_LABELS[t.tenderType]}`} paise={t.amountPaise} />
+                <Sum key={t.id} label={t.tenderType === 'CREDIT' ? (bill.dueDate ? `To be paid by ${showDate(bill.dueDate)}` : 'To be paid later') : `Paid by ${PAY_LABELS[t.tenderType]}`} paise={t.amountPaise} />
               ))}
               {bill.returns.map((r) => (
                 <Sum key={r.id} label={`Returned ${showDate(r.returnDate)} (${r.creditNoteNumber})`} paise={-r.totalPaise} />
               ))}
             </View>
           </Card>
+          {bill.customerId && bill.duePaise > 0 && <BillQr customerId={bill.customerId} saleId={id} duePaise={bill.duePaise} />}
           <BillFiles of={{ owner: id, to: 'SALE' }} saved={bill.attachments} />
           <BillExtras id={id} note={bill.description} canReturn={bill.lines.some((l) => Number(l.returnedBaseQty) < Number(l.quantity))} />
           <ShowAccounts of="sale" id={id} />
@@ -198,50 +203,6 @@ const Sum = ({ label, paise, strong }: { label: string; paise: number; strong?: 
   </View>
 );
 
-/** Shares or prints the bill the server drew. */
-function BillFile({ id, number }: { id: string; number: string }): ReactElement {
-  const { apiBaseUrl } = useShop();
-  const [paper, setPaper] = useState<BillPaper>(savedPaper);
-  const [busy, setBusy] = useState<'share' | 'print' | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => setError(''), [paper]);
-
-  const send = async (how: 'share' | 'print') => {
-    setBusy(how);
-    setError('');
-    try {
-      const uri = await fetchBillPdf(apiBaseUrl, id, number, paper);
-      await (how === 'share' ? shareBill(uri) : printBill(uri));
-    } catch (e) {
-      setError(`This did not work. ${errorText(e)}`);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  return (
-    <View style={styles.file}>
-      <View style={styles.fileRow}>
-        <Btn label={busy === 'share' ? 'Opening…' : 'Share'} icon={Share2} look="primary" big disabled={busy !== null} style={ui.fill} onPress={() => void send('share')} />
-        <Btn label={busy === 'print' ? 'Opening…' : 'Print'} icon={Printer} big disabled={busy !== null} style={ui.fill} onPress={() => void send('print')} />
-      </View>
-      <View style={styles.fileRow}>
-        <Text style={ui.muted}>Paper</Text>
-        <Choices
-          label="Paper size"
-          value={paper}
-          options={[{ value: 'A4', label: 'A4' }, { value: 'A5', label: 'A5' }]}
-          onChange={(next) => {
-            setPaper(next);
-            keepPaper(next);
-          }}
-        />
-      </View>
-      {error !== '' && <Notice look="problem">{error}</Notice>}
-    </View>
-  );
-}
-
 const styles = themed(() =>
   StyleSheet.create({
     headBtn: { marginRight: 10 },
@@ -255,7 +216,5 @@ const styles = themed(() =>
     sum: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
     sumText: { color: palette.text, fontSize: 15 },
     total: { color: palette.text, fontSize: 20, fontWeight: '700' },
-    file: { gap: 10 },
-    fileRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   }),
 );

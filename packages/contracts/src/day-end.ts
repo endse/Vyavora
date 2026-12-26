@@ -7,7 +7,7 @@ import { parseRupees } from './shop-billing.js';
 
 /** How the drawer or the bank got from the start of the day to its end. Money out is negative. */
 export const DAY_ROWS = [
-  'start', 'sales', 'received', 'refunds', 'suppliers', 'expenses', 'toBank', 'ownerTook', 'ownerAdded', 'other', 'end',
+  'start', 'sales', 'received', 'refunds', 'suppliers', 'expenses', 'toBank', 'fromBank', 'ownerTook', 'ownerAdded', 'other', 'end',
 ] as const;
 export type DayRow = (typeof DAY_ROWS)[number];
 export type DayMoney = Record<DayRow, number>;
@@ -20,6 +20,7 @@ export const DAY_ROW_LABELS: Record<DayRow, string> = {
   suppliers: 'Paid to suppliers',
   expenses: 'Expenses',
   toBank: 'Cash put in bank',
+  fromBank: 'Cash taken from bank',
   ownerTook: 'Owner took',
   ownerAdded: 'Owner added',
   other: 'Other',
@@ -67,7 +68,8 @@ export function dayChanges(was: DayFigures, now: DayFigures): DayChange[] {
   const money = (place: 'cash' | 'bank') =>
     DAY_ROWS.map((row) => ({
       label: `${place === 'cash' ? 'Cash' : 'Bank'}: ${DAY_ROW_LABELS[row].toLowerCase()}`,
-      was: was[place][row], now: now[place][row], isMoney: true,
+      // A day closed before a line existed was saved without it.
+      was: was[place][row] ?? 0, now: now[place][row], isMoney: true,
     }));
   const bills = (Object.keys(DAY_BILL_LABELS) as Array<keyof DayBills>).map((key) => ({
     label: DAY_BILL_LABELS[key], was: was.bills[key], now: now.bills[key], isMoney: key !== 'count',

@@ -289,6 +289,7 @@ export class MoneyService {
   /** The account money goes into, then the one it comes out of. */
   private moveAccounts(dto: MoneyMoveDto): [string, string] {
     if (dto.kind === 'CASH_TO_BANK') return [C.BANK, C.CASH];
+    if (dto.kind === 'BANK_TO_CASH') return [C.CASH, C.BANK];
     const place = dto.place === 'BANK' ? C.BANK : C.CASH;
     return dto.kind === 'OWNER_ADDED' ? [place, C.OWNERS_CAPITAL] : [C.OWNERS_DRAWINGS, place];
   }

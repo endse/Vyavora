@@ -7,8 +7,8 @@ import { parseQty, parseRupees, qtyText, rupeesText, stepQty, unitLabel, type Sh
 
 // --- Dates ---
 
-/** Reads 5/3/2026, 05-03-26 or 5.3 as a date, day first. Without a year it is the latest such day up to today. */
-export function parseTypedDate(text: string, today: string): string | null {
+/** Reads 5/3/2026, 05-03-26 or 5.3 as a date, day first. Without a year it is the latest such day up to today, or with `ahead` the next one from today. */
+export function parseTypedDate(text: string, today: string, ahead = false): string | null {
   const match = /^(\d{1,2})[/\-. ](\d{1,2})(?:[/\-. ](\d{2}|\d{4}))?$/.exec(text.trim());
   if (!match) return null;
   const [day, month] = [match[1]!.padStart(2, '0'), match[2]!.padStart(2, '0')];
@@ -21,6 +21,7 @@ export function parseTypedDate(text: string, today: string): string | null {
   if (typedYear) return on(typedYear.length === 2 ? 2000 + Number(typedYear) : Number(typedYear));
   const thisYear = Number(today.slice(0, 4));
   const date = on(thisYear);
+  if (ahead) return date && date < today ? on(thisYear + 1) : date;
   return date && date > today ? on(thisYear - 1) : date;
 }
 

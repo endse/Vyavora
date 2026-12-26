@@ -146,6 +146,7 @@ describe('Shop books', () => {
     expect((await post('books/expenses', expense({ typeId: crypto.randomUUID() }))).status).toBe(404);
     expect((await post('books/money/moves', { kind: 'OWNER_TOOK', date: DAY, amountPaise: 100 })).status).toBe(400);
     expect((await post('books/money/moves', { kind: 'CASH_TO_BANK', place: 'CASH', date: DAY, amountPaise: 100 })).status).toBe(400);
+    expect((await post('books/money/moves', { kind: 'BANK_TO_CASH', place: 'BANK', date: DAY, amountPaise: 100 })).status).toBe(400);
     await call('get', `/commerce/books/money?from=${LATER}&to=${DAY}`).expect(400);
   });
 
@@ -174,15 +175,17 @@ describe('Shop books', () => {
     await made('books/money/moves', { kind: 'CASH_TO_BANK', date: DAY, amountPaise: 100000 });
     await made('books/money/moves', { kind: 'OWNER_TOOK', place: 'CASH', date: DAY, amountPaise: 50000, note: 'Home' });
     await made('books/money/moves', { kind: 'OWNER_ADDED', place: 'BANK', date: LATER, amountPaise: 200000 });
+    await made('books/money/moves', { kind: 'BANK_TO_CASH', date: LATER, amountPaise: 30000, note: 'ATM' });
     const after = await everything();
-    expect(after.cash.endPaise - before.cash.endPaise).toBe(-150000);
-    expect(after.bank.endPaise - before.bank.endPaise).toBe(300000);
+    expect(after.cash.endPaise - before.cash.endPaise).toBe(-120000);
+    expect(after.bank.endPaise - before.bank.endPaise).toBe(270000);
     expect(after.profit).toBe(before.profit);
     expect(after.balances['3150'] - (before.balances['3150'] ?? 0)).toBe(50000);
     expect(after.balances['3100'] - before.balances['3100']).toBe(-200000);
 
     const shown = await book();
     expect(shown.entries.find((e) => e.note === 'Home')).toMatchObject({ title: 'Owner took money', cashPaise: -50000, bankPaise: 0, canCancel: true });
+    expect(shown.entries.find((e) => e.note === 'ATM')).toMatchObject({ title: 'Cash taken from bank', cashPaise: 30000, bankPaise: -30000, canCancel: true });
     // The second day starts where the first ended.
     expect((await book(LATER, LATER)).cash.startPaise).toBe((await book(DAY, DAY)).cash.endPaise);
   });
@@ -193,6 +196,7 @@ describe('Shop books', () => {
       ['a GST expense', async () => (await made('books/expenses', expense({ mode: 'UPI', supplierId, taxRatePercent: '18' }))).journalEntryId],
       ['an expense to be paid later', async () => (await made('books/expenses', expense({ mode: 'LATER', supplierId, taxRatePercent: '18' }))).journalEntryId],
       ['cash put in the bank', async () => (await made('books/money/moves', { kind: 'CASH_TO_BANK', date: DAY, amountPaise: 7000 })).entryId],
+      ['cash taken from the bank', async () => (await made('books/money/moves', { kind: 'BANK_TO_CASH', date: DAY, amountPaise: 7000 })).entryId],
       ['money the owner took', async () => (await made('books/money/moves', { kind: 'OWNER_TOOK', place: 'BANK', date: DAY, amountPaise: 7000 })).entryId],
       ['money the owner added', async () => (await made('books/money/moves', { kind: 'OWNER_ADDED', place: 'CASH', date: DAY, amountPaise: 7000 })).entryId],
       ['a customer payment', async () => entryOf((await made('payments/received', { customerId, mode: 'CASH', amountPaise: 12345, date: LATER })).number)],

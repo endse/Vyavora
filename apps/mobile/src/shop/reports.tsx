@@ -1,5 +1,5 @@
 import {
-  DUE_AGES, DUE_AGE_LABELS, balanceLines, gstOf, gstRateLabel, gstRates, profitLines, qtyText, unitLabel,
+  showPhone, DUE_AGES, DUE_AGE_LABELS, balanceLines, gstOf, gstRateLabel, gstRates, profitLines, qtyText, unitLabel,
   type BalanceReport, type DueReport, type GstAmounts, type GstSide, type GstSummary, type ProfitReport, type ReportLine, type StockReport,
 } from '@vyavora/contracts';
 import { FileSpreadsheet } from 'lucide-react-native';
@@ -142,7 +142,7 @@ function Dues(): ReactElement {
               {data.parties.map((p, i) => (
                 <View key={p.partyId}>
                   {i > 0 && <View style={ui.line} />}
-                  <Row title={p.name} sub={[p.phone, `oldest ${p.oldestDays} ${p.oldestDays === 1 ? 'day' : 'days'}`].filter(Boolean).join(' · ')} right={money(p.duePaise)} onPress={() => go({ name: 'party', kind, id: p.partyId })} />
+                  <Row title={p.name} sub={[p.phone && showPhone(p.phone), `oldest ${p.oldestDays} ${p.oldestDays === 1 ? 'day' : 'days'}`].filter(Boolean).join(' · ')} right={money(p.duePaise)} onPress={() => go({ name: 'party', kind, id: p.partyId })} />
                 </View>
               ))}
             </View>

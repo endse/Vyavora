@@ -1,4 +1,6 @@
-import { GSTIN_REGEX, PHONE_REGEX, type CustomerHistoryEntry, type PhotoBill } from './commerce.js';
+import { z } from 'zod';
+import { payByDate } from './collections.js';
+import { GSTIN_REGEX, PHONE_REGEX, normalizePhone, type CustomerHistoryEntry, type PhotoBill } from './commerce.js';
 import { formatPaiseToInr } from './money.js';
 import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENTS_PER_DOCUMENT, MAX_ATTACHMENT_BYTES } from './platform-features.js';
 
@@ -167,6 +169,9 @@ export interface BillCustomer {
   id: string;
   displayName: string;
   phone: string | null;
+  customerNumber?: number | undefined;
+  /** Their usual days to pay; null when none are agreed, missing when not known here. */
+  creditTermsDays?: number | null | undefined;
 }
 
 /** What is typed about the handwritten bill a sale is made from. */
@@ -187,6 +192,8 @@ export interface BillDraft {
   /** Null until chosen: nobody remembers how an older paper bill was paid, so it is never guessed. */
   payMode: PayMode | null;
   split: Record<SplitMode, string>;
+  /** When a credit bill is to be paid. Empty means the customer's usual days. */
+  dueDate: string;
   /** Why this customer may go over their credit limit; asked for only when they would. */
   creditReason: string;
   /** Set when the bill is typed in from a photographed paper bill. */
@@ -200,9 +207,19 @@ export function newBill(key: string): BillDraft {
     lines: [],
     payMode: 'CASH',
     split: { CASH: '', UPI: '', CREDIT: '' },
+    dueDate: '',
     creditReason: '',
     paper: null,
   };
+}
+
+/** Another customer has other days to pay, so a date typed for the first one goes. */
+export const withCustomer = (bill: BillDraft, customer: BillCustomer | null): BillDraft => ({ ...bill, customer, dueDate: '' });
+
+/** The pay-by date to show and save: the typed one, or the customer's usual days after the bill. Empty when there is neither. */
+export function billDueDate(bill: BillDraft, today: string): string {
+  const days = bill.customer?.creditTermsDays ?? null;
+  return bill.dueDate || (days === null ? '' : payByDate(bill.paper?.saleDate || today, days));
 }
 
 /** Starts typing in a photographed paper bill. */
@@ -299,6 +316,7 @@ export function quoteBody(bill: BillDraft, today: string) {
 export const keptBill = (saved: BillDraft): BillDraft => ({
   ...saved,
   paper: saved.paper ?? null,
+  dueDate: saved.dueDate ?? '',
   payMode: saved.payMode === null || PAY_MODES.includes(saved.payMode) ? saved.payMode : 'CASH',
 });
 
@@ -326,7 +344,7 @@ export const usesCredit = (bill: BillDraft): boolean =>
   bill.payMode === 'CREDIT' || (bill.payMode === 'SPLIT' && (parseRupees(bill.split.CREDIT) ?? 0) > 0);
 
 /** The one thing to fix before this bill can be saved, in plain words. Null when it is ready. */
-export function billProblem(bill: BillDraft, quote: BillQuote | null): string | null {
+export function billProblem(bill: BillDraft, quote: BillQuote | null, today: string): string | null {
   if (bill.lines.length === 0) return 'Add an item to start the bill.';
   for (const line of bill.lines) {
     if (!parseQty(line.qty)) return `Enter the quantity of ${line.name}.`;
@@ -335,6 +353,7 @@ export function billProblem(bill: BillDraft, quote: BillQuote | null): string | 
   if (bill.paper?.total.trim() && parseRupees(bill.paper.total) === null) return 'Check the total on the paper.';
   if (!bill.payMode) return 'Choose how the customer paid.';
   if (usesCredit(bill) && !bill.customer) return 'Choose the customer who will pay later.';
+  if (usesCredit(bill) && bill.dueDate && bill.dueDate < (bill.paper?.saleDate || today)) return 'The pay-by date is before the bill date.';
   if (!quote) return 'Working out the total…';
   if (quote.totalPaise <= 0) return 'The bill total must be more than zero.';
   if (bill.payMode === 'SPLIT') {
@@ -356,7 +375,9 @@ export function saleBody(bill: BillDraft, today: string, totalPaise: number) {
       ? SPLIT_MODES.map((tenderType) => ({ tenderType, amountPaise: parseRupees(bill.split[tenderType]) ?? 0 })).filter((t) => t.amountPaise > 0)
       : [{ tenderType: payMode, amountPaise: totalPaise }];
   const reason = bill.creditReason.trim();
-  return { ...body, tenders, ...(reason && usesCredit(bill) ? { creditOverrideReason: reason } : {}) };
+  if (!usesCredit(bill)) return { ...body, tenders };
+  const dueDate = billDueDate(bill, today);
+  return { ...body, tenders, ...(dueDate ? { dueDate } : {}), ...(reason ? { creditOverrideReason: reason } : {}) };
 }
 
 /** Why saving a bill failed and what to do about it. */
@@ -484,12 +505,15 @@ export function historyLine(entry: CustomerHistoryEntry): { title: string; note:
 export interface PartyForm {
   displayName: string;
   phone: string;
+  email: string;
   gstin: string;
   address: string;
   /** Customers only; empty means no limit. */
   creditLimit: string;
+  /** Customers only: how many days they usually take to pay. Empty means nothing is agreed. */
+  creditTerms: string;
 }
-export const emptyParty: PartyForm = { displayName: '', phone: '', gstin: '', address: '', creditLimit: '' };
+export const emptyParty: PartyForm = { displayName: '', phone: '', email: '', gstin: '', address: '', creditLimit: '', creditTerms: '' };
 
 /** Drops the spaces, dashes and leading 0 people type in phone numbers. */
 export const cleanPhone = (text: string): string => text.replace(/[\s()-]/g, '').replace(/^0+/, '');
@@ -497,18 +521,30 @@ export const cleanPhone = (text: string): string => text.replace(/[\s()-]/g, '')
 /** Checks a customer or supplier form. Empty details come back as null, which clears them on an edit. */
 export function readParty(form: PartyForm):
   | { ok: false; field: keyof PartyForm; text: string }
-  | { ok: true; displayName: string; phone: string | null; gstin: string | null; address: string | null; creditLimitPaise: number } {
+  | {
+      ok: true; displayName: string; phone: string | null; email: string | null; gstin: string | null; address: string | null;
+      creditLimitPaise: number; creditTermsDays: number | null;
+    } {
   const displayName = form.displayName.trim();
   const phone = cleanPhone(form.phone);
   const gstin = form.gstin.trim().toUpperCase();
+  const email = form.email.trim();
+  const terms = form.creditTerms.trim();
   const creditLimitPaise = form.creditLimit.trim() ? parseRupees(form.creditLimit) : 0;
   if (!displayName) return { ok: false, field: 'displayName', text: 'Enter the name.' };
   if (phone && !PHONE_REGEX.test(phone)) return { ok: false, field: 'phone', text: 'The phone number should have 10 digits.' };
+  if (email && (email.length > 160 || !z.string().email().safeParse(email).success)) {
+    return { ok: false, field: 'email', text: 'Check the email address. It should look like name@example.com.' };
+  }
   if (gstin && !GSTIN_REGEX.test(gstin)) {
     return { ok: false, field: 'gstin', text: 'The GSTIN should have 15 characters, like 27ABCDE1234F1Z5.' };
   }
   if (creditLimitPaise === null) return { ok: false, field: 'creditLimit', text: 'Enter the credit limit in rupees, like 5000.' };
-  return { ok: true, displayName, phone: phone || null, gstin: gstin || null, address: form.address.trim() || null, creditLimitPaise };
+  if (terms && (!/^\d{1,3}$/.test(terms) || Number(terms) > 365)) return { ok: false, field: 'creditTerms', text: 'Enter a number of days up to 365, like 15.' };
+  return {
+    ok: true, displayName, phone: phone ? normalizePhone(phone) : null, email: email || null, gstin: gstin || null, address: form.address.trim() || null,
+    creditLimitPaise, creditTermsDays: terms ? Number(terms) : null,
+  };
 }
 
 /** Creating takes no nulls: empty details are left out. */

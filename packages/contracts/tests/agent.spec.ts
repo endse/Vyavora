@@ -11,7 +11,7 @@ describe('agent tools', () => {
 
   it('offers only what the permissions allow', () => {
     const ids = agentToolsFor(['commerce.sales.write', 'commerce.sales.read']).map((t) => t.id);
-    expect(ids).toEqual(['get_sales_summary', 'create_sale_draft']);
+    expect(ids).toEqual(['get_sales_summary', 'find_bills', 'get_bill', 'list_paper_bills', 'create_sale_draft']);
   });
 
   it('describes every input as JSON Schema', () => {

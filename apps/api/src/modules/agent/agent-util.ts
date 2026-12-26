@@ -9,7 +9,7 @@ export interface AgentContext {
 }
 
 export interface RecordRef {
-  type: 'customer' | 'supplier' | 'product' | 'report' | 'action';
+  type: 'customer' | 'supplier' | 'product' | 'bill' | 'bill_item' | 'report' | 'action';
   id: string;
   label: string;
 }

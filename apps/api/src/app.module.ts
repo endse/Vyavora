@@ -8,6 +8,7 @@ import { AssistantModule } from './modules/assistant/assistant.module';
 import { BusinessModule } from './modules/business/business.module';
 import { CommerceModule } from './modules/commerce/commerce.module';
 import { IdentityModule } from './modules/identity/identity.module';
+import { MessagingModule } from './modules/messaging/messaging.module';
 import { StorageModule } from './modules/storage/storage.module';
 
 @Module({
@@ -18,6 +19,7 @@ import { StorageModule } from './modules/storage/storage.module';
     BusinessModule,
     AccountingModule,
     CommerceModule,
+    MessagingModule,
     StorageModule,
     AssistantModule,
     AgentModule,

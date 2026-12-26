@@ -30,6 +30,8 @@ beforeEach(() => {
       return ok({ kpis: {} });
     }
     if (path === '/commerce/sales') return ok({ sales: [] });
+    if (path === '/commerce/notifications') return ok({ unread: 0, notifications: [] });
+    if (path === '/commerce/reminders/rules' || path === '/commerce/notifications/settings') return ok(null);
     return ok({});
   });
 });

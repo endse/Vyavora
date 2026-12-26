@@ -1,4 +1,4 @@
-import { dayBefore, parseTypedDate, saveFailure, searchByWords, typedDate } from '@vyavora/contracts';
+import { dayBefore, parseTypedDate, partyLine, partyText, payByDate, saveFailure, searchByWords, typedDate } from '@vyavora/contracts';
 import { Plus, Truck, UserRound } from 'lucide-react-native';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -44,7 +44,7 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
   const [query, setQuery] = useState('');
   const [step, setStep] = useState<'closed' | 'choose' | 'add'>('closed');
   const party = all.find((p) => p.id === chosen);
-  const found = searchByWords(all, query, (p) => `${p.displayName} ${p.phone ?? ''}`, 40);
+  const found = searchByWords(all, query, partyText, 40);
   const Icon = kind === 'customer' ? UserRound : Truck;
   const title = kind === 'customer' ? 'Customer' : 'Supplier';
   const owed = party?.outstandingPaise ?? 0;
@@ -79,7 +79,7 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
                 <View key={p.id}>
                   <Row
                     title={p.displayName}
-                    sub={p.phone ?? undefined}
+                    sub={partyLine(p)}
                     {...((p.outstandingPaise ?? 0) > 0 ? { right: money(p.outstandingPaise!), rightSub: kind === 'customer' ? 'Owes you' : 'You owe', rightWarn: true } : {})}
                     onPress={() => pick(p)}
                   />
@@ -95,6 +95,7 @@ export function PartyPicker({ kind, chosen, onPick, fixed }: { kind: PartyKind; 
           <PartyEditor
             kind={kind}
             startName={query.trim()}
+            onExisting={(known) => pick(all.find((p) => p.id === known.id) ?? known)}
             onSaved={(saved) => {
               reload();
               pick(saved);
@@ -144,6 +145,60 @@ export function DatePicker({ label, value, onChange }: { label: string; value: s
           }}
           hint={read && read <= today ? showDate(read) : 'Like 5/3 or 5/3/2026'}
           error={read && read > today ? 'This day has not come yet.' : undefined}
+        />
+      )}
+    </View>
+  );
+}
+
+/** A day still to come: some days after `from`, or a typed date. `onOk` says whether what is typed can be used. */
+export function AheadPicker({ label, from, value, days, onChange, onOk }: {
+  label: string;
+  from: string;
+  /** Empty while nothing is chosen. */
+  value: string;
+  days: ReadonlyArray<{ days: number; label: string }>;
+  onChange: (date: string) => void;
+  onOk: (ok: boolean) => void;
+}): ReactElement {
+  const quick = days.map((d) => ({ value: payByDate(from, d.days), label: d.label }));
+  const isQuick = quick.some((d) => d.value === value);
+  const [typing, setTyping] = useState(value !== '' && !isQuick);
+  const [text, setText] = useState(typing ? typedDate(value) : '');
+  // What was typed wrongly before is gone when this shows again.
+  useEffect(() => onOk(true), [onOk]);
+  const read = parseTypedDate(text, from, true);
+  const usable = read !== null && read >= from;
+  return (
+    <View style={styles.group}>
+      <Text style={styles.label}>{label}{value !== '' && !typing ? `: ${showDate(value)}` : ''}</Text>
+      <Choices
+        label={label}
+        value={typing ? 'OTHER' : isQuick ? value : null}
+        options={[...quick, { value: 'OTHER', label: 'Other' }]}
+        onChange={(next) => {
+          setTyping(next === 'OTHER');
+          setText('');
+          onOk(next !== 'OTHER');
+          if (next !== 'OTHER') onChange(next);
+        }}
+      />
+      {typing && (
+        <Field
+          label="Day/month/year"
+          keyboardType="numbers-and-punctuation"
+          placeholder={typedDate(from)}
+          autoFocus={text === ''}
+          value={text}
+          onChangeText={(next) => {
+            setText(next);
+            const date = parseTypedDate(next, from, true);
+            const ok = date !== null && date >= from;
+            onOk(ok);
+            if (ok) onChange(date);
+          }}
+          hint={usable ? showDate(read) : 'Like 5/3 or 5/3/2027'}
+          error={read && !usable ? `Choose ${showDate(from)} or later.` : undefined}
         />
       )}
     </View>

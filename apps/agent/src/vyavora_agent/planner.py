@@ -38,7 +38,8 @@ class Tool(BaseModel):
 
 class StepRequest(BaseModel):
     messages: list[Message] = Field(min_length=1, max_length=40)
-    tools: list[Tool] = Field(max_length=40)
+    # The same number as MAX_AGENT_TOOLS in packages/contracts/src/agent.ts.
+    tools: list[Tool] = Field(max_length=80)
     today: str
 
 

@@ -297,6 +297,15 @@ describe('Agent E2E', () => {
       await ask([say('ok')]);
       expect(offered).toContain('get_sales_summary');
       expect(offered).not.toContain('create_sale_draft');
+
+      // Forbidding one kind of action leaves the others.
+      await call('put', `/businesses/${bizId}/policies`)
+        .send({ policyKey: 'agent.autonomy', value: { actions: { SALE: { mode: 'PROHIBITED' } } } })
+        .expect(200);
+      await ask([say('ok')]);
+      expect(offered).not.toContain('create_sale_draft');
+      expect(offered).toContain('stage_expense_draft');
+      await approve(await prepareExpense('250')).expect(200);
       await call('put', `/businesses/${bizId}/policies`)
         .send({ policyKey: 'agent.autonomy', value: {} })
         .expect(200);

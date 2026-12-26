@@ -1,6 +1,6 @@
 import {
-  paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
-  rupeesText, saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, usesCredit,
+  paperDifference, PAY_LABELS, PAY_MODES, SPLIT_MODES, addToBill, billDueDate, billProblem, changeLine, newBill, priceMemory, qtyText, quoteBody, removeLine,
+  rupeesText, saleBody, saleFailure, searchItems, shopItems, splitLeft, stepQty, unitLabel, upiPart, usesCredit, withCustomer,
   type BillDraft, type BillFileInfo, type BillLine, type BillQuote, type PaperDetails, type PhotoBill, type ShopItem, type ShopProduct,
 } from '@vyavora/contracts';
 import { Minus, Plus, Trash2 } from 'lucide-react-native';
@@ -14,8 +14,9 @@ import { palette, themed } from '../theme';
 import { CustomerPicker } from './customer-picker';
 import { keepDraft, loadDraft } from './drafts';
 import { BillFiles, DraftFiles, PaperPhotos } from './files';
-import { DatePicker } from './pickers';
+import { AheadPicker, DatePicker } from './pickers';
 import { ProductEditor } from './products';
+import { CounterQr } from './qr';
 import { Scroller, Spot } from './spots';
 import { Btn, Card, Choices, Header, IconBtn, Loading, Nothing, Notice, Row, SearchBox, money, showDate, styles as ui } from './ui';
 import { billSaved, dropUploadsOf, useUploads } from './uploads';
@@ -101,6 +102,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
   const sending = useRef(false);
   const hasFiles = useUploads(bill.key).length > 0;
   const [dateOk, setDateOk] = useState(true);
+  const [dueOk, setDueOk] = useState(true);
 
   useEffect(() => void keepDraft(businessId, bill, photoId), [bill, businessId, photoId]);
   // A refusal may mean it was finished on another device, or by a try whose reply was lost.
@@ -133,7 +135,10 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
 
   const changePaper = (part: Partial<PaperDetails>) => bill.paper && change({ ...bill, paper: { ...bill.paper, ...part } });
 
-  const problem = dateOk ? billProblem(bill, quote) : 'Enter the date on the paper.';
+  const today = todayIst();
+  const billDate = bill.paper?.saleDate || today;
+  const dueDate = billDueDate(bill, today);
+  const problem = !dateOk ? 'Enter the date on the paper.' : usesCredit(bill) && !dueOk ? 'Enter the pay-by date.' : billProblem(bill, quote, today);
   const difference = paperDifference(bill, quote);
   const save = async () => {
     const body = quote && !problem ? saleBody(bill, todayIst(), quote.totalPaise) : null;
@@ -214,7 +219,7 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
               <Field label="Total on the paper (₹, if any)" keyboardType="decimal-pad" value={bill.paper.total} onChangeText={(total) => changePaper({ total })} />
             </Card>
           )}
-          <Spot name="customer" done={bill.customer?.id}><CustomerPicker customer={bill.customer} onPick={(customer) => change({ ...bill, customer })} /></Spot>
+          <Spot name="customer" done={bill.customer?.id}><CustomerPicker customer={bill.customer} onPick={(customer) => change(withCustomer(bill, customer))} /></Spot>
           {paper ? <BillFiles of={{ owner: paper.photo.id, to: 'PHOTO_BILL' }} saved={paper.files} /> : <DraftFiles draftKey={bill.key} />}
           <Spot name="pay" done={bill.payMode === 'SPLIT' ? null : bill.payMode}><Card title="Payment">
             <Choices
@@ -251,6 +256,21 @@ export function BillForm({ start, paper }: { start: BillDraft; paper?: PaperOnFo
                 ))}
               </View>
             )}
+            {usesCredit(bill) && (
+              <>
+                <AheadPicker
+                  key={`${bill.key} ${bill.customer?.id} ${billDate}`}
+                  label="Pay by"
+                  from={billDate}
+                  value={dueDate}
+                  days={[{ days: 7, label: '7 days' }, { days: 15, label: '15 days' }, { days: 30, label: '30 days' }]}
+                  onChange={(date) => change({ ...bill, dueDate: date })}
+                  onOk={setDueOk}
+                />
+                {dueDate === '' && <Text style={ui.muted}>If you choose none: their usual days to pay, or the day of the bill if none are set.</Text>}
+              </>
+            )}
+            {quote && !problem && <CounterQr amountPaise={upiPart(bill, quote.totalPaise)} />}
           </Card></Spot>
           {quote?.warnings.map((w) => <Notice key={w} look="careful">{w}</Notice>)}
           {(failure?.kind === 'OVER_LIMIT' || bill.creditReason !== '') && usesCredit(bill) && (

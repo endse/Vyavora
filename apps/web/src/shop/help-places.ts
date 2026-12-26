@@ -2,7 +2,7 @@ import type { HelpPlace } from '@vyavora/contracts';
 
 /** Which screen an address is, for its help. Help itself has none. */
 export function helpPlaceOf(pathname: string): HelpPlace | null {
-  const [, place = '', id, sub] = pathname.split('/');
+  const [, place = '', id, sub, subId] = pathname.split('/');
   switch (place) {
     case 'help':
       return null;
@@ -13,16 +13,18 @@ export function helpPlaceOf(pathname: string): HelpPlace | null {
     case 'paper-bills':
       return id ? 'paper-bill' : 'paper-bills';
     case 'customers':
-      return !id ? 'customers' : id === 'new' ? 'new-customer' : 'customer';
+      return !id ? 'customers' : id === 'new' ? 'new-customer' : sub === 'statement' ? 'statement' : 'customer';
     case 'suppliers':
-      return !id ? 'suppliers' : id === 'new' ? 'new-supplier' : 'supplier';
+      return !id ? 'suppliers' : id === 'new' ? 'new-supplier' : sub === 'statement' ? 'statement' : 'supplier';
     case 'purchases':
       if (!id) return 'purchases';
       if (id === 'new') return sub === 'goods' || sub === 'po-goods' ? 'new-goods' : sub === 'order' ? 'new-order' : 'new-purchase';
       if (id === 'order') return 'order';
       return sub === 'return' ? 'purchase-return' : 'purchase';
     case 'payments':
-      return id === 'pay' ? 'pay' : 'receive';
+      return id === 'pay' ? 'pay' : id === 'requests' && subId !== 'arrived' ? 'qr-payments' : 'receive';
+    case 'answers':
+      return sub === 'arrived' ? 'receive' : 'answers';
     case 'stock':
       return id === 'count' ? 'count' : 'stock';
     case 'products':
@@ -31,6 +33,9 @@ export function helpPlaceOf(pathname: string): HelpPlace | null {
       return id === 'new' ? 'new-expense' : 'expenses';
     case 'money':
       return id === 'move' ? 'move-money' : 'money';
+    case 'collect':
+    case 'notifications':
+    case 'business-card':
     case 'opening':
     case 'day-end':
     case 'reports':

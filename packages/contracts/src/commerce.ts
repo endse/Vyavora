@@ -8,6 +8,24 @@ import {
 } from './money.js';
 
 export const PHONE_REGEX = /^\+?[1-9]\d{9,14}$/;
+
+/** One way to write a phone number: +91 and ten digits for India. Other countries keep their own code. */
+export function normalizePhone(text: string): string {
+  const typed = text.trim().replace(/[\s().-]/g, '');
+  if (typed.startsWith('+')) return typed;
+  const digits = typed.replace(/^0+/, '');
+  return digits.length === 10 ? `+91${digits}` : `+${digits}`;
+}
+
+/** Reads an Indian number the way people say it. */
+export const showPhone = (phone: string): string => phone.replace(/^\+91(\d{5})(\d{5})$/, '$1 $2');
+
+export const PhoneSchema = z
+  .string()
+  .transform((text) => text.replace(/[\s().-]/g, '').replace(/^0+/, ''))
+  .pipe(z.string().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number'))
+  .transform(normalizePhone);
+
 export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
 /** Two-digit GST state code, e.g. 27 for Maharashtra. */
@@ -27,20 +45,22 @@ export const NonNegativeQuantityDecimalSchema = QuantityDecimalSchema.refine(
 
 export const CreateCustomerSchema = z.object({
   displayName: z.string().trim().min(1).max(160),
-  phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').optional(),
+  phone: PhoneSchema.optional(),
   email: z.string().trim().email().optional(),
   gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
   /** 0 means no limit has been set. */
   creditLimitPaise: NonNegativePaiseSchema.default(0),
   priceListId: z.string().uuid().optional(),
   address: z.string().trim().min(1).max(500).optional(),
+  /** How long they usually take to pay. Leave out when nothing is agreed. */
+  creditTermsDays: z.number().int().min(0).max(365).optional(),
 });
 export type CreateCustomerDto = z.infer<typeof CreateCustomerSchema>;
 
 export const CreateSupplierSchema = z.object({
   displayName: z.string().trim().min(1).max(160),
   legalName: z.string().trim().min(1).max(200).optional(),
-  phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').optional(),
+  phone: PhoneSchema.optional(),
   email: z.string().trim().email().optional(),
   gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').optional(),
   creditTermsDays: z.number().int().min(0).max(365).default(30),

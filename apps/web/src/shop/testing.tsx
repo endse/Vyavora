@@ -34,7 +34,7 @@ export function fakeServer(start: () => Replies) {
     vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
       const path = url.replace('/api/v1', '');
       const method = init.method ?? 'GET';
-      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      const body = init.body instanceof FormData ? Object.fromEntries(init.body) : init.body ? JSON.parse(String(init.body)) : undefined;
       server.calls.push({ method, path, body, key: (init.headers as Record<string, string>)['idempotency-key'] });
       const reply = server.replies[`${method} ${path}`];
       const data = reply ? await reply(body) : new Refusal(404, 'NOT_FOUND', `no stub for ${method} ${path}`);

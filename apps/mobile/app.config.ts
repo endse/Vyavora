@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 export interface VyavoraExpoConfig {
   name: string;
   slug: string;
@@ -10,6 +13,7 @@ export interface VyavoraExpoConfig {
     package: string;
     versionCode: number;
     permissions: string[];
+    googleServicesFile?: string;
     adaptiveIcon?: {
       backgroundColor: string;
     };
@@ -20,6 +24,9 @@ export interface VyavoraExpoConfig {
     apiBaseUrlEnv: string;
   };
 }
+
+/** From the shop's own Firebase project. Without it the app works, but its notifications show only under the bell. */
+const hasFirebase = existsSync(join(__dirname, 'google-services.json'));
 
 const config: VyavoraExpoConfig = {
   name: 'Vyavora',
@@ -42,12 +49,13 @@ const config: VyavoraExpoConfig = {
       'android.permission.INTERNET',
       'android.permission.CAMERA',
     ],
+    ...(hasFirebase ? { googleServicesFile: './google-services.json' } : {}),
     adaptiveIcon: {
       backgroundColor: '#15191D',
     },
   },
   // Local Expo Kotlin modules under ./modules/* are auto-linked via expo-module.config.json
-  plugins: ['expo-secure-store'],
+  plugins: ['expo-secure-store', 'expo-notifications'],
   extra: {
     currency: 'INR',
     apiBaseUrlEnv: 'EXPO_PUBLIC_API_BASE_URL',

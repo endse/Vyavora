@@ -122,11 +122,11 @@ describe('Sample day', () => {
     expect(figures).toEqual({
       cash: {
         start: rupees(5000), sales: rupees(975), received: 0, refunds: rupees(-295), suppliers: rupees(-2000), expenses: rupees(-60),
-        toBank: rupees(-1000), ownerTook: rupees(-500), ownerAdded: 0, other: 0, end: rupees(2120),
+        toBank: rupees(-1000), fromBank: 0, ownerTook: rupees(-500), ownerAdded: 0, other: 0, end: rupees(2120),
       },
       bank: {
         start: rupees(40000), sales: rupees(905), received: rupees(1000), refunds: 0, suppliers: 0, expenses: rupees(-1436),
-        toBank: rupees(1000), ownerTook: 0, ownerAdded: rupees(2000), other: 0, end: rupees(43469),
+        toBank: rupees(1000), fromBank: 0, ownerTook: 0, ownerAdded: rupees(2000), other: 0, end: rupees(43469),
       },
       bills: {
         count: 3, totalPaise: rupees(2380), cashPaise: rupees(975), upiPaise: rupees(905), otherPaise: 0,

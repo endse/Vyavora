@@ -27,7 +27,9 @@ export const documentAttachments = pgTable(
     storageBucket: text('storage_bucket').notNull(),
     storageKey: text('storage_key').notNull().unique(),
     sha256Hex: text('sha256_hex').notNull(),
-    uploadedByActorId: uuid('uploaded_by_actor_id').notNull(),
+    /** Null when a customer added it on the payment page. */
+    uploadedByActorId: uuid('uploaded_by_actor_id'),
+    uploadedByLinkId: uuid('uploaded_by_link_id'),
     /** Set when someone removes the file. The file itself is kept. */
     removedAt: timestamp('removed_at', { withTimezone: true }),
     removedByActorId: uuid('removed_by_actor_id'),

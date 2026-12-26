@@ -1,5 +1,5 @@
 import { Plus, UserRound } from 'lucide-react';
-import { searchByWords, type BillCustomer } from '@vyavora/contracts';
+import { partyLine, partyText, searchByWords, type BillCustomer } from '@vyavora/contracts';
 import { useState } from 'react';
 import { Modal } from '@/components/ui';
 import { PartyEditor, type Party } from './parties';
@@ -24,7 +24,7 @@ export function CustomerPicker({ customer, onPick }: { customer: BillCustomer | 
           <UserRound size={22} className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[17px] font-semibold">{customer?.displayName ?? 'Walk-in customer'}</span>
-            {customer?.phone && <span className="block text-[14px] text-muted">{customer.phone}</span>}
+            {customer && (customer.phone || customer.customerNumber) && <span className="block text-[14px] text-muted">{partyLine(customer)}</span>}
             {owes > 0 && <span className="block text-[14px] text-warning">Owes you {money(owes)}</span>}
           </span>
           <Btn onClick={() => setChoosing(true)}>{customer ? 'Change' : 'Choose'}</Btn>
@@ -46,8 +46,8 @@ export function CustomerSearch({ customers, onPick, onCancel, walkIn, busy }: {
   const { data, error, reload } = customers;
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState<string | null>(null);
-  const found = searchByWords(data?.customers ?? [], query, (c) => `${c.displayName} ${c.phone ?? ''}`, 6);
-  const pick = (c: Party) => onPick({ id: c.id, displayName: c.displayName, phone: c.phone });
+  const found = searchByWords(data?.customers ?? [], query, partyText, 6);
+  const pick = (c: Party) => onPick({ id: c.id, displayName: c.displayName, phone: c.phone, customerNumber: c.customerNumber, creditTermsDays: c.creditTermsDays });
   return (
     <div>
       <SearchBox
@@ -66,7 +66,7 @@ export function CustomerSearch({ customers, onPick, onCancel, walkIn, busy }: {
           <li key={c.id}>
             <button type="button" disabled={busy} onClick={() => pick(c)} className="focus-ring flex w-full justify-between gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface2">
               <span className="truncate text-[16px] font-medium">{c.displayName}</span>
-              <span className="shrink-0 text-[15px] text-muted">{c.phone}</span>
+              <span className="shrink-0 text-[15px] text-muted">{partyLine(c)}</span>
             </button>
           </li>
         ))}
@@ -81,6 +81,10 @@ export function CustomerSearch({ customers, onPick, onCancel, walkIn, busy }: {
             kind="customer"
             startName={adding ?? ''}
             onCancel={() => setAdding(null)}
+            onExisting={(known) => {
+              setAdding(null);
+              pick(data?.customers.find((c) => c.id === known.id) ?? known);
+            }}
             onSaved={(saved) => {
               setAdding(null);
               reload();

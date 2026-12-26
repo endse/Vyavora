@@ -48,6 +48,10 @@ export const businessCustomers = pgTable(
     address: text('address'),
     creditLimitPaise: bigint('credit_limit_paise', { mode: 'bigint' }).notNull().default(0n),
     priceListId: uuid('price_list_id'),
+    /** Given by the database when the customer is added; the default only lets it be left out. */
+    customerNumber: integer('customer_number').notNull().default(0),
+    /** Null when nothing was agreed. */
+    creditTermsDays: integer('credit_terms_days'),
     status: text('status').notNull().default('ACTIVE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

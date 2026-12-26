@@ -1,10 +1,14 @@
+import { CARD_WORDS } from '@vyavora/contracts';
 import { BusinessDetailsForm } from '@/components/business-details-form';
 import { useVyavora } from '@/components/vyavora-provider';
 import { apiRequest } from '@/lib/api-client';
 import { navigateTo } from '@/lib/next-navigation-shim';
 import { cn } from '@/lib/utils';
 import { HelpCard } from './help';
-import { Btn, Card, Page } from './ui';
+import { NotificationSettingsCard } from './notifications';
+import { ShopQrCard } from './qr';
+import { ReminderRulesCard } from './reminders';
+import { Btn, Card, LinkBtn, Page } from './ui';
 import { useLoad, useShop } from './use-shop';
 
 export function SettingsPage() {
@@ -46,6 +50,13 @@ export function SettingsPage() {
           <h2 className="m-0 px-5 pt-5 text-[17px] font-semibold sm:px-6">Shop details</h2>
           <BusinessDetailsForm />
         </section>
+        <ShopQrCard />
+        <Card title="Business card">
+          <p className="m-0 mb-3 text-[15px] text-muted">{CARD_WORDS.about}</p>
+          <LinkBtn href="/business-card">See and share</LinkBtn>
+        </Card>
+        <ReminderRulesCard />
+        <NotificationSettingsCard />
         {others.length > 0 && (
           <Card title="Your other shops">
             <ul className="m-0 list-none divide-y divide-linesoft p-0">

@@ -62,6 +62,7 @@ describe('moving between screens', () => {
     const sell = openTab(suppliers, 'sell');
     expect(viewOf(sell)).toBe('bills');
     expect(viewOf(openTab(sell, 'stock'))).toBe('suppliers');
+    expect(openList(START, 'collect').tab).toBe('sell');
   });
 
   it('closes what was open over a section when another is chosen', () => {

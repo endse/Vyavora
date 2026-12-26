@@ -123,7 +123,7 @@ export function QuickSearch({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        {all.length === 0 && <p role="status" className="m-0 px-3 py-6 text-center text-[15px] text-muted">{loading ? 'Loading…' : 'Nothing matches. Try part of a name, a phone number or a bill number.'}</p>}
+        {all.length === 0 && <p role="status" className="m-0 px-3 py-6 text-center text-[15px] text-muted">{loading ? 'Loading…' : 'Nothing matches. Try part of a name, a phone number, a customer number or a bill number.'}</p>}
       </div>
     </Modal>
   );

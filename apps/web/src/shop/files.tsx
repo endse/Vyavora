@@ -172,7 +172,7 @@ const IconBtn = ({ label, ...props }: { label: string; disabled?: boolean; onCli
 );
 
 /** An address the page can show a file from, let go of when no longer needed. */
-function useFileUrl(blob: Blob | null): string {
+export function useFileUrl(blob: Blob | null): string {
   const [url, setUrl] = useState('');
   useEffect(() => {
     if (!blob) return setUrl('');
@@ -184,7 +184,7 @@ function useFileUrl(blob: Blob | null): string {
 }
 
 /** A file on a saved bill, fetched with the sign-in. */
-function useSavedFile(file: BillFileInfo) {
+export function useSavedFile(file: Pick<BillFileInfo, 'id'>) {
   const { file: fetchFile } = useShop();
   const [blob, setBlob] = useState<Blob | null>(null);
   const [error, setError] = useState('');
@@ -268,7 +268,7 @@ function PageView({ blob, name }: { blob: Blob; name: string }) {
   );
 }
 
-function Viewer({ file, onClose }: { file: BillFileInfo; onClose: () => void }) {
+export function Viewer({ file, onClose }: { file: BillFileInfo; onClose: () => void }) {
   const { blob, error, retry } = useSavedFile(file);
   const url = useFileUrl(blob);
   return (

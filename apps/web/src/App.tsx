@@ -12,7 +12,10 @@ import { VyavoraProvider, useVyavora } from './components/vyavora-provider';
 import { showDemo } from './lib/demo';
 import { usePathname } from './lib/next-navigation-shim';
 import { AccountsPage } from './shop/accounts';
+import { AnswerPage, AnswersPage } from './shop/answers';
 import { BillPage, BillsPage } from './shop/bills';
+import { CollectPage } from './shop/collect';
+import { BusinessCardPage } from './shop/business-card';
 import { DayEndPage } from './shop/day-end';
 import { HelpPage } from './shop/help';
 import { HomePage } from './shop/home';
@@ -21,15 +24,19 @@ import { ShopLayout } from './shop/layout';
 import { ExpensesPage, MoneyPage, MoveMoneyPage, NewExpensePage } from './shop/money';
 import { NewBillPage } from './shop/new-bill';
 import { OpeningPage } from './shop/opening';
+import { NotificationsPage } from './shop/notifications';
 import { PaperBillPage, PaperBillsPage } from './shop/paper-bills';
 import { PartiesPage, PartyPage } from './shop/parties';
 import { NewPurchasePage, type PurchaseSource } from './shop/new-purchase';
-import { PaymentPage } from './shop/payments';
+import { PayPageScreen } from './shop/pay-page';
+import { AnswerArrivedPage, ArrivedPage, PaymentPage } from './shop/payments';
 import { NewProductPage, ProductsPage } from './shop/products';
+import { QrPaymentPage, QrPaymentsPage } from './shop/qr';
 import { OrderPage, PurchasePage, PurchasesPage } from './shop/purchases';
 import { ReportsPage } from './shop/reports';
 import { PurchaseReturnPage, SaleReturnPage } from './shop/returns';
 import { SettingsPage } from './shop/settings';
+import { StatementPage } from './shop/statement';
 import { CountPage, CountsPage, StockPage } from './shop/stock';
 import { WalkProvider } from './shop/walkthrough';
 
@@ -89,8 +96,16 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
     case 'customers':
     case 'suppliers': {
       const kind = place === 'customers' ? 'customer' : 'supplier';
+      if (id && sub === 'statement') return <StatementPage key={id} kind={kind} id={id} />;
       return id ? <PartyPage key={id} kind={kind} id={id} /> : <PartiesPage key={kind} kind={kind} />;
     }
+    case 'answers':
+      if (!id) return <AnswersPage />;
+      return sub === 'arrived' ? <AnswerArrivedPage key={id} id={id} /> : <AnswerPage key={id} id={id} />;
+    case 'notifications':
+      return <NotificationsPage />;
+    case 'collect':
+      return <CollectPage />;
     case 'purchases': {
       if (!id) return <PurchasesPage />;
       if (id === 'new') return <NewPurchasePage key={pathname} source={purchaseSource(sub, subId)} />;
@@ -98,6 +113,7 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return sub === 'return' ? <PurchaseReturnPage key={id} id={id} /> : <PurchasePage key={id} id={id} />;
     }
     case 'payments':
+      if (id === 'requests') return !sub ? <QrPaymentsPage /> : subId === 'arrived' ? <ArrivedPage key={sub} id={sub} /> : <QrPaymentPage key={sub} id={sub} />;
       return <PaymentPage key={pathname} kind={id === 'pay' ? 'supplier' : 'customer'} partyId={sub} />;
     case 'stock':
       return id !== 'count' ? <StockPage /> : sub ? <CountPage key={sub} id={sub} /> : <CountsPage />;
@@ -115,6 +131,8 @@ function ShopScreen({ pathname }: { pathname: string }): ReactElement {
       return <ReportsPage key={pathname} report={id} />;
     case 'accounts':
       return <AccountsPage />;
+    case 'business-card':
+      return <BusinessCardPage />;
     case 'help':
       return <HelpPage key={id ?? ''} id={id} />;
     case 'settings':
@@ -158,6 +176,8 @@ function Screens({ apiStatus }: AppProps): ReactElement {
 
 export function App(props: AppProps): ReactElement {
   const pathname = usePathname();
+  // Customers open this one. It needs no sign-in and loads nothing of a shop.
+  if (section(pathname) === 'pay') return <PayPageScreen key={pathname} token={pathname.split('/')[2] ?? ''} />;
   return (
     <VyavoraProvider loadAll={needsAll(pathname)}>
       <div data-testid="vyavora-shell" className="min-h-screen bg-canvas text-ink">

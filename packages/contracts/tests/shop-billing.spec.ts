@@ -43,14 +43,14 @@ it('leaves archived items out and hides the plain variant name', () => {
 describe('making a bill', () => {
   it('goes from tapping items to a body the server accepts', () => {
     let bill = newBill('k');
-    expect(billProblem(bill, null)).toMatch(/add an item/i);
+    expect(billProblem(bill, null, '2026-12-25')).toMatch(/add an item/i);
     bill = addToBill(addToBill(addToBill(bill, item(1, 'Hammer', 9650)), item(1, 'Hammer', 9650)), item(2, 'Nail'));
     expect(bill.lines.map((l) => [l.qty, l.price])).toEqual([['2', '96.50'], ['1', '']]);
-    expect(billProblem(bill, null)).toBe('Enter the price of Nail.');
+    expect(billProblem(bill, null, '2026-12-25')).toBe('Enter the price of Nail.');
     expect(quoteBody(bill, '2026-12-25')).toBeNull();
     bill = changeLine(bill, id(2), () => ({ price: '12.5', qty: '1.5' }));
-    expect(billProblem(bill, null)).toMatch(/working out/i);
-    expect(billProblem(bill, quote(21175))).toBeNull();
+    expect(billProblem(bill, null, '2026-12-25')).toMatch(/working out/i);
+    expect(billProblem(bill, quote(21175), '2026-12-25')).toBeNull();
     const body = saleBody(bill, '2026-12-25', 21175)!;
     expect(body.lines).toEqual([
       { variantId: id(1), quantity: '2.000000', unitPricePaise: 9650 },
@@ -75,15 +75,15 @@ describe('making a bill', () => {
 
   it('asks for a customer on credit and makes a split add up', () => {
     const bill = addToBill(newBill('k'), item(1, 'Hammer', 10000));
-    expect(billProblem({ ...bill, payMode: 'CREDIT' }, quote(10000))).toMatch(/choose the customer/i);
+    expect(billProblem({ ...bill, payMode: 'CREDIT' }, quote(10000), '2026-12-25')).toMatch(/choose the customer/i);
     const split = (CASH: string, CREDIT = '') => ({ ...bill, payMode: 'SPLIT' as const, split: { ...bill.split, CASH, CREDIT } });
     expect(splitLeft(split('40'), 10000)).toBe(6000);
-    expect(billProblem(split('40'), quote(10000))).toBe('₹60.00 still to be split.');
-    expect(billProblem(split('140'), quote(10000))).toBe('The split is ₹40.00 more than the bill.');
-    expect(billProblem(split('x'), quote(10000))).toMatch(/check the amounts/i);
-    expect(billProblem(split('40', '60'), quote(10000))).toMatch(/choose the customer/i);
+    expect(billProblem(split('40'), quote(10000), '2026-12-25')).toBe('₹60.00 still to be split.');
+    expect(billProblem(split('140'), quote(10000), '2026-12-25')).toBe('The split is ₹40.00 more than the bill.');
+    expect(billProblem(split('x'), quote(10000), '2026-12-25')).toMatch(/check the amounts/i);
+    expect(billProblem(split('40', '60'), quote(10000), '2026-12-25')).toMatch(/choose the customer/i);
     const ready = { ...split('40', '60'), customer: { id: id(9), displayName: 'Ramesh', phone: null }, creditReason: ' Old customer ' };
-    expect(billProblem(ready, quote(10000))).toBeNull();
+    expect(billProblem(ready, quote(10000), '2026-12-25')).toBeNull();
     expect(saleBody(ready, '2026-12-25', 10000)).toMatchObject({
       customerId: id(9), creditOverrideReason: 'Old customer',
       tenders: [{ tenderType: 'CASH', amountPaise: 4000 }, { tenderType: 'CREDIT', amountPaise: 6000 }],
@@ -96,10 +96,10 @@ describe('making a bill', () => {
       fileCount: 1, createdAt: '2026-12-25T10:00:00Z',
     };
     const start = addToBill(paperBill('k', photo), item(1, 'Hammer', 10000));
-    expect(billProblem(start, quote(10000))).toBe('Choose how the customer paid.');
+    expect(billProblem(start, quote(10000), '2026-12-25')).toBe('Choose how the customer paid.');
     expect(saleBody(start, '2026-12-25', 10000)).toBeNull();
     const bill = { ...start, payMode: 'UPI' as const };
-    expect(billProblem(bill, quote(10000))).toBeNull();
+    expect(billProblem(bill, quote(10000), '2026-12-25')).toBeNull();
     expect(quoteBody(bill, '2026-12-25')).toMatchObject({ saleDate: '2026-12-25', photoBillId: id(7) });
     expect(quoteBody(bill, '2026-12-25')).not.toHaveProperty('paperBillNumber');
 
@@ -111,8 +111,8 @@ describe('making a bill', () => {
     expect(paperDifference(typed('95'), quote(10000))).toMatch(/₹5.00 more than the paper/);
     expect(paperDifference(typed('120'), quote(10000))).toMatch(/₹20.00 less than the paper/);
     // A different total is a warning; only an unreadable one stops saving.
-    expect(billProblem(typed('95'), quote(10000))).toBeNull();
-    expect(billProblem(typed('9x'), quote(10000))).toMatch(/total on the paper/);
+    expect(billProblem(typed('95'), quote(10000), '2026-12-25')).toBeNull();
+    expect(billProblem(typed('9x'), quote(10000), '2026-12-25')).toMatch(/total on the paper/);
     expect(keptBill(start).payMode).toBeNull();
   });
 
@@ -130,8 +130,10 @@ it('checks customer and product forms', () => {
   expect(readParty(emptyParty)).toMatchObject({ ok: false, field: 'displayName' });
   expect(readParty({ ...emptyParty, displayName: 'A', phone: '12345' })).toMatchObject({ ok: false, field: 'phone' });
   expect(readParty({ ...emptyParty, displayName: 'A', gstin: 'abc' })).toMatchObject({ ok: false, field: 'gstin' });
-  const good = readParty({ displayName: ' Ramesh ', phone: '098765 43210', gstin: '27abcde1234f1z5', address: '', creditLimit: '5,000' });
-  expect(good).toEqual({ ok: true, displayName: 'Ramesh', phone: '9876543210', gstin: '27ABCDE1234F1Z5', address: null, creditLimitPaise: 500000 });
+  const good = readParty({ displayName: ' Ramesh ', phone: '098765 43210', email: ' r@shop.in ', gstin: '27abcde1234f1z5', address: '', creditLimit: '5,000', creditTerms: '15' });
+  expect(good).toEqual({ ok: true, displayName: 'Ramesh', phone: '+919876543210', email: 'r@shop.in', gstin: '27ABCDE1234F1Z5', address: null, creditLimitPaise: 500000, creditTermsDays: 15 });
+  expect(readParty({ ...emptyParty, displayName: 'A', email: 'a@b' })).toMatchObject({ ok: false, field: 'email' });
+  expect(readParty({ ...emptyParty, displayName: 'A', creditTerms: '366' })).toMatchObject({ ok: false, field: 'creditTerms' });
   expect(withoutNulls(good)).not.toHaveProperty('address');
   expect(readProduct({ ...emptyProduct, name: 'Bolt', hsnSac: '731' })).toMatchObject({ ok: false, field: 'hsnSac' });
   expect(readProduct({ ...emptyProduct, name: 'Bolt', hsnSac: '7318' })).toMatchObject({ ok: true, taxRatePercent: '18', sellingPricePaise: 0 });

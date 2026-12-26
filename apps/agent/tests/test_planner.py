@@ -42,6 +42,10 @@ def test_tool_results_follow_a_matching_call() -> None:
     assert messages[-2]["tool_calls"][0]["id"] == messages[-1]["tool_call_id"]
 
 
+def test_every_tool_the_api_may_offer_is_accepted() -> None:
+    planner.StepRequest(messages=BODY["messages"], tools=BODY["tools"] * 80, today="2026-01-01")
+
+
 def test_malformed_model_output_is_nothing() -> None:
     bad = {"choices": [{"message": {"tool_calls": [{"function": {"name": "x", "arguments": "["}}]}}]}
     assert planner.parse_step(bad) is None

@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Inject,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -23,6 +24,7 @@ import {
 } from '../identity/guards';
 import { BillService } from './bill.service';
 import { CatalogService } from './catalog.service';
+import { CollectionsService } from './collections.service';
 import { CounterpartiesService } from './counterparties.service';
 import { CustomerHistoryService } from './customer-history.service';
 import { DashboardService } from './dashboard.service';
@@ -33,6 +35,7 @@ import { PhotoBillsService } from './photo-bills.service';
 import { ProcurementService } from './procurement.service';
 import { ProductImportService } from './product-import.service';
 import { SalesService } from './sales.service';
+import { StatementService } from './statement.service';
 
 @Controller('commerce')
 @UseGuards(JwtAuthGuard, BusinessScopeGuard, PermissionsGuard)
@@ -50,6 +53,8 @@ export class CommerceController {
     @Inject(ProductImportService) private readonly productImport: ProductImportService,
     @Inject(PhotoBillsService) private readonly photoBills: PhotoBillsService,
     @Inject(CustomerHistoryService) private readonly history: CustomerHistoryService,
+    @Inject(CollectionsService) private readonly collections: CollectionsService,
+    @Inject(StatementService) private readonly statements: StatementService,
   ) {}
 
   private ctx(req: IdentityRequest) {
@@ -518,6 +523,67 @@ export class CommerceController {
     @Query('q') q?: string,
   ) {
     return this.parity.listCustomersPaginated(this.ctx(req).businessId, { limit, cursor, q });
+  }
+
+  @Get('customers/similar')
+  @RequirePermissions('commerce.catalog.read')
+  similarCustomers(@Req() req: IdentityRequest, @Query('name') name?: string) {
+    return this.collections.similar(this.ctx(req).businessId, name ?? '');
+  }
+
+  @Get('customers/:customerId/contact-settings')
+  @RequirePermissions('commerce.catalog.read')
+  getContactSettings(@Req() req: IdentityRequest, @Param('customerId', ParseUUIDPipe) customerId: string) {
+    return this.collections.contactSettings(this.ctx(req).businessId, customerId);
+  }
+
+  @Put('customers/:customerId/contact-settings')
+  @RequirePermissions('commerce.catalog.write')
+  setContactSettings(@Req() req: IdentityRequest, @Param('customerId', ParseUUIDPipe) customerId: string, @Body() body: unknown) {
+    const { businessId, userId: actorId, correlationId } = this.ctx(req);
+    return this.collections.setContactSettings({ businessId, actorId, correlationId }, customerId, body);
+  }
+
+  @Get('customers/:customerId/promise')
+  @RequirePermissions('accounting.reports.read')
+  getPromise(@Req() req: IdentityRequest, @Param('customerId', ParseUUIDPipe) customerId: string) {
+    return this.collections.promise(this.ctx(req).businessId, customerId);
+  }
+
+  @Put('customers/:customerId/promise')
+  @RequirePermissions('accounting.reports.read', 'accounting.subledger.write')
+  setPromise(@Req() req: IdentityRequest, @Param('customerId', ParseUUIDPipe) customerId: string, @Body() body: unknown) {
+    const { businessId, userId: actorId, correlationId } = this.ctx(req);
+    return this.collections.setPromise({ businessId, actorId, correlationId }, customerId, body);
+  }
+
+  @Get('customers/:customerId/statement')
+  @RequirePermissions('accounting.reports.read')
+  customerStatement(@Req() req: IdentityRequest, @Param('customerId', ParseUUIDPipe) customerId: string, @Query() query: unknown) {
+    return this.statements.read(this.ctx(req).businessId, 'CUSTOMER', customerId, query);
+  }
+
+  @Get('customers/:customerId/statement.pdf')
+  @RequirePermissions('accounting.reports.read')
+  customerStatementPdf(@Req() req: IdentityRequest, @Param('customerId', ParseUUIDPipe) customerId: string, @Query() query: unknown) {
+    return this.statementFile(req, 'CUSTOMER', customerId, query);
+  }
+
+  @Get('suppliers/:supplierId/statement')
+  @RequirePermissions('accounting.reports.read')
+  supplierStatement(@Req() req: IdentityRequest, @Param('supplierId', ParseUUIDPipe) supplierId: string, @Query() query: unknown) {
+    return this.statements.read(this.ctx(req).businessId, 'SUPPLIER', supplierId, query);
+  }
+
+  @Get('suppliers/:supplierId/statement.pdf')
+  @RequirePermissions('accounting.reports.read')
+  supplierStatementPdf(@Req() req: IdentityRequest, @Param('supplierId', ParseUUIDPipe) supplierId: string, @Query() query: unknown) {
+    return this.statementFile(req, 'SUPPLIER', supplierId, query);
+  }
+
+  private async statementFile(req: IdentityRequest, who: 'CUSTOMER' | 'SUPPLIER', partyId: string, query: unknown) {
+    const { pdf, fileName } = await this.statements.render(this.ctx(req).businessId, who, partyId, query);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: `attachment; filename="${fileName}"` });
   }
 
   @Get('customers/:customerId')

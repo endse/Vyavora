@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HELP_WORDS } from '@vyavora/contracts';
 import { Logo, Toasts } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { BellLink } from './notifications';
 import { QuickSearch, useSearchKey } from './search';
 import { SECTIONS, isUnder, sectionOf } from './sections';
 import { spot } from './ui';
@@ -67,6 +68,15 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
   const pathname = usePathname();
   const { session } = useShop();
   const section = sectionOf(pathname);
+  const pages = useRef<HTMLElement>(null);
+  // Brings the open page's link into view when it is past the edge of a narrow screen.
+  useEffect(() => {
+    const row = pages.current;
+    const here = row?.querySelector('[aria-current]');
+    if (!row || !here) return;
+    const past = here.getBoundingClientRect().right + 16 - row.getBoundingClientRect().right;
+    if (past > 0) row.scrollLeft += past;
+  }, [pathname]);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
   const closeSearch = useCallback(() => setSearching(false), []);
@@ -96,6 +106,7 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
           <button type="button" {...spot('search')} onClick={openSearch} className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl border border-line px-4 text-[16px] text-muted hover:bg-surface2 hover:text-ink">
             <Search size={19} /> Search <kbd aria-hidden className="ml-auto font-sans text-[13px] text-faint">Ctrl K</kbd>
           </button>
+          <BellLink label className="focus-ring mt-2.5 flex h-12 w-full items-center gap-3 rounded-2xl px-4 text-[16px] font-medium text-muted hover:bg-surface2 hover:text-ink" />
         </div>
         <nav aria-label="Main" className="flex-1 px-3">
           <div {...spot('sections')} className="flex flex-col gap-1.5">
@@ -126,10 +137,11 @@ export function ShopLayout({ children, offline }: { children: ReactNode; offline
       </aside>
       <header className="flex items-center border-b border-linesoft bg-surface px-2 py-1 lg:hidden">
         {shopLink}
+        <BellLink className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2" />
         <button type="button" aria-label="Search" {...spot('search')} onClick={openSearch} className="focus-ring flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ink hover:bg-surface2"><Search size={22} /></button>
       </header>
       {section && section.pages.length > 1 && (
-        <nav aria-label={section.label} className="no-scrollbar flex gap-2 overflow-x-auto px-4 pt-4 sm:px-8">
+        <nav ref={pages} aria-label={section.label} className="no-scrollbar flex gap-2 overflow-x-auto px-4 pt-4 sm:px-8">
           {section.pages.map(({ href, label }) => {
             const here = isUnder(pathname, href);
             return (

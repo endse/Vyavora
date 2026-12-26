@@ -8,7 +8,7 @@ const product = (id: string, name: string, extra: object = {}) => ({
   variants: [{ id: `v${id}`, sku: id, barcode: null, name: 'Standard', sellingPricePaise: 9650, purchasePricePaise: 0, priceIncludesTax: true, isActive: true, onHandQty: '4.000000', lowStockQty: null, ...extra }],
 });
 const figures = {
-  kpis: { receivablesPaise: 120000, payablesPaise: 55500, photoBillsToCompleteCount: 2, pendingStocktakeCount: 0, runningLowCount: 1 },
+  kpis: { receivablesPaise: 120000, payablesPaise: 55500, photoBillsToCompleteCount: 2, pendingStocktakeCount: 0, runningLowCount: 1, missedPromisesCount: 1, failedRemindersCount: 1 },
   today: { date: '2026-12-26', billCount: 2, totalPaise: 20000, creditPaise: 4000 },
   moneyIn: { totalPaise: 26000, cashPaise: 17000, bankPaise: 9000 },
   dayToClose: { date: '2026-12-25', status: 'OPEN' },
@@ -32,7 +32,7 @@ describe('Today', () => {
     expect([job('New bill'), job('Receive payment'), job('Snap paper bills')]).toEqual(['/bill/new', '/payments/receive', '/paper-bills']);
     const needs = within(screen.getByRole('region', { name: 'Needs you' })).getAllByRole('link');
     expect(needs.map((l) => [l.textContent?.trim(), l.getAttribute('href')])).toEqual([
-      ['2 paper bills to complete', '/paper-bills'], ['Yesterday is not closed yet', '/day-end/2026-12-25'], ['1 item is running low', '/products/low'],
+      ['2 paper bills to complete', '/paper-bills'], ['1 customer missed the promised date', '/collect'], ['1 reminder did not arrive', '/collect'], ['Yesterday is not closed yet', '/day-end/2026-12-25'], ['1 item is running low', '/products/low'],
     ]);
   });
 

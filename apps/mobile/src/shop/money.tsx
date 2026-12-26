@@ -1,5 +1,5 @@
 import {
-  GST_RATES, MONEY_MOVE_KINDS, MOVE_LABELS, PAYMENT_LABELS, PAYMENT_MODES, emptyExpense, emptyMove, paidFrom, parseRupees, readExpense, readMove, shortOfMoney,
+  GST_RATES, MONEY_MOVE_KINDS, MOVE_LABELS, PAYMENT_LABELS, PAYMENT_MODES, emptyExpense, emptyMove, isOwnersMove, moveTakesFrom, paidFrom, parseRupees, readExpense, readMove, shortOfMoney,
   type ExpenseForm, type ExpenseList, type ExpenseType, type MoneyBook, type MoneyEntry, type MoneyPlace, type MoneySide, type MoveForm, type ShopExpense,
 } from '@vyavora/contracts';
 import { ArrowLeftRight, Plus } from 'lucide-react-native';
@@ -346,7 +346,7 @@ export function MoveMoneyScreen(): ReactElement {
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
-  const takenFrom = form.kind === 'CASH_TO_BANK' ? 'CASH' : form.kind === 'OWNER_TOOK' ? form.place : null;
+  const takenFrom = moveTakesFrom(form.kind, form.place);
   const short = useBalances(form.date || today)(takenFrom, parseRupees(form.amount));
   const put = (patch: Partial<MoveForm>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -374,7 +374,7 @@ export function MoveMoneyScreen(): ReactElement {
     <Page title="Move money" onBack={back}>
       <Card title="What happened?">
         <Choices label="What happened" value={form.kind} options={MONEY_MOVE_KINDS.map((k) => ({ value: k, label: MOVE_LABELS[k] }))} onChange={(kind) => put({ kind })} />
-        {form.kind !== 'CASH_TO_BANK' && (
+        {isOwnersMove(form.kind) && (
           <Labelled text={form.kind === 'OWNER_TOOK' ? 'Taken from' : 'Put into'}>
             <Choices label="Cash or bank" value={form.place} options={[{ value: 'CASH', label: 'Cash drawer' }, { value: 'BANK', label: 'Bank or UPI' }]} onChange={(place) => put({ place })} />
           </Labelled>

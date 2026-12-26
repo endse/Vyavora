@@ -39,7 +39,9 @@ describe('guides', () => {
   it('are found by everyday words, only once something is typed', () => {
     expect(howTo('')).toEqual([]);
     expect(howTo('udhaar')).toContain('credit-sale');
-    expect(howTo('whatsapp')).toEqual(['share-bill']);
+    expect(howTo('whatsapp')[0]).toBe('share-bill');
+    expect(howTo('whatsapp')).toContain('remind-customer');
+    expect(howTo('fingerprint')).toEqual(['app-lock']);
     expect(howTo('refund')).toEqual(['take-back']);
     expect(howTo('rent')).toContain('add-expense');
     expect(howTo('make a bill')[0]).toBe('new-bill');

@@ -30,7 +30,7 @@
 
 | ID | Confirmed decision |
 |---|---|
-| PD-020 | Customer identity is global UUID; business-customer relationship and ledger are per shop. |
+| PD-020 | Customer identity is global UUID; business-customer relationship and ledger are per shop. A typed phone number never joins two customers: each new customer gets a new UUID, and a visible number such as C-0042 in the shop. Changed on 26 December 2026; see `reports/Khatabook comparison and dues plan.md`. |
 | PD-021 | Customer record may be created during purchase from mobile; portal registration requires OTP verification. |
 | PD-022 | Google account can be linked only after mobile-based account verification. |
 | PD-023 | Customer can have one global account across multiple shops. |
@@ -64,6 +64,9 @@
 | PD-053 | Partial fulfilment and substitutions require explicit customer acceptance; no automatic acceptance. |
 | PD-054 | Cancellation and refund policy configurable by shop and order/payment state. |
 | PD-055 | Loyalty is per-shop configurable; points/cashback/store credit are separate from advances and payments. |
+| PD-056 | Reminders about dues go by WhatsApp, SMS or email by fixed rules the owner sets, only to customers whose permission is recorded for that channel. AI never decides to send one. Agreed on 26 December 2026; see `reports/Khatabook comparison and dues plan.md`. |
+| PD-057 | A UPI QR carries one fixed amount for one payment request. The owner confirms that the money arrived; a QR that was shown or sent is never counted as paid. Agreed on 26 December 2026. |
+| PD-058 | A payment link opens without sign-in and shows only the shop, the amount and the QR. Bills, history and PDFs on the page need an OTP. Agreed on 26 December 2026. |
 
 ## E. Inventory, purchasing and wholesale
 
@@ -115,6 +118,7 @@
 | PD-109 | Complete AI action history, reversible operations and compensating financial entries. |
 | PD-110 | Explainable insights show source records, method, data completeness, actual/estimated/forecast. |
 | PD-111 | Intelligence delivery supports in-app, schedule, real-time alerts, WhatsApp/email/push and quiet hours. |
+| PD-112 | The assistant may prepare a message to a customer, sent only after a person approves it. This replaces "no messages sent" (E1) in the Phase 3 plan. Every shop feature has an assistant tool or a written reason for having none. Agreed on 26 December 2026; see `reports/Khatabook comparison and dues plan.md`. |
 
 ## H. AG-UI, component ecosystem and UX
 

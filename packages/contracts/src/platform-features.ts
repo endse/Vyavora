@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { IsoDateSchema } from './dates.js';
 import { NonNegativePaiseSchema } from './money.js';
-import { GSTIN_REGEX, NonNegativeQuantityDecimalSchema, PHONE_REGEX, StandardUnitCodeSchema } from './commerce.js';
+import { GSTIN_REGEX, NonNegativeQuantityDecimalSchema, PhoneSchema, StandardUnitCodeSchema } from './commerce.js';
 
 // --- Attachments (RustFS S3 / Production S3) ---
 
@@ -11,6 +11,8 @@ export const ATTACHMENT_ENTITY_TYPES = [
   'EXPENSE',
   'GRN',
   'PHOTO_BILL',
+  /** What a customer added on the payment page. */
+  'PAYMENT_CLAIM',
 ] as const;
 export const AttachmentEntityTypeSchema = z.enum(ATTACHMENT_ENTITY_TYPES);
 export type AttachmentEntityType = z.infer<typeof AttachmentEntityTypeSchema>;
@@ -84,11 +86,12 @@ export const UpdateCustomerSchema = z
   .object({
     displayName: z.string().trim().min(1).max(160).optional(),
     // Null clears a detail that was entered by mistake.
-    phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').nullable().optional(),
+    phone: PhoneSchema.nullable().optional(),
     email: z.string().trim().email().max(160).nullable().optional(),
     gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').nullable().optional(),
     address: z.string().trim().min(1).max(500).nullable().optional(),
     creditLimitPaise: NonNegativePaiseSchema.optional(),
+    creditTermsDays: z.number().int().min(0).max(365).nullable().optional(),
     priceListId: z.string().uuid().nullable().optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   })
@@ -99,7 +102,7 @@ export const UpdateSupplierSchema = z
   .object({
     displayName: z.string().trim().min(1).max(160).optional(),
     // Null clears a detail that was entered by mistake.
-    phone: z.string().trim().regex(PHONE_REGEX, 'Phone must be a valid E.164 or 10-15 digit number').nullable().optional(),
+    phone: PhoneSchema.nullable().optional(),
     email: z.string().trim().email().max(160).nullable().optional(),
     gstin: z.string().trim().regex(GSTIN_REGEX, 'Invalid GSTIN format').nullable().optional(),
     address: z.string().trim().min(1).max(500).nullable().optional(),

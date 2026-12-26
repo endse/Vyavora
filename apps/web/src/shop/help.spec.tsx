@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { GUIDES, GUIDES_FOR, HELP_WORDS, PAY_LABELS, guideOf, namedControls } from '@vyavora/contracts';
+import { DEFAULT_REMINDER_RULES, GUIDES, GUIDES_FOR, HELP_WORDS, PAY_LABELS, guideOf, namedControls } from '@vyavora/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { saveWebSession } from '../lib/api-client';
@@ -24,6 +24,8 @@ beforeEach(() => {
     if (path === '/commerce/customers') return ok({ customers: [] });
     if (path === '/commerce/suppliers') return ok({ suppliers: [] });
     if (path === '/commerce/sales') return ok({ sales: [] });
+    if (path === '/commerce/notifications') return ok({ unread: 0, notifications: [] });
+    if (path === '/commerce/reminders/rules') return ok({ rules: DEFAULT_REMINDER_RULES, senders: { WHATSAPP: 'LOG', SMS: 'OFF', EMAIL: 'LOG' } });
     return ok({});
   });
 });
@@ -43,6 +45,9 @@ describe('which help belongs to an address', () => {
     ['/products', 'products'], ['/products/new', 'new-item'], ['/products/low', 'running-low'], ['/products/import', 'import'], ['/products/p1', 'item'],
     ['/expenses', 'expenses'], ['/expenses/new', 'new-expense'], ['/money', 'money'], ['/money/move', 'move-money'], ['/opening', 'opening'],
     ['/day-end/2026-12-25', 'day-end'], ['/reports/gst', 'reports'], ['/accounts', 'accounts'], ['/settings', 'settings'], ['/help/new-bill', null],
+    ['/collect', 'collect'], ['/customers/c1/statement', 'statement'], ['/suppliers/s1/statement', 'statement'], ['/payments/requests', 'qr-payments'],
+    ['/payments/requests/1', 'qr-payments'], ['/payments/requests/1/arrived', 'receive'], ['/answers', 'answers'], ['/answers/1', 'answers'], ['/answers/1/arrived', 'receive'],
+    ['/notifications', 'notifications'], ['/business-card', 'business-card'],
   ])('%s', (path, place) => {
     expect(helpPlaceOf(path)).toBe(place);
     if (place) expect(GUIDES_FOR[place as keyof typeof GUIDES_FOR].length).toBeGreaterThan(0);
@@ -65,7 +70,7 @@ describe('help', () => {
   it('lists every guide in groups, and finds one by another word for it', () => {
     open('/help');
     expect(screen.getAllByRole('link').filter((l) => l.getAttribute('href')?.startsWith('/help/'))).toHaveLength(GUIDES.length);
-    fireEvent.change(screen.getByRole('searchbox', { name: HELP_WORDS.search }), { target: { value: 'whatsapp' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: HELP_WORDS.search }), { target: { value: 'printer' } });
     const found = screen.getAllByRole('link').filter((l) => l.getAttribute('href')?.startsWith('/help/'));
     expect(found.map((l) => l.textContent)).toEqual([guideOf('share-bill')!.title]);
     fireEvent.click(found[0]!);

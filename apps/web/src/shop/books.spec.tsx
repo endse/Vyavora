@@ -21,7 +21,7 @@ const expense = {
   id: 'x1', entryId: 'e1', number: 'EXP-1', date: today, typeName: 'Tea and snacks', note: null, supplierName: null, mode: 'CASH',
   amountPaise: 6000, taxPaise: 0, duePaise: 0, cancelled: null as string | null,
 };
-const noMoney = { start: 0, sales: 0, received: 0, refunds: 0, suppliers: 0, expenses: 0, toBank: 0, ownerTook: 0, ownerAdded: 0, other: 0, end: 0 };
+const noMoney = { start: 0, sales: 0, received: 0, refunds: 0, suppliers: 0, expenses: 0, toBank: 0, fromBank: 0, ownerTook: 0, ownerAdded: 0, other: 0, end: 0 };
 const dayEnd = {
   date: today, status: 'OPEN', saved: null as object | null, changes: [] as object[],
   figures: {
@@ -109,6 +109,8 @@ it('shows the cash and bank book and moves money', async () => {
   expect(screen.getByText('No money moved in these days.')).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: /Move money/ }));
   type(/Amount/, '500');
+  press('Cash taken from bank');
+  expect(screen.queryByRole('group', { name: 'Cash or bank' })).toBeNull();
   press('Owner took money');
   press('Bank or UPI');
   press('Save');

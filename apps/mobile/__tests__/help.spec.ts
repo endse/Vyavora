@@ -15,6 +15,9 @@ const ROUTES: { [N in Route['name']]: Extract<Route, { name: N }> } = {
   purchase: { name: 'purchase', id: '1' }, 'purchase-return': { name: 'purchase-return', id: '1' }, order: { name: 'order', id: '1' }, stock: { name: 'stock' },
   counts: { name: 'counts' }, count: { name: 'count', id: '1' }, expenses: { name: 'expenses' }, 'new-expense': { name: 'new-expense' }, money: { name: 'money' },
   'move-money': { name: 'move-money' }, opening: { name: 'opening' }, 'day-end': { name: 'day-end' }, reports: { name: 'reports' }, report: { name: 'report', show: 'gst' },
+  statement: { name: 'statement', kind: 'customer', id: '1' }, 'qr-payments': { name: 'qr-payments' }, 'qr-payment': { name: 'qr-payment', id: '1' },
+  'qr-arrived': { name: 'qr-arrived', id: '1' }, answers: { name: 'answers' }, answer: { name: 'answer', id: '1' }, 'answer-arrived': { name: 'answer-arrived', id: '1' },
+  notifications: { name: 'notifications' }, 'business-card': { name: 'business-card' },
   earlier: { name: 'earlier', show: 'accounting' },
 };
 

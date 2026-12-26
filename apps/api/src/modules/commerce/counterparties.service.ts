@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   CreateCustomerSchema,
   CreateSupplierSchema,
+  normalizePhone,
 } from '@vyavora/contracts';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { ApiException } from '../../common/api.exception';
@@ -23,6 +24,7 @@ function serializeCustomer(row: typeof businessCustomers.$inferSelect) {
     id: row.id,
     businessId: row.businessId,
     customerAccountId: row.customerAccountId,
+    customerNumber: row.customerNumber,
     displayName: row.displayName,
     phone: row.phone,
     email: row.email,
@@ -30,6 +32,7 @@ function serializeCustomer(row: typeof businessCustomers.$inferSelect) {
     address: row.address,
     creditLimitPaise: bigintToPaise(row.creditLimitPaise),
     priceListId: row.priceListId,
+    creditTermsDays: row.creditTermsDays,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
   };
@@ -87,6 +90,16 @@ export async function outstandingByPartyInTx(tx: DbTransaction, businessId: stri
   );
 }
 
+/** What is still unpaid on one bill or invoice. */
+export async function documentDueInTx(tx: DbTransaction, businessId: string, documentId: string): Promise<number> {
+  const res = await tx.execute(sql`
+    SELECT d.total_paise - COALESCE((SELECT SUM(a.amount_paise) FROM subledger_allocations a
+      WHERE a.business_id = d.business_id AND a.target_doc_id = d.id), 0) AS due
+    FROM subledger_documents d WHERE d.business_id = ${businessId} AND d.id = ${documentId}
+  `);
+  return Number((res.rows[0] as { due: string }).due);
+}
+
 @Injectable()
 export class CounterpartiesService {
   constructor(
@@ -102,25 +115,9 @@ export class CounterpartiesService {
   ) {
     const dto = parseWithZod(CreateCustomerSchema, rawBody);
 
-    // Resolve or create global immutable customer_account UUID (ADR-007)
+    // Always a new identity: a typed number proves nothing about who someone is (ADR-007).
     const customerAccountId = await this.db.withSystemTx(async (tx) => {
-      if (dto.phone) {
-        const existing = await tx
-          .select()
-          .from(customerAccounts)
-          .where(eq(customerAccounts.verifiedPhone, dto.phone))
-          .limit(1);
-        if (existing[0]) {
-          return existing[0].id;
-        }
-      }
-      const [created] = await tx
-        .insert(customerAccounts)
-        .values({
-          verifiedPhone: dto.phone ?? null,
-          identityState: 'UNCLAIMED',
-        })
-        .returning();
+      const [created] = await tx.insert(customerAccounts).values({ identityState: 'UNCLAIMED' }).returning();
       return created!.id;
     });
 
@@ -139,6 +136,7 @@ export class CounterpartiesService {
             address: dto.address ?? null,
             creditLimitPaise: paiseToBigint(dto.creditLimitPaise ?? 0),
             priceListId: dto.priceListId ?? null,
+            creditTermsDays: dto.creditTermsDays ?? null,
           })
           .returning();
 
@@ -180,8 +178,8 @@ export class CounterpartiesService {
   }
 
   async lookupCustomerByPhone(businessId: string, phone: string) {
-    const normalized = phone.trim();
-    if (!normalized) {
+    const normalized = normalizePhone(phone);
+    if (!phone.trim()) {
       throw new ApiException(
         HttpStatus.BAD_REQUEST,
         ErrorCodes.VALIDATION_ERROR,

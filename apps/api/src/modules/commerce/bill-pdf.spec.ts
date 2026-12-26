@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { billTitle, formatDecimal, formatMoney, renderBillPdf, taxSummary, type BillData, type BillLine } from './bill-pdf';
+import { billTitle, renderBillPdf, taxSummary, type BillData, type BillLine } from './bill-pdf';
+import { formatDecimal, formatMoney } from './pdf-layout';
 
 const line: BillLine = {
   description: 'Hammer - 500 g', hsnSac: '8205', quantity: '1.000000', unit: 'PCS', unitPricePaise: 11800,

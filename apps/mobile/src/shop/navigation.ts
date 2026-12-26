@@ -8,6 +8,7 @@ export const LISTS = {
     { id: 'bills', label: 'Bills' },
     { id: 'paper-bills', label: 'Paper bills' },
     { id: 'customers', label: 'Customers' },
+    { id: 'collect', label: 'Collect dues' },
   ],
   stock: [
     { id: 'products', label: 'Products' },
@@ -56,6 +57,9 @@ export const swapTop = (place: Place, route: Route): Place => openRoute({ ...pla
 export const PAGES: Record<QuickPage, Route | List> = {
   'new-bill': { name: 'new-bill' },
   receive: { name: 'payment', kind: 'customer' },
+  collect: 'collect',
+  'qr-payments': { name: 'qr-payments' },
+  answers: { name: 'answers' },
   'new-purchase': { name: 'new-purchase', kind: 'BILL' },
   'new-expense': { name: 'new-expense' },
   'day-end': { name: 'day-end' },
@@ -77,6 +81,7 @@ export const PAGES: Record<QuickPage, Route | List> = {
   reports: { name: 'reports' },
   opening: { name: 'opening' },
   accounts: { name: 'earlier', show: 'accounting' },
+  'business-card': { name: 'business-card' },
   settings: { name: 'settings' },
   help: { name: 'help' },
 };

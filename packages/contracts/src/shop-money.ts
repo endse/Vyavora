@@ -63,9 +63,19 @@ export interface ExpenseList {
 
 // --- Money moved without a bill ---
 
-export const MONEY_MOVE_KINDS = ['CASH_TO_BANK', 'OWNER_TOOK', 'OWNER_ADDED'] as const;
+export const MONEY_MOVE_KINDS = ['CASH_TO_BANK', 'BANK_TO_CASH', 'OWNER_TOOK', 'OWNER_ADDED'] as const;
 export type MoneyMoveKind = (typeof MONEY_MOVE_KINDS)[number];
 export type MoneyPlace = 'CASH' | 'BANK';
+
+/** The owner's own money: only then does someone have to say whether it was cash or the bank. */
+export const isOwnersMove = (kind: MoneyMoveKind): boolean => kind === 'OWNER_TOOK' || kind === 'OWNER_ADDED';
+
+/** Where the money leaves from. Null when it comes from outside the shop. */
+export function moveTakesFrom(kind: MoneyMoveKind, place: MoneyPlace | undefined): MoneyPlace | null {
+  if (kind === 'CASH_TO_BANK') return 'CASH';
+  if (kind === 'BANK_TO_CASH') return 'BANK';
+  return kind === 'OWNER_TOOK' ? (place ?? null) : null;
+}
 
 export const MoneyMoveSchema = z
   .object({
@@ -76,7 +86,7 @@ export const MoneyMoveSchema = z
     amountPaise: PositivePaiseSchema,
     note: z.string().trim().max(300).optional(),
   })
-  .refine((m) => (m.kind === 'CASH_TO_BANK') === (m.place === undefined), {
+  .refine((m) => isOwnersMove(m.kind) === (m.place !== undefined), {
     message: 'Say whether the owner used cash or the bank',
     path: ['place'],
   });
@@ -84,6 +94,7 @@ export type MoneyMoveDto = z.infer<typeof MoneyMoveSchema>;
 
 export const MOVE_LABELS: Record<MoneyMoveKind, string> = {
   CASH_TO_BANK: 'Cash put in bank',
+  BANK_TO_CASH: 'Cash taken from bank',
   OWNER_TOOK: 'Owner took money',
   OWNER_ADDED: 'Owner added money',
 };
@@ -272,7 +283,7 @@ export function readMove(form: MoveForm, today: string): { ok: false; text: stri
     ok: true,
     body: {
       kind: form.kind,
-      ...(form.kind === 'CASH_TO_BANK' ? {} : { place: form.place }),
+      ...(isOwnersMove(form.kind) ? { place: form.place } : {}),
       date: form.date || today,
       amountPaise,
       ...(note ? { note } : {}),

@@ -16,6 +16,7 @@ export const API_ERROR_CODES = [
   'VALIDATION_ERROR',
   'NOT_FOUND',
   'CONFLICT',
+  'TOO_MANY_REQUESTS',
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(API_ERROR_CODES);

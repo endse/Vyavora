@@ -1,3 +1,5 @@
+import { answerNeed, type CustomerAnswer } from './answers.js';
+import { partyLine, partyText } from './collections.js';
 import { GUIDES, guideText, type GuideId } from './guides.js';
 import { countPaperBills, searchByWords, searchItems, showDay, type ShopItem } from './shop-billing.js';
 import { dayBefore } from './shop-purchasing.js';
@@ -13,26 +15,50 @@ export interface TodayFigures {
     pendingStocktakeCount?: number;
     /** Items at or under the limit the owner set. */
     runningLowCount?: number | null;
+    /** Customers whose money is late or due today. */
+    toCollectCount?: number | null;
+    /** Customers who let the date they promised pass. */
+    missedPromisesCount?: number | null;
+    /** Customers whom the last reminder did not reach. */
+    failedRemindersCount?: number | null;
+    /** Payment QRs nobody has said about yet whether the money arrived. */
+    paymentsToCheckCount?: number | null;
+    /** What customers said on the payment page that nobody has settled. */
+    answersToSettleCount?: number | null;
   };
   /** Bills dated today, before any returns. */
   today?: { date: string; billCount: number; totalPaise: number; creditPaise: number } | null;
   /** From today's bills and from customers paying old dues, as Day end counts it. */
   moneyIn?: { totalPaise: number; cashPaise: number; bankPaise: number } | null;
+  /** The oldest of those answers. */
+  firstAnswer?: Pick<CustomerAnswer, 'id' | 'customerName' | 'kind' | 'amountPaise'> | null;
   /** An earlier day that still has to be closed, or closed again. */
   dayToClose?: { date: string; status: 'OPEN' | 'CHANGED' } | null;
 }
 
 export type Need =
-  | { id: 'paper' | 'count' | 'low'; text: string }
-  | { id: 'day'; text: string; date: string };
+  | { id: 'paper' | 'collect' | 'missed' | 'failed' | 'qr' | 'count' | 'low'; text: string }
+  | { id: 'day'; text: string; date: string }
+  /** `answerId` when there is just one. */
+  | { id: 'answers'; text: string; answerId: string | null };
 
 /** What waits for the owner, most pressing first. Paper bills also count those only this device has. */
 export function needsYou(figures: TodayFigures, paperBills: number): Need[] {
-  const { kpis, dayToClose, today } = figures;
+  const { kpis, dayToClose, today, firstAnswer = null } = figures;
   const counts = kpis.pendingStocktakeCount ?? 0;
   const low = kpis.runningLowCount ?? 0;
   const needs: Need[] = [];
+  const answers = kpis.answersToSettleCount ?? 0;
+  if (answers > 0) needs.push({ id: 'answers', text: answerNeed(answers, firstAnswer), answerId: answers === 1 ? (firstAnswer?.id ?? null) : null });
   if (paperBills > 0) needs.push({ id: 'paper', text: `${countPaperBills(paperBills)} to complete` });
+  const qr = kpis.paymentsToCheckCount ?? 0;
+  if (qr > 0) needs.push({ id: 'qr', text: `${qr} QR ${qr === 1 ? 'payment' : 'payments'} to check` });
+  const collect = kpis.toCollectCount ?? 0;
+  if (collect > 0) needs.push({ id: 'collect', text: `${collect} ${collect === 1 ? 'customer' : 'customers'} to collect from` });
+  const missed = kpis.missedPromisesCount ?? 0;
+  if (missed > 0) needs.push({ id: 'missed', text: `${missed} ${missed === 1 ? 'customer' : 'customers'} missed the promised date` });
+  const failed = kpis.failedRemindersCount ?? 0;
+  if (failed > 0) needs.push({ id: 'failed', text: `${failed} ${failed === 1 ? 'reminder' : 'reminders'} did not arrive` });
   if (dayToClose) {
     const day = today && dayToClose.date === dayBefore(today.date) ? 'Yesterday' : showDay(dayToClose.date);
     needs.push({ id: 'day', date: dayToClose.date, text: dayToClose.status === 'OPEN' ? `${day} is not closed yet` : `${day} changed after it was closed` });
@@ -55,6 +81,9 @@ export const HIDDEN_AMOUNT = '₹\u00a0••••';
 export const QUICK_PAGES = [
   { id: 'new-bill', title: 'New bill', also: 'sale sell invoice' },
   { id: 'receive', title: 'Receive payment', also: 'money customer paid dues' },
+  { id: 'collect', title: 'Collect dues', also: 'late udhaar promise reminder khata' },
+  { id: 'qr-payments', title: 'QR payments', also: 'upi money arrived check scan' },
+  { id: 'answers', title: 'Customer answers', also: 'paid proof screenshot wrong amount check' },
   { id: 'new-purchase', title: 'Add purchase', also: 'buy supplier bill' },
   { id: 'new-expense', title: 'Add expense', also: 'spend rent salary' },
   { id: 'day-end', title: 'Day end', also: 'close the day cash drawer count' },
@@ -76,12 +105,13 @@ export const QUICK_PAGES = [
   { id: 'reports', title: 'Reports', also: 'profit gst dues' },
   { id: 'opening', title: 'Starting balances', also: 'opening' },
   { id: 'accounts', title: 'For your CA', also: 'accounts trial balance entries journal' },
+  { id: 'business-card', title: 'Business card', also: 'share shop phone address upi qr visiting' },
   { id: 'settings', title: 'Settings', also: 'shop sign out dark look' },
   { id: 'help', title: 'Help', also: 'guide how to learn' },
 ] as const;
 export type QuickPage = (typeof QUICK_PAGES)[number]['id'];
 
-interface QuickParty { id: string; displayName: string; phone: string | null; gstin: string | null }
+interface QuickParty { id: string; displayName: string; phone: string | null; gstin: string | null; customerNumber?: number | undefined }
 interface QuickBill { id: string; invoiceNumber: string; buyerName?: string | null; customerName?: string | null; saleDate: string }
 export interface QuickLists {
   customers: readonly QuickParty[];
@@ -105,8 +135,8 @@ export function quickSearch(lists: QuickLists, query: string): QuickGroup[] {
   const groups: QuickGroup[] = [{ label: query.trim() ? 'Go to' : 'Often used', found: pages.map((p) => ({ kind: 'page', id: p.id, title: p.title, sub: '' })) }];
   if (query.trim()) {
     const parties = (kind: 'customer' | 'supplier', all: readonly QuickParty[]): QuickFound[] =>
-      searchByWords(all, query, (p) => `${p.displayName} ${p.phone ?? ''} ${p.gstin ?? ''}`, EACH)
-        .map((p) => ({ kind, id: p.id, title: p.displayName, sub: p.phone ?? '' }));
+      searchByWords(all, query, partyText, EACH)
+        .map((p) => ({ kind, id: p.id, title: p.displayName, sub: p.phone || p.customerNumber ? partyLine(p) : '' }));
     const bills = searchByWords(lists.bills, query, (b) => `${b.customerName ?? b.buyerName ?? 'Walk-in customer'} ${b.invoiceNumber} ${showDay(b.saleDate)}`, EACH);
     groups.unshift(
       { label: 'Customers', found: parties('customer', lists.customers) },

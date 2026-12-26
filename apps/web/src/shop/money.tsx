@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeftRight, Plus } from 'lucide-react';
 import {
-  GST_RATES, MONEY_MOVE_KINDS, MOVE_LABELS, PAYMENT_LABELS, PAYMENT_MODES, emptyExpense, emptyMove, paidFrom, parseRupees, readExpense, readMove, shortOfMoney,
+  GST_RATES, MONEY_MOVE_KINDS, MOVE_LABELS, PAYMENT_LABELS, PAYMENT_MODES, emptyExpense, emptyMove, isOwnersMove, moveTakesFrom, paidFrom, parseRupees, readExpense, readMove, shortOfMoney,
   type ExpenseForm, type ExpenseList, type ExpenseType, type MoneyBook, type MoneyEntry, type MoneyPlace, type MoneySide, type MoveForm,
 } from '@vyavora/contracts';
 import { useState, type ReactNode } from 'react';
@@ -333,7 +333,7 @@ export function MoveMoneyPage() {
   const [key] = useState(newIdempotencyKey);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
-  const takenFrom = form.kind === 'CASH_TO_BANK' ? 'CASH' : form.kind === 'OWNER_TOOK' ? form.place : null;
+  const takenFrom = moveTakesFrom(form.kind, form.place);
   const short = useBalances(form.date || today)(takenFrom, parseRupees(form.amount));
   const put = (patch: Partial<MoveForm>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -364,7 +364,7 @@ export function MoveMoneyPage() {
       >
         <Card title="What happened?">
           <Pills label="What happened" options={MONEY_MOVE_KINDS.map((k) => [k, MOVE_LABELS[k]] as const)} value={form.kind} onChange={(kind) => put({ kind })} />
-          {form.kind !== 'CASH_TO_BANK' && (
+          {isOwnersMove(form.kind) && (
             <Labelled text={form.kind === 'OWNER_TOOK' ? 'Taken from' : 'Put into'}>
               <Pills label="Cash or bank" options={[['CASH', 'Cash drawer'], ['BANK', 'Bank or UPI']]} value={form.place} onChange={(place) => put({ place })} />
             </Labelled>

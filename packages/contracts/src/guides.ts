@@ -78,10 +78,11 @@ const tabs = (options: readonly string[], on: number): PictureBlock => ({ kind: 
 const photo: PictureBlock = { kind: 'photo' };
 
 const SECTION_NAMES = ['Today', 'Sell', 'Stock', 'Books'];
-const SELL = ['Bills', 'Paper bills', 'Customers'];
+const SELL = ['Bills', 'Paper bills', 'Customers', 'Collect dues'];
 const STOCK = ['Products', 'Stock', 'Purchases', 'Suppliers'];
 const BILL_PAY = ['Cash', 'UPI', 'Credit', 'Split'];
 const PAY = ['Cash', 'UPI', 'Bank'];
+const RAMESH = row('Ramesh Kumar', 'Owes ₹2,000');
 const BULB = row('LED bulb 9W', '2 × ₹120');
 
 const ALL = [
@@ -152,7 +153,7 @@ const ALL = [
     id: 'credit-sale', group: 'Sell', title: 'Sell on credit', also: 'udhaar udhar due pay later khata',
     steps: [
       { say: 'Choose the customer on the bill.', more: 'The app must know who owes the money.', picture: screen('New bill', BULB, lit(row('Ramesh Kumar', 'Change'))) },
-      { say: 'Choose Credit.', picture: screen('New bill', row('Ramesh Kumar', 'Change'), lit(choices(BILL_PAY, 2))) },
+      { say: 'Choose Credit.', more: 'You can also set the date to pay by. Reminders and Collect dues go by it.', picture: screen('New bill', row('Ramesh Kumar', 'Change'), lit(choices(BILL_PAY, 2))) },
       { say: 'Press Save bill.', more: 'The amount is added to what they owe. If they have a credit limit and this goes over it, the app asks for a reason.', picture: screen('New bill', choices(BILL_PAY, 2), total('Total', '₹240'), lit(button('Save bill'))) },
     ],
   },
@@ -229,6 +230,59 @@ const ALL = [
       { say: 'Open Customers.', more: 'What each one owes is beside the name.', picture: screen('Customers', tabs(SELL, 2), lit(row('Ramesh Kumar', '₹2,000'))) },
       { say: 'Press a name to see their bills and payments.', picture: screen('Ramesh Kumar', total('Owes you', '₹2,000'), lit(row('Bill', '₹240')), row('Payment', '₹1,500')) },
       { say: 'Press Receive payment when they pay.', picture: screen('Ramesh Kumar', total('Owes you', '₹2,000'), lit(button('Receive payment'))) },
+    ],
+  },
+
+  {
+    id: 'collect-dues', group: 'Sell', title: 'See who to collect from today', also: 'dues late udhaar khata owe list call reminder',
+    steps: [
+      { say: 'Open Collect dues.', more: 'Those who are late come first. Then due today, promised, and later.', picture: screen('Collect dues', tabs(SELL, 3), lit(row('Ramesh Kumar', '₹2,000')), row('Sita Devi', '₹800')) },
+      { say: { web: 'Call them, or press Receive payment when they pay.', phone: 'Tap Call to ring them, or Receive when they pay.' }, picture: screen('Collect dues', RAMESH, button('Statement'), lit(button({ web: 'Receive payment', phone: 'Receive' }))) },
+      { say: 'If they say when they will pay, press Set a date.', more: 'They move to Promised, and get no reminders until that day.', picture: screen('Collect dues', RAMESH, lit(button('Set a date'))) },
+      { say: 'Press Send reminders to remind everyone who is late or due today.', more: 'You see the list first, and choose who gets one.', picture: screen('Collect dues', lit(button('Send reminders')), row('Ramesh Kumar', '₹2,000')) },
+    ],
+  },
+  {
+    id: 'promised-date', group: 'Sell', title: 'Note the day a customer will pay', also: 'promise date later wait dues missed',
+    steps: [
+      { say: 'Open the customer, or find them in Collect dues. Press Set a date.', picture: screen('Ramesh Kumar', total('Owes you', '₹2,000'), lit(button('Set a date'))) },
+      { say: 'Choose the date they promised.', more: 'Type an amount only if they will pay a part of it.', picture: screen('Promised to pay on', lit(field('Date they promised', '5 January')), field('Amount (₹)')) },
+      { say: 'Press Save date.', more: 'No reminder goes before that day. If the day passes and they have not paid, you see Promise missed.', picture: screen('Promised to pay on', field('Date they promised', '5 January'), lit(button('Save date'))) },
+    ],
+  },
+  {
+    id: 'statement', group: 'Sell', title: 'Send a statement of bills and payments', also: 'account khata history pdf balance ledger customer supplier',
+    steps: [
+      { say: 'Open the customer or supplier and press Statement.', picture: screen('Ramesh Kumar', total('Owes you', '₹2,000'), lit(button('Statement'))) },
+      { say: 'Choose the days.', more: 'It shows every bill and payment, and what was owed after each one.', picture: screen('Statement', lit(choices(['This month', 'Last month'], 0)), row('Bill', '₹2,000')) },
+      { say: { web: 'Press Download PDF to send it, or Print.', phone: 'Tap Share to send it, or Print.' }, picture: screen('Statement', total('Owes you', '₹2,000'), lit(button({ web: 'Download PDF', phone: 'Share' })), button('Print')) },
+    ],
+  },
+  {
+    id: 'upi-payment', group: 'Sell', title: 'Take a payment by QR with the exact amount', also: 'upi qr scan fixed amount gpay phonepe paytm money arrived',
+    steps: [
+      { say: 'In Receive payment, choose the customer and type the amount.', more: 'Your shop’s QR must be added in Settings first.', picture: screen('Receive payment', RAMESH, lit(field('Amount (₹)', '1500'))) },
+      { say: 'Choose UPI, then press Show QR.', more: 'The customer scans it with any UPI app. The amount is already in it.', picture: screen('Receive payment', choices(PAY, 1), lit(button('Show QR'))) },
+      { say: 'Look for the money in your bank or UPI app.', more: 'Showing or scanning a QR does not record a payment.', picture: screen('QR payments', row('To check'), lit(row('Ramesh Kumar', '₹1,500'))) },
+      { say: 'When you see the money, press Money arrived and save the payment.', more: 'If it did not come, open that QR and press Not received. What they owe stays the same.', picture: screen('QR payment', row('Ramesh Kumar', '₹1,500'), lit(button('Money arrived')), button('Not received')) },
+    ],
+  },
+  {
+    id: 'remind-customer', group: 'Sell', title: 'Remind a customer about dues', also: 'reminder message send whatsapp email agree permission dues',
+    steps: [
+      { say: 'Ask the customer first if they agree to get reminders.', more: 'Without their yes, nothing is sent.', picture: screen('Ramesh Kumar', total('Owes you', '₹2,000'), lit(row('Reminders', 'Not agreed yet'))) },
+      { say: { web: 'On their page, under Reminders, tick the ways they agreed to and press Save.', phone: 'On their page, tap Change reminders. Turn on the ways they agreed to, and save.' }, more: 'Say how they agreed, and choose English or Hindi.', picture: screen('Reminders', row('WhatsApp', 'Yes'), choices(['English', 'Hindi'], 0), lit(button('Save reminder settings'))) },
+      { say: 'Under Messages, press Send now.', more: 'You see the message before it goes. A customer gets at most one reminder a day.', picture: screen('Ramesh Kumar', row('Messages'), lit(button('Send now')), button('Pause')) },
+      { say: 'The message has a link where they can pay or answer you.', more: 'Messages shows if it was sent and read. Press Pause to stop reminders for a while.', picture: screen('Ramesh Kumar', lit(row('Reminder', 'Delivered')), button('Pause')) },
+    ],
+  },
+  {
+    id: 'customer-answers', group: 'Sell', title: 'Check what a customer told you', also: 'answer paid already proof screenshot wrong amount upi number claim settle',
+    steps: [
+      { say: 'Open Collect dues and press Answers.', more: 'Today also tells you when an answer is waiting.', picture: screen('Collect dues', lit(button('Answers')), row('Ramesh Kumar', '₹2,000')) },
+      { say: 'Open the answer to see what they said.', more: 'They may have added a screenshot or a UPI number. A screenshot can be changed, so it is not proof by itself.', picture: screen('Customer answers', lit(row('Ramesh Kumar', 'Says they paid ₹2,000'))) },
+      { say: 'Look for the money in your bank. If it came, press Money arrived.', more: 'Then save the payment. If it did not come, press Not received.', picture: screen('Customer answer', photo, lit(button('Money arrived')), button('Not received')) },
+      { say: 'If they say the amount is wrong, check their bills.', more: 'Correct the bill and say so, or keep the amount. Their reminders wait until you answer.', picture: screen('Customer answer', row('Amount is wrong'), lit(button('I corrected the bill')), lit(button('Keep the amount'))) },
     ],
   },
 
@@ -448,6 +502,50 @@ const ALL = [
     ],
   },
   {
+    id: 'shop-qr', group: 'Your shop', title: 'Add your shop’s UPI QR', also: 'upi id qr set up merchant payment scan bank test',
+    steps: [
+      { say: 'Open Settings and find UPI QR.', picture: screen('Settings', lit(row('UPI QR'))) },
+      { say: { web: 'Press Add the shop’s QR and choose a clear photo of it.', phone: 'Tap Camera and photograph your shop’s QR, or choose a picture from Gallery.' }, more: 'Use the QR your customers scan now.', picture: screen('UPI QR', photo, lit(button({ web: 'Add the shop’s QR', phone: 'Camera' }))) },
+      { say: 'Check the UPI ID and name. Press This is my shop’s QR.', picture: screen('UPI QR', row('UPI ID', 'shop@bank'), lit(button('This is my shop’s QR'))) },
+      { say: 'Scan the test QR with another phone and pay ₹1. When it comes, press The ₹1 arrived.', more: 'This proves the money reaches your account. The ₹1 is not entered in your books.', picture: screen('UPI QR', total('Test', '₹1'), lit(button('The ₹1 arrived'))) },
+    ],
+  },
+  {
+    id: 'reminder-rules', group: 'Your shop', title: 'Send reminders by themselves', also: 'automatic reminder rules whatsapp email message bill hours days',
+    steps: [
+      { say: { web: 'Open Settings and find Messages to customers.', phone: 'Open Settings. Under Messages to customers, tap Change reminder rules.' }, picture: screen('Settings', lit(row('Messages to customers'))) },
+      { say: 'Turn on Send reminders by themselves.', more: 'Only customers who agreed, and who still owe you, get one.', picture: screen('Reminder rules', lit(row('Send reminders by themselves', 'On')), field('Days between two reminders', '7')) },
+      { say: 'Set the days and the hours.', more: 'You can also send each new bill, or a message when a payment is recorded.', picture: screen('Reminder rules', lit(field('Days between two reminders', '7')), lit(field('Send from', '10 am')), field('Send until', '7 pm')) },
+      { say: 'Turn on Send to real customers when you are ready.', more: 'Until then only the people on the test list get anything.', picture: screen('Reminder rules', lit(row('Send to real customers', 'On')), field('Test list')) },
+      { say: 'Press Save reminder rules.', picture: screen('Reminder rules', row('Send reminders by themselves', 'On'), lit(button('Save reminder rules'))) },
+    ],
+  },
+  {
+    id: 'phone-notifications', group: 'Your shop', title: 'Get a morning summary on your phone', also: 'notification alert bell push quiet night summary',
+    steps: [
+      { say: { web: 'Open Settings and find Notifications on your phone.', phone: 'Open Settings and find Notifications.' }, more: 'The bell has what already came.', picture: screen('Settings', lit(row({ web: 'Notifications on your phone', phone: 'Notifications' }))) },
+      { say: 'Turn on Notify me on my phone.', more: 'It tells you when a customer says they paid, or that an amount is wrong.', picture: screen('Settings', lit(row('Notify me on my phone', 'On')), row('Morning summary', 'On')) },
+      { say: 'Turn on the morning summary.', more: 'It says who to collect from and what is waiting, and comes only when something is new.', picture: screen('Settings', row('Notify me on my phone', 'On'), lit(row('Morning summary', 'On'))) },
+      { say: 'Choose your quiet hours and press Save notification settings.', more: 'What comes at night waits until morning.', picture: screen('Settings', field('Quiet from', '10 pm'), field('Quiet until', '8 am'), lit(button('Save notification settings'))) },
+    ],
+  },
+  {
+    id: 'app-lock', group: 'Your shop', title: 'Lock the app with your fingerprint', also: 'app lock pin face security private phone unlock',
+    steps: [
+      { say: { web: 'This is done in the phone app. Open Vyavora on your phone and go to Settings.', phone: 'Open Settings and find App lock.' }, picture: screen('Settings', lit(row('App lock'))) },
+      { say: 'Choose On, and show your fingerprint, face or phone PIN.', more: 'The phone needs a screen lock of its own first.', picture: screen('Settings', row('App lock'), lit(choices(['Off', 'On'], 1))) },
+      { say: 'The app now asks when it opens, and after a minute away.', picture: screen('Vyavora is locked', lit(row('Unlock'))) },
+    ],
+  },
+  {
+    id: 'business-card', group: 'Your shop', title: 'Send your business card', also: 'visiting card picture share shop address phone qr whatsapp',
+    steps: [
+      { say: 'Open Settings. Under Business card, press See and share.', picture: screen('Settings', row('Business card'), lit(button('See and share'))) },
+      { say: 'Check the card.', more: 'It has your shop’s name, phone, address and UPI QR. Something missing? Add it in Settings.', picture: screen('Business card', lit(photo)) },
+      { say: { web: 'Press Download picture, then send it.', phone: 'Tap Share and choose how to send it.' }, more: { web: 'Where the browser allows it there is also a Share button.', phone: 'If your details change later, send the new card.' }, picture: screen('Business card', photo, lit(button({ web: 'Download picture', phone: 'Share' }))) },
+    ],
+  },
+  {
     id: 'switch-shop', group: 'Your shop', title: 'Open another of your shops', also: 'switch change second branch business',
     steps: [
       { say: 'Open Settings and find Your other shops.', more: 'It shows only if you have more than one.', picture: screen('Settings', lit(row('Your other shops'))) },
@@ -477,17 +575,22 @@ export const guideText = (g: Guide): string => `${g.title} ${g.also}`;
 
 /** The guides that belong to each screen, the most useful first. Each app says which of its screens is which. */
 export const GUIDES_FOR = {
-  today: ['tour', 'today', 'hide-amounts', 'search'],
+  today: ['tour', 'today', 'hide-amounts', 'search', 'phone-notifications'],
   'new-bill': ['new-bill', 'item-while-billing', 'split-payment', 'credit-sale'],
   bills: ['new-bill', 'share-bill', 'take-back', 'bill-customer'],
   bill: ['share-bill', 'take-back', 'bill-photos', 'bill-customer', 'show-accounts'],
   'sale-return': ['take-back'],
   'paper-bills': ['paper-bills', 'remove-paper-bill'],
   'paper-bill': ['paper-bills', 'item-while-billing', 'remove-paper-bill'],
-  customers: ['customer-dues', 'add-customer', 'receive-payment', 'credit-sale'],
-  customer: ['customer-dues', 'receive-payment', 'credit-sale'],
+  customers: ['customer-dues', 'collect-dues', 'add-customer', 'receive-payment', 'credit-sale'],
+  customer: ['customer-dues', 'receive-payment', 'promised-date', 'remind-customer', 'statement', 'credit-sale'],
   'new-customer': ['add-customer'],
-  receive: ['receive-payment', 'customer-dues'],
+  receive: ['receive-payment', 'upi-payment', 'customer-dues'],
+  collect: ['collect-dues', 'promised-date', 'remind-customer', 'customer-answers', 'upi-payment', 'statement'],
+  statement: ['statement'],
+  'qr-payments': ['upi-payment', 'shop-qr'],
+  answers: ['customer-answers'],
+  notifications: ['phone-notifications', 'customer-answers'],
   products: ['add-item', 'change-price', 'running-low', 'import-items'],
   item: ['change-price', 'running-low'],
   'new-item': ['add-item', 'running-low', 'import-items'],
@@ -503,7 +606,7 @@ export const GUIDES_FOR = {
   'purchase-return': ['send-back'],
   order: ['goods-from-order'],
   suppliers: ['add-supplier', 'pay-supplier', 'add-purchase'],
-  supplier: ['pay-supplier', 'add-purchase', 'send-back'],
+  supplier: ['pay-supplier', 'add-purchase', 'send-back', 'statement'],
   'new-supplier': ['add-supplier'],
   pay: ['pay-supplier'],
   books: ['add-expense', 'day-end', 'cash-and-bank', 'move-money', 'reports', 'starting-balances', 'excel-for-ca', 'for-ca'],
@@ -516,7 +619,8 @@ export const GUIDES_FOR = {
   reports: ['reports', 'excel-for-ca'],
   accounts: ['for-ca', 'show-accounts', 'excel-for-ca'],
   search: ['search'],
-  settings: ['shop-details', 'light-dark', 'switch-shop', 'sign-out'],
+  'business-card': ['business-card', 'shop-qr', 'shop-details'],
+  settings: ['shop-details', 'shop-qr', 'business-card', 'reminder-rules', 'phone-notifications', 'app-lock', 'light-dark', 'switch-shop', 'sign-out'],
 } as const satisfies Record<string, readonly GuideId[]>;
 export type HelpPlace = keyof typeof GUIDES_FOR;
 

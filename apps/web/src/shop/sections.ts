@@ -20,8 +20,9 @@ export const SECTIONS: Section[] = [
       { href: '/bills', label: 'Bills' },
       { href: '/paper-bills', label: 'Paper bills' },
       { href: '/customers', label: 'Customers' },
+      { href: '/collect', label: 'Collect dues' },
     ],
-    also: ['/bill', '/payments/receive'],
+    also: ['/bill', '/payments/receive', '/payments/requests', '/answers'],
   },
   {
     label: 'Stock',
@@ -50,11 +51,11 @@ export const SECTIONS: Section[] = [
 
 /** The address of each page that search and the walkthroughs open. */
 export const PAGES: Record<QuickPage, string> = {
-  'new-bill': '/bill/new', receive: '/payments/receive', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
+  'new-bill': '/bill/new', receive: '/payments/receive', collect: '/collect', 'qr-payments': '/payments/requests', answers: '/answers', 'new-purchase': '/purchases/new', 'new-expense': '/expenses/new',
   'day-end': '/day-end', pay: '/payments/pay', 'new-customer': '/customers/new', 'new-supplier': '/suppliers/new', 'new-item': '/products/new',
   bills: '/bills', 'paper-bills': '/paper-bills', customers: '/customers', products: '/products', 'running-low': '/products/low',
   stock: '/stock', count: '/stock/count', purchases: '/purchases', suppliers: '/suppliers', expenses: '/expenses', money: '/money',
-  reports: '/reports', opening: '/opening', accounts: '/accounts', settings: '/settings', help: '/help',
+  reports: '/reports', opening: '/opening', accounts: '/accounts', 'business-card': '/business-card', settings: '/settings', help: '/help',
 };
 
 /** Whether a page is this address or below it: /bills/9 is under /bills, /bill is not. */

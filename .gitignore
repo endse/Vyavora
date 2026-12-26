@@ -21,6 +21,8 @@ coverage/
 .expo-shared/
 apps/mobile/android/
 apps/mobile/ios/
+apps/mobile/google-services.json
+*firebase-adminsdk*.json
 *.jks
 *.keystore
 local.properties
